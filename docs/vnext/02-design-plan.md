@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.6 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15)
+> **Status:** Draft v0.7 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 records D14 as confirmed by spike S1
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Companions:** [`03-implementation-plan.md`](03-implementation-plan.md) (backlog) · [`adr/`](adr/README.md) (architecture decision records)
 
@@ -524,6 +524,7 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 | **D6** | ⏳ **Decide after spike S6** (CEL vs Power Fx); ADR-0006 follows |
 | **[D7](adr/0007-definition-registry-and-crds.md)** | ✅ **In-cluster registry is runtime truth**; CRDs as the Kubernetes authoring surface; policy-gated API for dev and coding agents |
 | **[D16](adr/0016-package-naming.md)** | ✅ **`Oagents.*`** package naming |
+| **[D14](adr/0014-explicit-turn-engine.md)** | ✅ **Explicit turn engine** on `Microsoft.Extensions.AI` types, each model and tool call a recorded step; confirmed by spike S1 ([findings](../../spikes/S1-DurableTurn/FINDINGS.md)) |
 | **[D20](adr/0020-event-type-names.md)** | ✅ **Event type names: reverse-DNS prefix + major version** — `com.contoso.marketing.article.drafted.v1`; Oagents' own events `io.oagents.*` (settled in the review of [#120](https://github.com/microsoft/project-oagents/pull/120)) |
 | Others | No objections raised; the recommendations below stand as proposed defaults (Proposed ADRs) until revisited |
 

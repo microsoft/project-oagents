@@ -7,6 +7,10 @@
   <Folder Name="/samples/marketing/tests/">
     <Project Path="samples/marketing/tests/Marketing.AcceptanceTests/Marketing.AcceptanceTests.csproj" />
   </Folder>
+  <Folder Name="/spikes/" />
+  <Folder Name="/spikes/S1-DurableTurn/">
+    <Project Path="spikes/S1-DurableTurn/Spikes.DurableTurn.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
     <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />

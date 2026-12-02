@@ -14,6 +14,7 @@ Oagents is a .NET framework for distributed, event-driven AI agents built on [Mi
 |---|---|
 | `src/` | vNext libraries (`Oagents.*`) |
 | `tests/` | Test projects |
+| `spikes/` | Phase 0 spikes: runnable evidence and findings behind the decisions |
 | `samples/` | The canonical [marketing sample](samples/marketing), built up stage by stage until it runs on kind and AKS |
 | `docs/vnext/` | Analysis, design plan, implementation backlog and [architecture decision records](docs/vnext/adr/README.md) |
 | `legacy/` | The pre-vNext framework and samples, kept for reference while the samples are ported; not built in CI |

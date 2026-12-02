@@ -1,0 +1,48 @@
+using System.Text.Json;
+
+namespace Spikes.DurableTurn;
+
+/// <summary>A grain journal's <c>set</c> entries, parsed from the JSON Lines journal format.</summary>
+/// <remarks>
+/// Each line is <c>[stateId,[command,…operands]]</c>. State 0 names the grain's durable states, for example
+/// <c>[0,["set","$tasks",8]]</c>. This reads the alpha format of Orleans.Durable as the spike found it, not a stable contract.
+/// </remarks>
+public sealed class JournalEntries
+{
+    public JournalEntries(string jsonLines)
+    {
+        ArgumentNullException.ThrowIfNull(jsonLines);
+        var states = new Dictionary<int, string>();
+        foreach (var line in jsonLines.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            using var document = JsonDocument.Parse(line);
+            var stateId = document.RootElement[0].GetInt32();
+            var operation = document.RootElement[1];
+            if (operation.GetArrayLength() < 3 || operation[0].GetString() != "set" || operation[1].ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            if (stateId == 0)
+            {
+                states[operation[2].GetInt32()] = operation[1].GetString()!;
+            }
+            else if (states.TryGetValue(stateId, out var state))
+            {
+                All.Add(new(state, operation[1].GetString()!, operation[2].Clone()));
+            }
+        }
+    }
+
+    /// <summary>Every <c>set</c> entry, in journal order.</summary>
+    public List<JournalEntry> All { get; } = [];
+
+    /// <summary>The task IDs whose results the journal records, once per write.</summary>
+    public IEnumerable<string> TaskResults => All.Where(entry => entry.State == "$task-results").Select(entry => entry.Key);
+
+    /// <summary>The latest recorded state of a task.</summary>
+    public JsonElement LatestTaskState(string taskId) => All.Last(entry => entry.State == "$tasks" && entry.Key == taskId).Value;
+}
+
+/// <summary>A <c>set</c> entry: the durable state, its key and its value.</summary>
+public sealed record JournalEntry(string State, string Key, JsonElement Value);
