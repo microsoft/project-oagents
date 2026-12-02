@@ -11,6 +11,9 @@
   <Folder Name="/spikes/S1-DurableTurn/">
     <Project Path="spikes/S1-DurableTurn/Spikes.DurableTurn.csproj" />
   </Folder>
+  <Folder Name="/spikes/S2-Messaging/">
+    <Project Path="spikes/S2-Messaging/Spikes.Messaging.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
     <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />

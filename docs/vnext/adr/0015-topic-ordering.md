@@ -1,6 +1,6 @@
 # ADR-0015: Unordered topics by default, ordered topics opt-in
 
-- **Status:** Proposed; spike S2 (P0-04) validates the ordered design
+- **Status:** Accepted, confirmed by spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md))
 - **Date:** 2026-12-02
 - **Decision log:** D15 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-04 (spike S2), P1-06 (durable transport and ordered topics)
@@ -11,13 +11,13 @@ Orleans durable messaging doesn't guarantee delivery order. Total ordering costs
 
 ## Decision
 
-Topics are unordered by default, and handlers are written to tolerate reordering. A topic can declare `ordered: true`, which the runtime implements with sequence numbers per producer and consumer and a reorder buffer in the inbox.
+Topics are unordered by default, and handlers are written to tolerate reordering. A topic can declare `ordered: true`, which the runtime implements with sequence numbers per publisher and subscriber, carried in a message header, and a journaled reorder buffer in the subscriber. A missing sequence number is awaited until a gap timeout, then dead-lettered, so later messages can proceed.
 
 ## Consequences
 
-- Full throughput by default.
-- Handlers must tolerate reordering; documentation and tests have to cover it.
-- Ordered topics pay for the reorder buffer in latency and memory.
+- Full throughput by default. Durable messaging reorders most deliveries in a burst and every retried one, so handlers must tolerate reordering; documentation and tests have to cover it.
+- Ordered topics cost about half the burst throughput and a quarter more journal bytes, and every retry stalls its publisher and subscriber pair for about a second, the retry floor of Orleans durable messaging.
+- A held message is journaled twice, in the inbox and in the buffer, unless the buffer becomes an inbox sink.
 
 ## Alternatives considered
 
@@ -25,4 +25,4 @@ Topics are unordered by default, and handlers are written to tolerate reordering
 
 ## Confirmation
 
-Spike S2 measures ordering behavior and the cost of the reorder design; P1-06 ships ordered-topic tests.
+Spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md)) measured ordering. In bursts, 80–96 % of durable deliveries arrived out of order. With one delivery in seven failing once, an unordered topic applied 64–83 % of events out of order, while an ordered topic applied every event in sequence. P1-06 ships ordered-topic tests, the gap timeout, a bound on held messages and their metrics.

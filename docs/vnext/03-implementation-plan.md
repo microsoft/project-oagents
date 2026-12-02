@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.4 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03)
+> **Status:** Draft v0.5 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
@@ -270,6 +270,7 @@ Validate the deployment model that Phase 5 productizes.
 - kind cluster; silos configured from the downward API (no `Hosting.Kubernetes` package, no K8s API access); Redis or PostgreSQL membership.
 - Rollout settings: `maxUnavailable: 0`, surge 1, PDB, grace period above host shutdown timeout, `preStop` drain.
 - KEDA `ScaledObject` on inbox depth via Prometheus.
+- Re-run spike S2's durable fan-out rows on a real journal store, for the baseline.
 
 **Acceptance criteria**
 - [ ] Rolling update and scale-in drain lose no messages
@@ -327,7 +328,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`).
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from spike S2's measurements; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`) and the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -431,12 +432,16 @@ Design: §4.3
 The default, effectively-once transport.
 
 **Scope**
-- Publish → resolve subscribers → stage outbox messages; inbox dedup; dead letters (API + metrics) with redrive; backpressure; `DeliverAt` scheduled delivery.
-- Opt-in ordered topics (sequence numbers + reorder sink) per the S2 findings.
+- Publish → resolve subscribers → stage outbox messages (delivery ID = event ID + subscriber); inbox dedup; dead letters (API + metrics) with redrive; `DeliverAt` scheduled delivery.
+- Handler-failure containment (ADR-0004, spike S2): the dispatcher never lets an exception reach the inbox. It completes the delivery and sends the agent a delayed copy with an attempt header in the same journal write, then dead-letters the message alone after the last attempt; per-handler retry policy (attempts, backoff of at least 1 s); permanent failures dead-lettered at once.
+- Backpressure as an alarm: `MaxCapacity` sized for bursts, metrics and an alert on backpressure retries, inbox depth exported for KEDA.
+- Payload-once fan-out through an outbox message source for large fan-outs; measure its journal cost against S2's 16 KB per event at ten subscribers.
+- Opt-in ordered topics per ADR-0015: sequence numbers per publisher and subscriber in a header, a journaled reorder buffer, a gap timeout that dead-letters the missing sequence number, a bound on held messages, metrics for held messages and gap age.
 
 **Acceptance criteria**
 - [ ] Effectively-once handling verified under crashes
-- [ ] Dead-letter redrive works; ordered-topic tests pass
+- [ ] A handler that throws on one event dead-letters only that event, and the agent keeps processing the others
+- [ ] Dead-letter redrive works; ordered-topic tests pass, including a gap that times out
 
 ### P1-07 · Stream and ephemeral transports (NATS JetStream, broadcast)
 Labels: area:runtime, area:interop
@@ -446,12 +451,13 @@ Design: §4.3, §4.5
 External and high-volume topics, plus the journal tap.
 
 **Scope**
-- `stream` transport over Orleans persistent streams (NATS JetStream default; Event Hubs option) with a consumer dedup window; ingress bridge for external CloudEvents.
-- Outbox-driven journal tap exporting committed events; `ephemeral` transport over broadcast channels.
+- `stream` transport (NATS JetStream default; Event Hubs option) with a consumer dedup window; ingress bridge for external CloudEvents. Spike S2 found the alpha Orleans NATS provider unfit for events that must not be lost (`spikes/S2-Messaging/UPSTREAM.md`, issues 3–7). Build on a provider with at least issues 3 and 4 fixed, or on an Oagents-owned JetStream integration over NATS.Net: acknowledge after the subscriber's journal write, configurable AckWait, dead letters for failing events. Until then the transport is experimental.
+- Outbox-driven journal tap publishing CloudEvents through NATS.Net to a JetStream stream of its own (Limits retention, replayable by other languages); `ephemeral` transport over broadcast channels.
 
 **Acceptance criteria**
 - [ ] External producer → agent via NATS works end to end
-- [ ] Journal tap exports committed events without dual writes
+- [ ] A publish the broker rejects fails the publisher; a silo crash loses no event and redeliveries are deduplicated
+- [ ] Journal tap exports committed events without dual writes, and a non-.NET reader can replay them
 - [ ] Transport configurable per topic
 
 ### P1-08 · Direct calls and durable child calls between agents
