@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.7 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06)
+> **Status:** Draft v0.8 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
@@ -115,6 +115,7 @@ The same sample as versioned data, grown without a redeploy.
 **Scope**
 - Agents, event types, model providers and the campaign workflow defined as YAML resources.
 - A coding agent uses the Oagents MCP server to add a new agent (e.g., a Translator for localized posts) and wire it into the campaign without redeploying; versioned rollout and rollback.
+- Spike S5's translator (`spikes/S5-Declarative/examples`) is that agent's first definition: versions 1 and 2, pinned sessions, rollback and canary already run in its tests.
 
 **Acceptance criteria**
 - [ ] The YAML variant passes the golden scenario
@@ -330,7 +331,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3 and S4 (S2's rows on Redis on kind); update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`) and the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`).
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3, S4 (S2's rows on Redis on kind) and S5; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`), the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`) and the two drafted by spike S5 (`spikes/S5-Declarative/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -355,6 +356,7 @@ The Orleans-free contracts every other package builds on.
 
 **Scope**
 - `AgentId(type, key)` with validation and grain-id mapping rules; `TopicId(type, source)`.
+- Agent types are DNS subdomains of at most 63 characters, so they can name Kubernetes resources and fit label values; declarative agents map to one grain type keyed `{type}/{key}`. Spike S5's `AgentKey` and its tests are the starting point.
 - `AgentEvent` CloudEvents 1.0 envelope (`id`, `type`, `source`, `subject`, `time`, `dataschema`, `data`) with extensions `traceparent`, `correlationid`, `causationid`, `tenantid`, `sessionid`, `actor`, `deliverat`.
 - Handler interfaces (`IHandle<T>`, `IHandleRequest<TReq,TRes>`) and the `IAgentClient` API.
 
@@ -374,7 +376,9 @@ The programming model for code-defined agents.
 - `Agent` base class on a grain with `IDurableStateManager`; `AgentContext` (state, publish, send, schedule, logger, clock).
 - Turn semantics: non-reentrant by default, interleaving opt-in for read-only queries.
 - Handler commit rule: async work first, then stage state + outgoing events → one journal write.
-- `IAgentIdResolver` for code-defined vs declarative grain types.
+- `IAgentIdResolver` for code-defined vs declarative grain types; a type name is one or the other, never both.
+- The JSON journal's configuration registers metadata for the state manager's own journaled types (`string`, `uint`, `DateTime`): without Durable Jobs, no grain activates otherwise (spike S5, upstream issue 1).
+- Budget journal size for non-ASCII text, which Orleans' JSON journal escapes whatever its encoder: up to three times its UTF-8 size (spike S5, upstream issue 2).
 
 **Acceptance criteria**
 - [ ] Integration tests on the test cluster
@@ -858,6 +862,13 @@ Design: §7.1
 
 **Scope**
 - `Agent`, `Workflow`, `EventType`, `ModelProvider`, `ToolServer`, `AgentPolicy`, `Topic` under `oagents.io/v1alpha1`; C# models; generated and published JSON Schemas; examples.
+- Spike S5's format is the starting point (`spikes/S5-Declarative/Definitions`):
+  - schemas generated by `JsonSchemaExporter` from the C# models, with a transform for descriptions, patterns, ranges and constants, and a test that keeps the published files current;
+  - `metadata` limited to what Kubernetes' `ObjectMeta` lets a resource set, with versions in the `app.kubernetes.io/version` label;
+  - YAML read by the 1.2 core schema, refusing anchors, aliases, merge keys, non-core tags, duplicate keys and multiple documents, with bounded size and depth;
+  - errors with line, column, property and fix;
+  - digests: SHA-256 of the RFC 8785 form.
+- Decide how `metadata.namespace` maps onto agent types and tenants, and model tools as a choice of exactly one of `function`, `mcp` and `agent`.
 
 **Acceptance criteria**
 - [ ] Schemas published and validated against examples in CI
@@ -869,6 +880,9 @@ Design: §7.2
 
 **Scope**
 - Journaled `DefinitionRegistry`; content hash + semver; rollout strategies (new instances only, canary by key hash, all + migration); pinning; rollback.
+- Start from spike S5's registry (`spikes/S5-Declarative/Registry`): one grain per definition, an append-only list of revisions, registration that adds no revision for content already held, a version label that names one content, rollback by repointing, canaries by a hash of the session key. New sessions read it directly; it needs no cache (about 200,000 lookups/s in S5).
+- Decide how pins apply to long-lived entity agents, and how "all + migration" finds the sessions to migrate: the registry can't enumerate grains.
+- Record each version's origin (API or custom resource), and keep every version for rollbacks.
 
 **Acceptance criteria**
 - [ ] Canary rollout and rollback tested; running sessions keep their version
@@ -880,6 +894,7 @@ Design: §7.2, §11
 
 **Scope**
 - Schema validation → semantic validation (references resolve, expressions compile, loops bounded) → policy admission (`AgentPolicy`) → optional evaluation gate (shadow/replay) → optional human approval.
+- Start from spike S5's `DefinitionValidator`, which runs the first two steps for agents in about 0.2 ms and suggests fixes for typos. Add: rejecting type names that code-defined agents use, and checking that the silos provide every tool and model a rollout needs, since silos with different catalogs run side by side during a rolling update.
 
 **Acceptance criteria**
 - [ ] Invalid or non-compliant definitions are rejected with actionable errors
@@ -891,6 +906,8 @@ Design: §7.2
 
 **Scope**
 - One grain type hosts any declarative agent; loads its pinned version on activation; builds the `ChatAgent` pipeline (model, tools, history, budgets, subscriptions).
+- Start from spike S5's `DeclarativeAgentGrain`: the first committed turn pins a copy of the version in the same journal write, so a session never asks the registry again; the pipeline is built once per version on each silo. Journal the pinned definition as a JSON object rather than a string.
+- Subscriptions route by agent type, but a session follows its pinned version: it must ignore events that only a later version subscribes to.
 
 **Acceptance criteria**
 - [ ] A YAML-defined agent behaves like its code-defined equivalent in tests
@@ -913,6 +930,7 @@ Design: §7.3
 
 **Scope**
 - `validate`, `diff`, `register`, `rollout`, `replay`, `eval` against a cluster or offline.
+- Offline `validate` and `diff` use the same validator and RFC 8785 digests as the registry (spike S5), so their answers match the cluster's.
 
 **Acceptance criteria**
 - [ ] Usable in CI pipelines; documented
@@ -924,6 +942,7 @@ Design: §7.3
 
 **Scope**
 - MCP tools: list/describe agents and event types, validate, register, run test events, get run trace, rollout — authorized and approval-gated.
+- `validate_definition` returns the validator's errors as they are: each names a line, a column, a property and a fix (spike S5).
 - Instructions/skill bundle so coding agents author definitions correctly.
 
 **Acceptance criteria**
@@ -936,6 +955,7 @@ Design: §7.3, §15 (D19)
 
 **Scope**
 - Import/export MAF `kind: Prompt` agents; mapped subset of MAF workflow actions; documented unsupported fields.
+- MAF's Python package reads YAML 1.1 (`yaml.safe_load`), where unquoted `no`, `yes` and `on` are booleans; Oagents reads YAML 1.2 (spike S5). Convert with that in mind, and quote ambiguous scalars on export.
 
 **Acceptance criteria**
 - [ ] MAF sample agents import and run
@@ -1056,6 +1076,7 @@ Design: §10
 
 **Scope**
 - Collector configuration (k8s attributes, tail sampling, redaction); Prometheus, Tempo and Loki wiring. Metrics go to Prometheus's OTLP receiver, as spike S4 ran them, with the pod and namespace promoted to labels; Grafana dashboards (overview, agents, LLM usage & cost, tools & MCP, workflows & HITL, messaging & backpressure, Orleans, journal); `PrometheusRule` alerts.
+- Agent dashboards and alerts by agent type and definition revision, so a rollout can be watched. Orleans labels its metrics by grain type, which is the same for every declarative agent (spike S5).
 
 **Acceptance criteria**
 - [ ] Dashboards and alerts shipped in the chart and populated in a demo cluster

@@ -28,3 +28,7 @@ The journaled in-cluster `DefinitionRegistry` is the runtime source of truth: im
 ## Confirmation
 
 Spike S5 (P0-07) proves versioned registration and pinning: a session started on v1 stays on v1 after v2 is registered, and rollback works. The operator (P5-02) proves reconciliation and status.
+
+Spike S5 ([findings](../../../spikes/S5-Declarative/FINDINGS.md)) confirmed it: definitions registered while the silos ran were validated, versioned and run by one generic grain. A session stayed on v1 after v2 was registered, through a deactivation and a crash; a rollback gave new sessions v1 again. Two findings bear on this decision:
+- **Both write paths can apply the same content safely.** A version is identified by the digest of its canonical JSON, so registering content the registry already holds adds no version; concurrent registrations of one content created one. The operator can reconcile as often as it likes.
+- **The definition format must fit Kubernetes.** A custom resource's `metadata` keeps only `ObjectMeta`'s fields, so a version label goes in `metadata.labels`, and agent type names are DNS subdomains.

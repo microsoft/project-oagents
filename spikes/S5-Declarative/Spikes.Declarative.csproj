@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Spike S5 (P0-07): YAML agent definitions in a journaled registry of immutable versions, run by one generic grain with version pinning.</Description>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="Microsoft.Orleans.Durable" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.TestingHost" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- From spike S3: the journal meter, which counts journal appends and their bytes, and polling for tests. -->
+    <Compile Include="../S3-Streaming/Hosting/JournalMeter.cs" Link="Hosting/JournalMeter.cs" />
+    <Compile Include="../S3-Streaming/Tests/Poll.cs" Link="Tests/Poll.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests read the examples from the output folder. -->
+    <None Include="examples/*.yaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

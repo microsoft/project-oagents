@@ -20,7 +20,7 @@ Oagents vNext records its architecture decisions as ADRs. The [design plan's dec
 | [ADR-0004](0004-per-topic-transports.md) | Per-topic transports, durable messaging by default | Accepted | Spike S2 (P0-04), [findings](../../../spikes/S2-Messaging/FINDINGS.md) |
 | [ADR-0005](0005-json-schema-first.md) | JSON Schema-first payload contracts | Proposed | Schema compatibility suite (P1-04) |
 | ADR-0006 | Expression language: CEL or Power Fx | Pending | Written after spike S6 (P0-08) |
-| [ADR-0007](0007-definition-registry-and-crds.md) | In-cluster registry as runtime truth, CRDs as the Kubernetes authoring surface | Accepted | Spike S5 (P0-07), operator (P5-02) |
+| [ADR-0007](0007-definition-registry-and-crds.md) | In-cluster registry as runtime truth, CRDs as the Kubernetes authoring surface | Accepted | Spike S5 (P0-07), [findings](../../../spikes/S5-Declarative/FINDINGS.md); operator (P5-02) |
 | [ADR-0008](0008-dotnet-operator.md) | The operator is written in .NET | Proposed | Operator (P5-02) |
 | [ADR-0009](0009-clean-break.md) | Clean break from today's Oagents, with a migration guide | Proposed | Migration guide (PX-01) |
 | [ADR-0010](0010-drop-dapr-variant.md) | Drop the Dapr variant | Proposed | — |

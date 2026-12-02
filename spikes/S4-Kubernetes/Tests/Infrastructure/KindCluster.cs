@@ -82,13 +82,29 @@ public sealed class KindCluster
         return (await Silos.GetFromJsonAsync<Member[]>("spike/cluster", GatewayJson.Options, timeout.Token))!;
     }
 
-    /// <summary>The pod which hosts a grain's activation, if it has one.</summary>
+    /// <summary>
+    /// The pod which hosts a grain's activation, or null if it has none. The answer omits the pod while the grain's
+    /// activation, or its silo, isn't known yet, so a missing pod is asked for again, for up to 5 seconds.
+    /// </summary>
     public async Task<string?> LocateAsync(string kind, string key, CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var location = await Silos.GetFromJsonAsync<JsonElement>($"spike/locate/{kind}/{key}", GatewayJson.Options, timeout.Token);
-        return location.GetProperty("pod").GetString();
+        for (var attempt = 1; ; attempt++)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var location = await Silos.GetFromJsonAsync<JsonElement>($"spike/locate/{kind}/{key}", GatewayJson.Options, timeout.Token);
+            if (location.TryGetProperty("pod", out var pod) && pod.GetString() is { } name)
+            {
+                return name;
+            }
+
+            if (attempt == 10)
+            {
+                return null;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+        }
     }
 
     /// <summary>
