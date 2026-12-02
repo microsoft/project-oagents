@@ -82,7 +82,7 @@ public sealed class LimitsTests(ITestOutputHelper output)
             Assert.True(elapsed < TimeSpan.FromSeconds(2), $"took {elapsed}");
         }
 
-        // Power Fx polls its governor about once per evaluation step, so polls bound the work like Celly's iterations.
+        // Power Fx polls its governor several times per iteration, so polls bound the work like Celly's iterations.
         var (polled, pollTime) = Timed(compiled, Input(200), new Budget { MaxIterations = 100_000 });
         output.WriteLine($"100,000 polls: {pollTime.TotalMilliseconds:F0} ms: {polled}");
         Assert.Contains("polled its governor more than 100000 times", polled.Error);

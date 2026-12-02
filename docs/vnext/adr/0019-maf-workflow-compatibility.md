@@ -18,7 +18,7 @@ MAF workflows are typed executor graphs that an in-process, superstep-based (Pre
 ## Consequences
 
 - MAF users can bring their definitions, and there is a path to running MAF workflows durably.
-- MAF actions and Power Fx expressions must be mapped to Oagents (see ADR-0006), and the gaps documented.
+- MAF actions must be mapped to Oagents, and the gaps documented. Their Power Fx expressions are translated to CEL when they're imported ([ADR-0006](0006-expression-language.md)): spike S6 translated 137 of the 138 in MAF's samples and tests, and the 138th isn't valid Power Fx ([findings](../../../spikes/S6-Expressions/FINDINGS.md#mafs-expressions)).
 
 ## Alternatives considered
 

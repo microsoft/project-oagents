@@ -1,6 +1,6 @@
 # ADR-0012: Built-in CEL policies at runtime; Kyverno or OPA optional at admission
 
-- **Status:** Proposed; depends on ADR-0006 (expression language, spike S6)
+- **Status:** Accepted; spike S6 confirmed a .NET CEL implementation, and [ADR-0006](0006-expression-language.md) chose CEL for every expression
 - **Date:** 2026-12-02
 - **Decision log:** D12 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-08 (spike S6), P1-10 (interceptors and policy hooks), P4-03 (admission), P5-02 (webhooks)
@@ -15,9 +15,11 @@ Runtime policy decisions happen on every invocation, publish and tool call: who 
 
 ## Consequences
 
-- Policies use the same expression language as Kubernetes and agentgateway, without an extra hop per decision.
-- The runtime needs a mature .NET CEL implementation, which spike S6 evaluates.
-- If ADR-0006 chooses Power Fx for workflow expressions, Oagents would have two expression languages; S6 has to weigh policies explicitly.
+- **The ecosystem's language:** policies use the same expression language as Kubernetes and agentgateway, without an extra hop per decision.
+- **The engine:** Celly, in the environment that ADR-0006 defines. Spike S6 ([findings](../../../spikes/S6-Expressions/FINDINGS.md)) measured a policy such as "the caller is in one of two groups" at about 1 µs, and 6.5 million evaluations a second on 10 cores.
+- **Policies fail closed:** a rule on data its author didn't expect fails instead of passing, and text comparisons are exact. In S6, Power Fx would have let a missing field count as false, and matched `GENERATE_IMAGE` against an allow-list of `generate_image`.
+- **One language:** ADR-0006 chose CEL for workflow expressions too, so policies and workflows share it, and its engine and limits.
+- **A shape for `AgentPolicy`:** [CEL Policy](https://github.com/cel-expr/cel-policy) is a YAML format for rules with variables and first-match outcomes, with its own conformance suite. It's a candidate for `AgentPolicy` (P4-01).
 
 ## Alternatives considered
 
@@ -25,4 +27,4 @@ Runtime policy decisions happen on every invocation, publish and tool call: who 
 
 ## Confirmation
 
-Spike S6 (P0-08) confirms a .NET CEL implementation, and P1-10 implements the policy hooks. Revisit if S6 rejects CEL.
+Spike S6 (P0-08) confirmed a .NET CEL implementation ([findings](../../../spikes/S6-Expressions/FINDINGS.md)). P1-10 implements the policy hooks.
