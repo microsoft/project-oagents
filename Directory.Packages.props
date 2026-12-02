@@ -5,15 +5,17 @@
     <!--
       Microsoft.Orleans.Durable (journaling, durable messaging, durable jobs, durable tasks) is only published
       to the Orleans nightly feed (see NuGet.config). All Orleans packages must come from the same nightly build.
+      Alpha packages (Durable, Streaming.NATS) carry an extra version suffix.
     -->
     <OrleansVersion>10.0.0-nightly.20261130.2</OrleansVersion>
-    <OrleansDurableVersion>$(OrleansVersion).alpha.1</OrleansDurableVersion>
+    <OrleansAlphaVersion>$(OrleansVersion).alpha.1</OrleansAlphaVersion>
   </PropertyGroup>
 
   <ItemGroup Label="Orleans">
     <PackageVersion Include="Microsoft.Orleans.Sdk" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
-    <PackageVersion Include="Microsoft.Orleans.Durable" Version="$(OrleansDurableVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.Durable" Version="$(OrleansAlphaVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.Streaming.NATS" Version="$(OrleansAlphaVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="AI">

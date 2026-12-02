@@ -1,6 +1,6 @@
 # ADR-0004: Per-topic transports, durable messaging by default
 
-- **Status:** Proposed; spike S2 (P0-04) confirms or adjusts it with numbers
+- **Status:** Accepted, amended by spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md))
 - **Date:** 2026-12-02
 - **Decision log:** D4 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-04 (spike S2), P1-06 (durable transport), P1-07 (stream and ephemeral transports)
@@ -20,14 +20,25 @@ Each topic chooses its transport:
 | Transport | Use for |
 |---|---|
 | `durable` (default) | Agent-to-agent events and commands; anything that must not be lost |
-| `stream` | High volume, ingress from and egress to external systems, the journal tap, consumers in other languages. NATS JetStream is the Kubernetes-native backbone; Event Hubs on Azure |
+| `stream` | High volume, ingress from external systems, and consumers that need a broker. NATS JetStream is the Kubernetes-native backbone; Event Hubs on Azure. Experimental until P1-07 has a JetStream integration without the defects of the alpha Orleans provider (see Consequences) |
 | `ephemeral` | UI notifications, progress and other best-effort signals |
+
+The `durable` transport comes with four runtime rules, from spike S2:
+
+- **Handler failures are contained.** An exception never reaches the inbox, where it would fail the activation and dead-letter every message that was due with it. The dispatcher completes the delivery and, in the same journal write, sends the agent a delayed copy that counts the attempt; after the last attempt it dead-letters that message alone. Permanent failures are dead-lettered at once.
+- **Backpressure is an alarm, not flow control.** Inboxes are sized for bursts, backpressure retries raise an alert, and KEDA scales on inbox depth before inboxes fill. Each retry costs at least a second.
+- **Large fan-outs journal their payload once**, through an outbox message source, or use a `stream` topic.
+- **Handlers tolerate reordering** ([ADR-0015](0015-topic-ordering.md)).
+
+The journal tap and egress to other languages publish CloudEvents, driven by the outbox, to a JetStream stream of their own with Limits retention, which readers can replay. They don't use the Orleans stream provider.
 
 ## Consequences
 
-- The default is effectively-once and atomic with agent state, with no broker to operate for agent-to-agent traffic.
+- The default is effectively-once and atomic with agent state, with no broker to operate for agent-to-agent traffic. In spike S2 it recovered from a silo crash in under 2 s and kept slow subscribers from delaying others.
+- Fan-out has a journal cost: each subscriber's copy is journaled in the publisher's outbox and in the subscriber's inbox (16 KB per event at ten subscribers and 256-byte payloads).
 - Topics gain a configuration surface (the optional `Topic` resource).
-- Stream topics need NATS JetStream (or Event Hubs) in the deployment, and their consumers need a deduplication window.
+- Stream topics need NATS JetStream (or Event Hubs) in the deployment, and their consumers need a deduplication window: after a crash they receive again everything since the last acknowledgement.
+- The Orleans NATS JetStream provider is alpha. At the pinned version it loses a publish that JetStream rejects, stalls at about 10 events/s per partition with default settings, waits for JetStream's 30 s AckWait to recover from a crash, drops a failing event without a dead letter, and uses a WorkQueue stream that can't be replayed or shared. P1-07 either uses a provider with these fixed ([upstream issues](../../../spikes/S2-Messaging/UPSTREAM.md)) or owns its JetStream integration over NATS.Net.
 - KEDA can scale on inbox depth (an Oagents metric) and on broker lag (existing scalers).
 
 ## Alternatives considered
@@ -37,4 +48,4 @@ Each topic chooses its transport:
 
 ## Confirmation
 
-Spike S2 measures throughput, p50/p99 latency, ordering, backpressure, dead letters and crash recovery for both durable and stream fan-out on a three-silo cluster, and records the recommendation. Accept or adjust this ADR with those numbers.
+Spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md)) measured both transports on a three-silo cluster. Durable messaging applied every event exactly once for every subscriber, and recovered from a silo crash in under 2 s without help. It also showed the handler-failure and backpressure behaviors that the runtime rules above address, and the prototype validates the containment of handler failures. The NATS provider's defects are drafted as upstream issues.

@@ -26,6 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Spike S2's stream tests need NATS with JetStream; starting it first gives it the build's time to come up.
+      - name: Start NATS with JetStream
+        run: docker run --detach --name nats --publish 4222:4222 nats:2.11-alpine -js
+
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
@@ -39,3 +43,5 @@ jobs:
 
       - name: Test
         run: dotnet test --solution Oagents.slnx --configuration Release --no-build
+        env:
+          OAGENTS_NATS_URL: nats://localhost:4222

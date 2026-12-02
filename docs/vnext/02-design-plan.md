@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.7 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1)
+> **Status:** Draft v0.8 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Companions:** [`03-implementation-plan.md`](03-implementation-plan.md) (backlog) · [`adr/`](adr/README.md) (architecture decision records)
 
@@ -139,11 +139,13 @@
 | Transport | Semantics | Use for |
 |---|---|---|
 | `durable` *(default)* | Publisher's outbox → each subscriber's inbox; at-least-once + dedup ⇒ effectively-once per subscriber; atomic with the publisher's state | Agent-to-agent choreography, commands, anything that must not be lost |
-| `stream` | Orleans persistent stream over an external log; at-least-once (Orleans promises no exactly-once), consumer dedup window. **NATS JetStream** is the recommended Kubernetes-native backbone (CNCF, KEDA scaler; Orleans provider is alpha); Event Hubs / Kinesis (stable, rewindable) on cloud; Kafka needs a provider (not built in) | High volume, ingress from and egress to external systems, journal tap, cross-language consumers |
+| `stream` | Persistent stream over an external log; at-least-once, consumer dedup window. **NATS JetStream** is the recommended Kubernetes-native backbone (CNCF, KEDA scaler); Event Hubs / Kinesis (stable, rewindable) on cloud; Kafka needs a provider (not built in). The alpha Orleans NATS provider isn't ready for events that must not be lost (spike S2: a rejected publish is silently lost, default settings stall, crash recovery waits for AckWait, no dead letters, no replay), so `stream` is experimental until P1-07 has a fixed provider or its own JetStream integration | High volume, ingress from external systems, consumers that need a broker |
 | `ephemeral` | Broadcast channel / memory; best effort | UI notifications, progress, telemetry-like signals |
 
-- **Ordering:** Orleans durable messaging does not guarantee order. Default = unordered (handlers should be order-tolerant). Topics can opt into `ordered: true` (per producer→consumer sequence numbers + a reorder buffer implemented as an inbox sink). *To be validated in spike S2.*
-- **Backpressure:** inbox `MaxCapacity` → `Backpressured` → sender retries with backoff; surfaced as metrics and as a KEDA scaling signal.
+- **Ordering:** Orleans durable messaging does not guarantee order: in spike S2, 80–96 % of burst deliveries arrived out of order, and every retry reorders. Default = unordered (handlers must be order-tolerant). Topics can opt into `ordered: true`: per publisher→subscriber sequence numbers in a header + a journaled reorder buffer, with a gap timeout that dead-letters a missing sequence number; validated in S2 at about half the burst throughput and a ~1 s stall of the pair per retry ([ADR-0015](adr/0015-topic-ordering.md)).
+- **Handler failures are contained:** an exception that reaches the inbox fails the activation and dead-letters every message due with it (S2). The dispatcher catches it before anything is staged, completes the delivery, and in the same journal write sends the agent a delayed copy that counts the attempt; after the last attempt it dead-letters that message alone. Permanent failures are dead-lettered at once.
+- **Backpressure:** inbox `MaxCapacity` → `Backpressured` → sender retries with exponential backoff, never sooner than ~1 s. Under overload this collapses throughput (S2: 19 instead of 171 deliveries/s), so backpressure is an alarm, not flow control: inboxes are sized for bursts, backpressure retries alert, and KEDA scales on inbox depth before inboxes fill.
+- **Fan-out cost:** each subscriber's copy is journaled in the publisher's outbox and in its inbox (S2: 16 KB per event at ten subscribers and 256-byte payloads). Large fan-outs journal the payload once (an outbox message source) or use a `stream` topic.
 - **Dead letters:** inbox/outbox dead letters are visible via API/DevUI and alert in Grafana; replay/redrive supported.
 
 ### 4.4 Programming model (illustrative sketch — final shape decided in Phase 0/1 ADRs)
@@ -176,7 +178,7 @@ public sealed partial class BillingAgent(AgentContext ctx) : Agent(ctx),
 
 - Every agent gets an `IDurableStateManager`. Built-in components: `conversation` (`IDurableLog<ChatMessage>` for AI agents), user state (`IDurableValue<T>`, dictionaries, queues), inbox/outbox, durable task state.
 - The journal is the complete causal record of an agent: inputs (inbox records), outputs (outbox), state mutations, recorded model and tool results.
-- **Journal tap (optional):** committed domain/audit events are exported as CloudEvents to an external log (NATS JetStream / Event Hubs / Kafka) via the `stream` transport — for analytics, compliance archives, search, projections and non-.NET consumers. No dual writes: export is driven by the outbox.
+- **Journal tap (optional):** committed domain/audit events are exported as CloudEvents to an external log (NATS JetStream / Event Hubs / Kafka) — for analytics, compliance archives, search, projections and non-.NET consumers. No dual writes: export is driven by the outbox. On NATS the tap publishes through NATS.Net to a stream of its own with Limits retention, which readers can replay; the Orleans provider's WorkQueue stream admits no other consumers (spike S2).
 - Snapshots and compaction via journal thresholds; conversation trimming with summaries.
 - **Schema evolution:** versioned event types (`.v1`, `.v2`), upcasters for state, stable state names (journaling retires removed names after a grace period).
 - **Versioned state schemas** (adopted from MAF's durable extension): every Oagents-owned journaled component and the envelope get a JSON Schema plus versioned fixtures (old, current, future, pruned) and compatibility tests.
@@ -528,6 +530,8 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 | **[D16](adr/0016-package-naming.md)** | ✅ **`Oagents.*`** package naming |
 | **[D14](adr/0014-explicit-turn-engine.md)** | ✅ **Explicit turn engine** on `Microsoft.Extensions.AI` types, each model and tool call a recorded step; confirmed by spike S1 ([findings](../../spikes/S1-DurableTurn/FINDINGS.md)) |
 | **[D20](adr/0020-event-type-names.md)** | ✅ **Event type names: reverse-DNS prefix + major version** — `com.contoso.marketing.article.drafted.v1`; Oagents' own events `io.oagents.*` (settled in the review of [#120](https://github.com/microsoft/project-oagents/pull/120)) |
+| **[D4](adr/0004-per-topic-transports.md)** | ✅ **Per-topic transports, `durable` default**, with contained handler failures, backpressure as an alarm and payload-once fan-out; `stream` experimental until NATS JetStream works without the alpha provider's defects; the journal tap on a stream of its own; spike S2 ([findings](../../spikes/S2-Messaging/FINDINGS.md)) |
+| **[D15](adr/0015-topic-ordering.md)** | ✅ **Unordered default, `ordered: true` opt-in** (sequence numbers + journaled reorder buffer + gap timeout); confirmed by spike S2 ([findings](../../spikes/S2-Messaging/FINDINGS.md)) |
 | Others | No objections raised; the recommendations below stand as proposed defaults (Proposed ADRs) until revisited |
 
 | ID | Decision | Options | Recommendation |
@@ -560,7 +564,9 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 | Risk | Mitigation |
 |---|---|
 | Orleans.Durable is alpha, `net11.0`-only, not yet on NuGet (consolidated 2026-11-21; Durable Tasks landed 2026-11-20); APIs and formats may change | Thin seam; pinned nightly; Phase-0 go/no-go; upstream engagement; documented fallback (D1-b) |
-| Durable messaging gives no ordering guarantee | Order-tolerant handlers by default; opt-in ordered topics (sequence + reorder sink); validate in S2 |
+| Durable messaging gives no ordering guarantee | Order-tolerant handlers by default; opt-in ordered topics (sequence numbers + journaled reorder buffer + gap timeout), validated in S2 |
+| A handler exception in Orleans durable messaging dead-letters every message due with it; backpressure collapses throughput (spike S2) | The dispatcher contains handler failures (delayed self-sent retries, then a dead letter for that message alone); backpressure as an alarm and a KEDA signal; upstream issues filed (P0-10) |
+| The Orleans NATS JetStream provider is alpha: silent loss of rejected publishes, stalls, slow crash recovery, no dead letters, no replay (spike S2) | `durable` default; `stream` experimental until fixed upstream or replaced by an Oagents JetStream integration (P1-07); the journal tap on a NATS.Net stream of its own |
 | Journal growth (large LLM outputs, long conversations) | Snapshots, trimming with summaries, claim-check offload, archival tiering, retention policies |
 | LLM non-determinism vs replay | Record every model/tool step; never re-call on replay; `GetVersion` for code changes; analyzers |
 | Hot agents/partitions (popular singletons) | Sharded keys, stateless workers for reads, rate limits, placement |
