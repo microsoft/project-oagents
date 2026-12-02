@@ -1,0 +1,841 @@
+{
+  "source": "https://github.com/microsoft/agent-framework",
+  "commit": "2b97ed50988576827c333270562e11e1485243a1",
+  "license": "MIT; Copyright (c) Microsoft Corporation.",
+  "description": "Every Power Fx expression in the declarative workflow samples and the declarative workflow tests of Microsoft Agent Framework: the YAML strings that start with \"=\", without the \"=\", deduplicated. file and line give the first occurrence.",
+  "notInStrictYaml": [
+    "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/EditTable.yaml",
+    "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/EditTableV2.yaml"
+  ],
+  "occurrences": 285,
+  "expressions": [
+    {
+      "expression": "System.ConversationId",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 19,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Not(Local.ServiceParameters.IsResolved)\n And \n Not(Local.ServiceParameters.NeedsTicket)",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 24,
+      "key": "when"
+    },
+    {
+      "expression": "Local.ServiceParameters.IsResolved",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 36,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.ServiceParameters.IssueDescription",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 50,
+      "key": "IssueDescription"
+    },
+    {
+      "expression": "Local.ServiceParameters.AttemptedResolutionSteps",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 51,
+      "key": "AttemptedResolutionSteps"
+    },
+    {
+      "expression": "UserMessage(Local.ServiceParameters.IssueDescription)",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 72,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.RoutingParameters.TeamName = \"Windows Support\"",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 85,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.SupportConversationId",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 96,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Not(Local.SupportParameters.IsResolved)\n And \n Not(Local.SupportParameters.NeedsEscalation)",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 104,
+      "key": "when"
+    },
+    {
+      "expression": "Local.SupportParameters.ResolutionSummary",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 116,
+      "key": "value"
+    },
+    {
+      "expression": "Local.SupportParameters.IsResolved",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 124,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.TicketParameters.TicketId",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 134,
+      "key": "TicketId"
+    },
+    {
+      "expression": "Local.EscalationConversationId",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 148,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Local.ResolutionSteps",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 155,
+      "key": "ResolutionSummary"
+    },
+    {
+      "expression": "Not(Local.EscalationParameters.IsComplete)",
+      "file": "declarative-agents/workflow-samples/CustomerSupport.yaml",
+      "line": 157,
+      "key": "when"
+    },
+    {
+      "expression": "[\n    {\n        name: \"WeatherAgent\", \n        description: \"Able to retrieve weather information\"\n    },\n    {\n        name: \"CoderAgent\", \n        description: \"Able to write and execute Python code\"\n    },\n    {\n        name: \"KnowledgeAgent\", \n        description: \"Able to perform generic websearches\"\n    }\n]",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 33,
+      "key": "value"
+    },
+    {
+      "expression": "Concat(ForAll(Local.AvailableAgents, $\"- \" & name & $\": \" & description), Value, \"\n\")",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 53,
+      "key": "value"
+    },
+    {
+      "expression": "System.LastMessage.Text",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 59,
+      "key": "value"
+    },
+    {
+      "expression": "UserMessage(Local.InputTask)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 65,
+      "key": "value"
+    },
+    {
+      "expression": "Local.StatusConversationId",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 82,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Local.TeamDescription",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 102,
+      "key": "team"
+    },
+    {
+      "expression": "UserMessage(Local.AgentResponseText)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 145,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.ProgressLedger.is_request_satisfied.answer",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 154,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.TaskConversationId",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 165,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Local.ProgressLedger.is_in_loop.answer || Not(Local.ProgressLedger.is_progress_being_made.answer)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 176,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.StallCount + 1",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 184,
+      "key": "value"
+    },
+    {
+      "expression": "Local.ProgressLedger.is_in_loop.answer",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 191,
+      "key": "condition"
+    },
+    {
+      "expression": "Not(Local.ProgressLedger.is_progress_being_made.answer)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 199,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.StallCount > 2",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 211,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.RestartCount > 2",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 223,
+      "key": "condition"
+    },
+    {
+      "expression": "UserMessage(\n  \"It's clear we aren't making as much progress as we would like, but we may have learned something new.\n   Please rewrite the following fact sheet, updating it to include anything new we have learned that may be helpful. \n   Example edits can include (but are not limited to) adding new guesses, moving educated guesses to verified facts if appropriate, etc. \n   Updates may be made to any section of the fact sheet, and more than one section of the fact sheet can be edited. \n   This is an especially good time to update educated guesses, so please at least add or update one educated guess or hunch, and explain your reasoning.\n\n   Here is the old fact sheet:\n\n   {MessageText(Local.TaskFacts)}\"",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 245,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\n   \"Please briefly explain what went wrong on this last run (the root cause of the failure),\n    and then come up with a new plan that takes steps and/or includes hints to overcome prior challenges and especially avoids repeating the same mistakes.\n    As before, the new plan should be concise, be expressed in bullet-point form, and only involve the team members already described\n    (do not involve any other outside people since we cannot contact anyone else).\")",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 272,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.RestartCount + 1",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 317,
+      "key": "value"
+    },
+    {
+      "expression": "Search(Local.AvailableAgents, Local.ProgressLedger.next_speaker.answer, name)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 334,
+      "key": "value"
+    },
+    {
+      "expression": "CountRows(Local.NextSpeaker) = 1",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 340,
+      "key": "condition"
+    },
+    {
+      "expression": "First(Local.NextSpeaker).name",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 354,
+      "key": "name"
+    },
+    {
+      "expression": "UserMessage(Local.ProgressLedger.instruction_or_question.answer)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 359,
+      "key": "messages"
+    },
+    {
+      "expression": "MessageText(Local.AgentResponse)",
+      "file": "declarative-agents/workflow-samples/DeepResearch.yaml",
+      "line": 364,
+      "key": "value"
+    },
+    {
+      "expression": "Local.TurnCount + 1",
+      "file": "declarative-agents/workflow-samples/MathChat.yaml",
+      "line": 32,
+      "key": "value"
+    },
+    {
+      "expression": "!IsBlank(Find(\"CONGRATULATIONS\", Upper(MessageText(Local.TeacherResponse))))",
+      "file": "declarative-agents/workflow-samples/MathChat.yaml",
+      "line": 38,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.TurnCount < 4",
+      "file": "declarative-agents/workflow-samples/MathChat.yaml",
+      "line": 46,
+      "key": "condition"
+    },
+    {
+      "expression": "UserMessage(System.LastMessage.Text)",
+      "file": "declarative-agents/workflow-samples/McpDocsResearch.yaml",
+      "line": 43,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(MessageText(Local.PlannedQuery))",
+      "file": "declarative-agents/workflow-samples/McpDocsResearch.yaml",
+      "line": 54,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(MessageText(Local.DraftAnswer))",
+      "file": "declarative-agents/workflow-samples/McpDocsResearch.yaml",
+      "line": 65,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.UserInput",
+      "file": "dotnet/samples/03-workflows/Declarative/AotCheckpointing/AotCheckpointing.yaml",
+      "line": 29,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.OriginalInput <> Local.ConfirmedInput",
+      "file": "dotnet/samples/03-workflows/Declarative/ConfirmInput/ConfirmInput.yaml",
+      "line": 39,
+      "key": "condition"
+    },
+    {
+      "expression": "Upper(System.LastMessage.Text) <> \"EXIT\"",
+      "file": "dotnet/samples/03-workflows/Declarative/FunctionTools/FunctionTools.yaml",
+      "line": 22,
+      "key": "when"
+    },
+    {
+      "expression": "System.LastMessage",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 18,
+      "key": "value"
+    },
+    {
+      "expression": "Local.ActionMessage",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 27,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(Local.LocationStatusInput)",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 51,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.LocationResponse.is_location_defined = false Or\n Local.LocationResponse.is_location_confirmed = false",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 60,
+      "key": "condition"
+    },
+    {
+      "expression": "AgentMessage(Local.LocationResponse.action)",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 70,
+      "key": "value"
+    },
+    {
+      "expression": "Local.LocationConversationId",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 87,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Local.InputMessage",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 91,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.LocationResponse.place",
+      "file": "dotnet/samples/03-workflows/Declarative/InputArguments/InputArguments.yaml",
+      "line": 93,
+      "key": "location"
+    },
+    {
+      "expression": "Env.FOUNDRY_TOOLBOX_MCP_SERVER_URL",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeFoundryToolboxMcp/InvokeFoundryToolboxMcp.yaml",
+      "line": 35,
+      "key": "serverUrl"
+    },
+    {
+      "expression": "Env.FOUNDRY_TOOLBOX_DOCS_SERVER_LABEL & \"___microsoft_docs_search\"",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeFoundryToolboxMcp/InvokeFoundryToolboxMcp.yaml",
+      "line": 50,
+      "key": "toolName"
+    },
+    {
+      "expression": "Local.SearchQuery",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeFoundryToolboxMcp/InvokeFoundryToolboxMcp.yaml",
+      "line": 55,
+      "key": "query"
+    },
+    {
+      "expression": "Env.FOUNDRY_TOOLBOX_WEB_SEARCH_TOOL_NAME",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeFoundryToolboxMcp/InvokeFoundryToolboxMcp.yaml",
+      "line": 67,
+      "key": "toolName"
+    },
+    {
+      "expression": "UserMessage(\"Combine the Microsoft Learn docs results and the Foundry web search results in the conversation to answer the query \" & Local.SearchQuery)",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeFoundryToolboxMcp/InvokeFoundryToolboxMcp.yaml",
+      "line": 84,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"Please describe today's specials in an appealing way.\")",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeFunctionTool/InvokeFunctionTool.yaml",
+      "line": 43,
+      "key": "messages"
+    },
+    {
+      "expression": "Concatenate(\"https://api.github.com/repos/\", Local.RepoName)",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeHttpRequest/InvokeHttpRequest.yaml",
+      "line": 44,
+      "key": "url"
+    },
+    {
+      "expression": "UserMessage(\"Please provide a brief summary of this GitHub repository based on the data already in the conversation.\")",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeHttpRequest/InvokeHttpRequest.yaml",
+      "line": 62,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"Based on the search results for '\" & Local.SearchQuery & \"', please provide a helpful summary.\")",
+      "file": "dotnet/samples/03-workflows/Declarative/InvokeMcpTool/InvokeMcpTool.yaml",
+      "line": 60,
+      "key": "messages"
+    },
+    {
+      "expression": "Upper(System.LastMessage.Text) = \"EXIT\"",
+      "file": "dotnet/samples/03-workflows/Declarative/ToolApproval/ToolApproval.yaml",
+      "line": 28,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.Conversation)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 12,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.Conversation.Id)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 18,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.ConversationId)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 24,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.LastMessage)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 30,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.LastMessage.Id)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 36,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.LastMessageId)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 42,
+      "key": "condition"
+    },
+    {
+      "expression": "IsBlank(System.LastMessageText)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/CheckSystem.yaml",
+      "line": 48,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.PrivateConversationId",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/ConversationMessages.yaml",
+      "line": 22,
+      "key": "conversationId"
+    },
+    {
+      "expression": "Local.MyMessage1.Id",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/ConversationMessages.yaml",
+      "line": 31,
+      "key": "messageId"
+    },
+    {
+      "expression": "[Local.MyMessage1]",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/ConversationMessages.yaml",
+      "line": 41,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"What's on today's menu?\")",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/FunctionTool.yaml",
+      "line": 20,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"How much is the clam chowder?\")",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/FunctionTool.yaml",
+      "line": 28,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"Can an LLM think of funny jokes?\")",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/InvokeAgent.yaml",
+      "line": 13,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"Do you know the joke about the chicken crossing the road? Tell me an improved version of that joke.\")",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/InvokeAgent.yaml",
+      "line": 20,
+      "key": "messages"
+    },
+    {
+      "expression": "UserMessage(\"Rate the originality of this well known joke that is being re-told on a scale of 1 to 10. Take note on where improvements or changes were made.\")",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/InvokeAgent.yaml",
+      "line": 30,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.ItemName",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/InvokeFunctionTool.yaml",
+      "line": 33,
+      "key": "name"
+    },
+    {
+      "expression": "UserMessage(\"What's the price of Chai Tea?\")",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/InvokeFunctionTool.yaml",
+      "line": 45,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.ContentUrl",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.IntegrationTests/Workflows/InvokeMcpToolWithApproval.yaml",
+      "line": 26,
+      "key": "url"
+    },
+    {
+      "expression": "[UserMessage(System.LastMessageText)]",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/AgentFailureFollowup.yaml",
+      "line": 14,
+      "key": "messages"
+    },
+    {
+      "expression": "3",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/CaseInsensitive.yaml",
+      "line": 11,
+      "key": "value"
+    },
+    {
+      "expression": "4",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/CaseInsensitive.yaml",
+      "line": 16,
+      "key": "value"
+    },
+    {
+      "expression": "Local.TestValue1 + Local.TestValue2 = 7",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/CaseInsensitive.yaml",
+      "line": 22,
+      "key": "condition"
+    },
+    {
+      "expression": "Value(System.LastMessageText)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/Condition.yaml",
+      "line": 11,
+      "key": "value"
+    },
+    {
+      "expression": "Mod(Local.TestValue, 2) = 1",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/Condition.yaml",
+      "line": 17,
+      "key": "condition"
+    },
+    {
+      "expression": "Mod(Local.TestValue, 2) = 0",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/Condition.yaml",
+      "line": 24,
+      "key": "condition"
+    },
+    {
+      "expression": "[UserMessage(\"Hello, how can I assist you today?\")]",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/CopyConversationMessages.yaml",
+      "line": 11,
+      "key": "messages"
+    },
+    {
+      "expression": "[{id: 3}]",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/EditTable.yaml",
+      "line": 11,
+      "key": "value"
+    },
+    {
+      "expression": "{id: 7}",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/EditTable.yaml",
+      "line": 17,
+      "key": "value"
+    },
+    {
+      "expression": "Concatenate(\"https://api.example.test/items/\", System.LastMessageText)",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/HttpRequest.yaml",
+      "line": 11,
+      "key": "url"
+    },
+    {
+      "expression": "Env.MY_STUDENT",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/InvokeAgent.yaml",
+      "line": 12,
+      "key": "name"
+    },
+    {
+      "expression": "[\"a\", \"b\", \"c\", \"d\", \"e\", \"f\"]",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/LoopBreak.yaml",
+      "line": 10,
+      "key": "items"
+    },
+    {
+      "expression": "Local.Count + 1",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/LoopBreak.yaml",
+      "line": 21,
+      "key": "value"
+    },
+    {
+      "expression": "System.LastMessageText",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/MixedScopes.yaml",
+      "line": 11,
+      "key": "value"
+    },
+    {
+      "expression": "Local.MySource",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/ParseValue.yaml",
+      "line": 16,
+      "key": "value"
+    },
+    {
+      "expression": "Local.MyMessageId",
+      "file": "dotnet/tests/Microsoft.Agents.AI.Workflows.Declarative.UnitTests/Workflows/RetrieveConversationMessage.yaml",
+      "line": 12,
+      "key": "messageId"
+    },
+    {
+      "expression": "Concatenate(\"https://api.github.com/repos/\", Local.RepoOwner, \"/runtime\")",
+      "file": "python/packages/declarative/tests/workflows/http_request.yaml",
+      "line": 24,
+      "key": "url"
+    },
+    {
+      "expression": "Local.age < 13",
+      "file": "python/samples/02-agents/devui/workflow_declarative/workflow.yaml",
+      "line": 15,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.age < 20",
+      "file": "python/samples/02-agents/devui/workflow_declarative/workflow.yaml",
+      "line": 25,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.age < 65",
+      "file": "python/samples/02-agents/devui/workflow_declarative/workflow.yaml",
+      "line": 35,
+      "key": "condition"
+    },
+    {
+      "expression": "Concat(\"You have been categorized as: \", Local.category)",
+      "file": "python/samples/02-agents/devui/workflow_declarative/workflow.yaml",
+      "line": 55,
+      "key": "text"
+    },
+    {
+      "expression": "Local.category",
+      "file": "python/samples/02-agents/devui/workflow_declarative/workflow.yaml",
+      "line": 60,
+      "key": "value"
+    },
+    {
+      "expression": "Workflow.Inputs.input",
+      "file": "python/samples/03-workflows/declarative/agent_to_function_tool/workflow.yaml",
+      "line": 28,
+      "key": "messages"
+    },
+    {
+      "expression": "Local.orderData",
+      "file": "python/samples/03-workflows/declarative/agent_to_function_tool/workflow.yaml",
+      "line": 39,
+      "key": "order_data"
+    },
+    {
+      "expression": "Local.orderCalculation",
+      "file": "python/samples/03-workflows/declarative/agent_to_function_tool/workflow.yaml",
+      "line": 50,
+      "key": "order_calculation"
+    },
+    {
+      "expression": "Local.confirmation",
+      "file": "python/samples/03-workflows/declarative/agent_to_function_tool/workflow.yaml",
+      "line": 59,
+      "key": "text"
+    },
+    {
+      "expression": "inputs.age",
+      "file": "python/samples/03-workflows/declarative/conditional_workflow/workflow.yaml",
+      "line": 16,
+      "key": "value"
+    },
+    {
+      "expression": "Not(Local.ServiceParameters.IsResolved)\n And\n Not(Local.ServiceParameters.NeedsTicket)",
+      "file": "python/samples/03-workflows/declarative/customer_support/workflow.yaml",
+      "line": 24,
+      "key": "when"
+    },
+    {
+      "expression": "Not(Local.SupportParameters.IsResolved)\n And\n Not(Local.SupportParameters.NeedsEscalation)",
+      "file": "python/samples/03-workflows/declarative/customer_support/workflow.yaml",
+      "line": 104,
+      "key": "when"
+    },
+    {
+      "expression": "Concat(\"Nice to meet you, \", Local.userName, \"!\")",
+      "file": "python/samples/03-workflows/declarative/human_in_loop/workflow.yaml",
+      "line": 26,
+      "key": "text"
+    },
+    {
+      "expression": "Or(Local.feeling = \"great\", Local.feeling = \"good\")",
+      "file": "python/samples/03-workflows/declarative/human_in_loop/workflow.yaml",
+      "line": 41,
+      "key": "condition"
+    },
+    {
+      "expression": "Concat(\"Thank you, \", Local.userName, \"! Your feedback: \", Local.feedback)",
+      "file": "python/samples/03-workflows/declarative/human_in_loop/workflow.yaml",
+      "line": 65,
+      "key": "text"
+    },
+    {
+      "expression": "Local.userName",
+      "file": "python/samples/03-workflows/declarative/human_in_loop/workflow.yaml",
+      "line": 73,
+      "key": "name"
+    },
+    {
+      "expression": "Local.feeling",
+      "file": "python/samples/03-workflows/declarative/human_in_loop/workflow.yaml",
+      "line": 74,
+      "key": "feeling"
+    },
+    {
+      "expression": "Local.feedback",
+      "file": "python/samples/03-workflows/declarative/human_in_loop/workflow.yaml",
+      "line": 75,
+      "key": "feedback"
+    },
+    {
+      "expression": "Workflow.Inputs.text",
+      "file": "python/samples/03-workflows/declarative/invoke_foundry_toolbox_mcp/workflow.yaml",
+      "line": 18,
+      "key": "value"
+    },
+    {
+      "expression": "Concat(\"Answer the query using the Microsoft Learn docs result already in the conversation: \", Local.SearchQuery)",
+      "file": "python/samples/03-workflows/declarative/invoke_foundry_toolbox_mcp/workflow.yaml",
+      "line": 41,
+      "key": "messages"
+    },
+    {
+      "expression": "If(IsBlank(inputs.location), \"Seattle\", inputs.location)",
+      "file": "python/samples/03-workflows/declarative/invoke_function_tool/workflow.yaml",
+      "line": 11,
+      "key": "value"
+    },
+    {
+      "expression": "If(IsBlank(inputs.unit), \"F\", inputs.unit)",
+      "file": "python/samples/03-workflows/declarative/invoke_function_tool/workflow.yaml",
+      "line": 17,
+      "key": "value"
+    },
+    {
+      "expression": "Local.location",
+      "file": "python/samples/03-workflows/declarative/invoke_function_tool/workflow.yaml",
+      "line": 24,
+      "key": "location"
+    },
+    {
+      "expression": "Local.unit",
+      "file": "python/samples/03-workflows/declarative/invoke_function_tool/workflow.yaml",
+      "line": 25,
+      "key": "unit"
+    },
+    {
+      "expression": "Local.weatherInfo",
+      "file": "python/samples/03-workflows/declarative/invoke_function_tool/workflow.yaml",
+      "line": 37,
+      "key": "data"
+    },
+    {
+      "expression": "Local.formattedMessage",
+      "file": "python/samples/03-workflows/declarative/invoke_function_tool/workflow.yaml",
+      "line": 45,
+      "key": "text"
+    },
+    {
+      "expression": "Workflow.Inputs.requireApproval",
+      "file": "python/samples/03-workflows/declarative/invoke_mcp_tool/workflow.yaml",
+      "line": 56,
+      "key": "requireApproval"
+    },
+    {
+      "expression": "If(IsBlank(inputs.name), \"World\", inputs.name)",
+      "file": "python/samples/03-workflows/declarative/simple_workflow/workflow.yaml",
+      "line": 17,
+      "key": "value"
+    },
+    {
+      "expression": "Concat(Local.greeting, \", \", Local.name, \"!\")",
+      "file": "python/samples/03-workflows/declarative/simple_workflow/workflow.yaml",
+      "line": 24,
+      "key": "value"
+    },
+    {
+      "expression": "Local.message",
+      "file": "python/samples/03-workflows/declarative/simple_workflow/workflow.yaml",
+      "line": 31,
+      "key": "text"
+    },
+    {
+      "expression": "0",
+      "file": "python/samples/03-workflows/declarative/student_teacher/workflow.yaml",
+      "line": 20,
+      "key": "value"
+    },
+    {
+      "expression": "Concat(\"Starting math coaching session for: \", Workflow.Inputs.input)",
+      "file": "python/samples/03-workflows/declarative/student_teacher/workflow.yaml",
+      "line": 26,
+      "key": "text"
+    },
+    {
+      "expression": "Local.Triage.NeedsClarification",
+      "file": "python/samples/04-hosting/foundry-hosted-agents/responses/declarative_customer_support/workflow.yaml",
+      "line": 33,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.Triage.ClarificationQuestion",
+      "file": "python/samples/04-hosting/foundry-hosted-agents/responses/declarative_customer_support/workflow.yaml",
+      "line": 39,
+      "key": "text"
+    },
+    {
+      "expression": "Local.Triage.Category = \"Technical\"",
+      "file": "python/samples/04-hosting/foundry-hosted-agents/responses/declarative_customer_support/workflow.yaml",
+      "line": 46,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.Triage.Category = \"Billing\"",
+      "file": "python/samples/04-hosting/foundry-hosted-agents/responses/declarative_customer_support/workflow.yaml",
+      "line": 64,
+      "key": "condition"
+    },
+    {
+      "expression": "Local.Triage.Reply",
+      "file": "python/samples/04-hosting/foundry-hosted-agents/responses/declarative_customer_support/workflow.yaml",
+      "line": 86,
+      "key": "text"
+    }
+  ]
+}

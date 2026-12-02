@@ -17,7 +17,11 @@ namespace Spikes.Expressions.Engines;
 /// checker knows, as Kubernetes types the CEL rules of a custom resource by its OpenAPI schema. At runtime an object is a
 /// map, so a field that's absent is an error unless the expression tests it with <c>has()</c>, also as in Kubernetes.
 /// </summary>
-public sealed class CellyEngine(IReadOnlyList<CelLibrary>? libraries = null, bool crossTypeComparisons = true) : IExpressionEngine
+public sealed class CellyEngine(
+    IReadOnlyList<CelLibrary>? libraries = null,
+    bool crossTypeComparisons = true,
+    IReadOnlyList<FunctionDecl>? functions = null,
+    Action<Celly.Stdlib.FunctionRegistry>? implementations = null) : IExpressionEngine
 {
     /// <summary>The extension libraries an Oagents environment would enable: strings, math, optionals, bindings and two-variable comprehensions.</summary>
     public static IReadOnlyList<CelLibrary> OagentsLibraries { get; } =
@@ -68,7 +72,8 @@ public sealed class CellyEngine(IReadOnlyList<CelLibrary>? libraries = null, boo
             TypeProvider = provider,
             Adapter = PassThroughAdapter.Instance,
             Declarations = [.. d.Variables.Select(v => new VariableDecl(v.Key, provider.Register(v.Key, v.Value)))],
-            FunctionDeclarations = crossTypeComparisons ? CrossTypeNumericComparisons : [],
+            FunctionDeclarations = [.. crossTypeComparisons ? CrossTypeNumericComparisons : [], .. functions ?? []],
+            ConfigureFunctions = implementations,
             Libraries = libraries ?? OagentsLibraries,
         });
     });
