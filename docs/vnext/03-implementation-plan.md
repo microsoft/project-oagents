@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.5 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07)
+> **Status:** Draft v0.5 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
@@ -271,6 +271,7 @@ Validate the deployment model that Phase 5 productizes.
 - Rollout settings: `maxUnavailable: 0`, surge 1, PDB, grace period above host shutdown timeout, `preStop` drain.
 - KEDA `ScaledObject` on inbox depth via Prometheus.
 - Re-run spike S2's durable fan-out rows on a real journal store, for the baseline.
+- Kill a pod mid-reply (spike S3): measure how long the gateway takes to read the conversation again (its silence limit, or membership for a co-hosted gateway), and check that SSE keep-alives outlast the ingress's idle timeout.
 
 **Acceptance criteria**
 - [ ] Rolling update and scale-in drain lose no messages
@@ -328,7 +329,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from spike S2's measurements; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`) and the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`).
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2 and S3; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`) and the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -690,10 +691,16 @@ Design: §5.1 (Streaming)
 Productize spike S3.
 
 **Scope**
-- Tokens written as drafts on the conversation log; resumable watch API consumed by the gateway.
+- Tokens written as drafts on the conversation log by the turn's model step, which commits the reply as one entry with its recorded result. Fragments are provisional and the committed message is authoritative: closing a draft discards the items its readers haven't read (spike S3, upstream issue 1).
+- Resumable read API consumed by the gateway: the `epoch:sequence[:draftId:position]` resume token; keep-alives on idle reads; a resilient reader that reads again when a read fails, ends unsealed or stays silent, and leaves dead reads to finish in the background (an Orleans enumeration whose silo died hangs until the response timeout; upstream issue 2).
+- Idempotent submission: the user message's ID is the turn's ID, and the log, not the task ID, guards against a second turn (Durable Tasks forgets a result after `ResultRetentionPeriod`).
+- Abandoned drafts reported with their reason and message: model failure, cancellation, lost activation.
+- Metrics: fragments streamed vs delivered with the commit, re-reads by reason, time to detect a dead read. The keep-alive interval and the silence limit are settings.
 
 **Acceptance criteria**
 - [ ] Reconnecting clients resume without loss or duplication
+- [ ] A silo crash mid-reply stays inside the client's stream: the loss is reported and the replacement streams, within the silence limit
+- [ ] A turn's journal writes don't grow with its number of fragments
 
 ### P2-11 · Gateway v1: HTTP/SSE API with authentication
 Labels: area:interop, area:security
@@ -702,6 +709,8 @@ Design: §3, §9.3
 
 **Scope**
 - ASP.NET Core gateway: send / publish / ask endpoints, SSE streams, approvals API; OIDC/JWT authentication; Orleans client or co-hosted mode.
+- SSE keep-alives to clients as comment lines, so proxies and ingresses keep idle streams open; ASP.NET Core's SSE formatter writes no comments (spike S3).
+- Dead silos: in co-hosted mode, membership also breaks a dead silo's reads; in client mode only the silence limit does (spike S3).
 
 **Acceptance criteria**
 - [ ] Authenticated end-to-end chat with streaming and an approval round-trip
@@ -1069,6 +1078,8 @@ Design: §3
 
 **Scope**
 - Responses-compatible API and AG-UI 1.0 (interrupt/resume, reasoning events) backed by agent grains and durable drafts.
+- AG-UI over HTTP + SSE has no resumption (spike S3). A run attaches to its turn (the user message's ID is the turn's ID) and restates the conversation with `MESSAGES_SNAPSHOT`. Drafts stream as text-message triads, and the tail a reader missed is sent with the commit. An abandoned draft becomes `TEXT_MESSAGE_END`, a snapshot without it, and `CUSTOM io.oagents.draft.abandoned`. Bound the restating snapshot: skip it when the input matches the log, or window it.
+- Every AG-UI event validated against the published schema in CI (spike S3's test); tool-call, reasoning and interrupt events added.
 
 **Acceptance criteria**
 - [ ] Standard clients work unmodified against Oagents
