@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Orleans-free contracts for Oagents: agent identity, topics, the event envelope and handler interfaces.</Description>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Declarative agents and workflows for Oagents: resource models and schemas, the definition registry, admission and versioned rollout.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.Workflows\Oagents.Workflows.csproj" />
+  </ItemGroup>
+
+</Project>

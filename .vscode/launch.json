@@ -4,7 +4,7 @@
             "name": "C#: Microsoft.AI.DevTeam.Dapr [Default Configuration] with Dapr",
             "type": "dotnet",
             "request": "launch",
-            "projectPath": "${workspaceFolder}/samples/gh-flow/src/Microsoft.AI.DevTeam.Dapr/Microsoft.AI.DevTeam.Dapr.csproj",
+            "projectPath": "${workspaceFolder}/legacy/samples/gh-flow/src/Microsoft.AI.DevTeam.Dapr/Microsoft.AI.DevTeam.Dapr.csproj",
             "preLaunchTask": "dapr-debug",
             "postDebugTask": "daprd-down"
         }

@@ -1,0 +1,6 @@
+<Project>
+  <!-- The pre-vNext projects pin their own package versions; opt out of the root central package management. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

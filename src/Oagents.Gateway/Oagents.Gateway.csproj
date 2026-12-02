@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The Oagents gateway: HTTP/SSE/gRPC APIs and protocol endpoints (A2A, OpenAI Responses, AG-UI, MCP) in front of the agent runtime.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.Declarative\Oagents.Declarative.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
+    <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />
+    <Project Path="src/Oagents.AI/Oagents.AI.csproj" />
+    <Project Path="src/Oagents.Aspire.Hosting/Oagents.Aspire.Hosting.csproj" />
+    <Project Path="src/Oagents.Declarative/Oagents.Declarative.csproj" />
+    <Project Path="src/Oagents.Gateway/Oagents.Gateway.csproj" />
+    <Project Path="src/Oagents.Runtime/Oagents.Runtime.csproj" />
+    <Project Path="src/Oagents.Testing/Oagents.Testing.csproj" />
+    <Project Path="src/Oagents.Workflows/Oagents.Workflows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Oagents.Runtime.Tests/Oagents.Runtime.Tests.csproj" />
+  </Folder>
+</Solution>

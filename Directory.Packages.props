@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <!--
+      Microsoft.Orleans.Durable (journaling, durable messaging, durable jobs, durable tasks) is only published
+      to the Orleans nightly feed (see NuGet.config). All Orleans packages must come from the same nightly build.
+    -->
+    <OrleansVersion>10.0.0-nightly.20261130.2</OrleansVersion>
+    <OrleansDurableVersion>$(OrleansVersion).alpha.1</OrleansDurableVersion>
+  </PropertyGroup>
+
+  <ItemGroup Label="Orleans">
+    <PackageVersion Include="Microsoft.Orleans.Sdk" Version="$(OrleansVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.Durable" Version="$(OrleansDurableVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+</Project>

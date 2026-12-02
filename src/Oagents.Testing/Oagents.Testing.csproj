@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Test kit for Oagents applications: in-process test cluster, fake and replay chat clients, journal assertions and time control.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.Runtime\Oagents.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

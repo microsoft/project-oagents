@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>AI agents for Oagents on Microsoft.Extensions.AI: ChatAgent, durable turns, tools and MCP, approvals, memory and streaming.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.Runtime\Oagents.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>
