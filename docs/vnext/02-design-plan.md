@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.3 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 records the first decisions (§15)
+> **Status:** Draft v0.4 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Not yet:** the detailed implementation plan (work breakdown, ADRs, issues) — that follows once the decisions in §15 are settled.
 
@@ -459,7 +459,7 @@ Aspire 17 AppHost for local development (`Aspire.Hosting.Orleans`: Orleans, Redi
 
 - `Oagents.Testing`: Orleans in-process test cluster with volatile journal storage; `FakeChatClient`/`ReplayChatClient` (replay recorded model/tool steps straight from journals); assertions on journals and emitted events; controllable time for durable delays.
 - Templates (`dotnet new oagents-app`, `oagents-agent`), Aspire integration, Orleans durable-task analyzers + Oagents analyzers (handler signatures, event types, determinism).
-- Samples: port **marketing** (choreography), **support-center** (router + handoff + HITL), **gh-flow** (autonomous dev team with approvals); new: **entity agents at scale** (1M customer agents), **coding agent registers a workflow**.
+- Samples: the **marketing sample is the canonical end-to-end sample** (see §14.1); the other legacy samples (support-center, gh-flow) are optional later ports. Further showcases worth adding later: **entity agents at scale** (1M customer agents).
 
 ---
 
@@ -482,14 +482,30 @@ A migration guide and a `LegacyEvent` payload (type + dictionary) ease porting.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0 · Decisions & spikes** | ADRs for §15; repo restructure; build infra (`net11.0`, central package management, pinned Orleans nightly feed). Spikes: **S1** durable agent turn (kill a pod mid-turn → resume without repeating model or tool calls; cancel a running turn); **S2** pub/sub over outbox/inbox vs NATS JetStream transport (throughput, latency, ordering); **S3** streaming drafts → SSE/AG-UI with resume; **S4** Orleans on kind with downward-API config + Redis/PostgreSQL membership + KEDA on inbox depth + rollout/drain settings; **S5** YAML agent → generic grain with version pinning; **S6** CEL vs Power Fx in .NET; **S7** MAF durable-extension parity: re-implement its HITL, long-running tool and reliable-streaming scenarios on the S1 prototype | Go/no-go on Orleans.Durable (D1); performance baseline; ADRs accepted |
-| **1 · Core runtime** | Abstractions, agent base grain, source generator, subscription registry + routing tables, durable transport, RPC, schedules, journaled state + versioned state schemas/fixtures, interceptors, OTel baseline, testing kit v1, Aspire local dev | Marketing sample ported; chaos test (pod kills) loses/duplicates no events |
-| **2 · AI agents** | `ChatAgent` + turn engine, tools (functions, MCP, agent-as-tool, long-running), approvals, history/compaction/retention, context providers, structured output, budgets, streaming drafts, gateway HTTP/SSE, MAF bridge | Support-center sample ported; crash-resume and cancellation of turns verified; MAF durable-extension agent scenarios pass with stronger guarantees |
-| **3 · Workflows & autonomy** | Durable workflow engine (code + graph), pattern library, human tasks, autonomous agent loop, schedules | gh-flow autonomous dev team with approvals; MAF durable-extension workflow scenarios pass |
-| **4 · Declarative & dynamic** | Schemas/models for all kinds, journaled registry, versioning/rollout, validation/admission/eval gate, `DeclarativeAgent`, interpreter, CLI, Oagents MCP server, MAF YAML import | A coding agent generates, validates and registers a working multi-agent workflow at runtime |
-| **5 · Kubernetes platform** *(starts alongside Phase 1)* | Helm, operator + CRDs + webhooks, KEDA, NetworkPolicies, workload identity + agent tokens, agentgateway integration, agent-sandbox integration, dashboards + alerts, upgrade/drain runbooks, chaos tests | Production-like install on AKS/EKS/kind with autoscaling and policies |
-| **6 · Interop & multi-language** | A2A 1.0 server/client (signed agent cards from definitions), OpenAI Responses + AG-UI endpoints, agents exposed via MCP, kagent interop, worker protocol v1 (A2A-first) + Python worker prototype, AsyncAPI export | External A2A agent (e.g., from kagent) and a Python worker participate in a durable workflow |
+| **1 · Core runtime** | Abstractions, agent base grain, source generator, subscription registry + routing tables, durable transport, RPC, schedules, journaled state + versioned state schemas/fixtures, interceptors, OTel baseline, testing kit v1, Aspire local dev | Marketing sample stage 1 passes the golden scenario; chaos test (pod kills) loses/duplicates no events |
+| **2 · AI agents** | `ChatAgent` + turn engine, tools (functions, MCP, agent-as-tool, long-running), approvals, history/compaction/retention, context providers, structured output, budgets, streaming drafts, gateway HTTP/SSE, MAF bridge | Marketing sample stage 2 (real models, streaming, approvals); crash-resume and cancellation of turns verified; MAF durable-extension agent scenarios pass with stronger guarantees |
+| **3 · Workflows & autonomy** | Durable workflow engine (code + graph), pattern library, human tasks, autonomous agent loop, schedules | Marketing sample stage 3 (campaign workflow, autonomous community manager); MAF durable-extension workflow scenarios pass |
+| **4 · Declarative & dynamic** | Schemas/models for all kinds, journaled registry, versioning/rollout, validation/admission/eval gate, `DeclarativeAgent`, interpreter, CLI, Oagents MCP server, MAF YAML import | Marketing sample stage 4: fully declarative, and a coding agent extends it at runtime |
+| **5 · Kubernetes platform** *(starts alongside Phase 1)* | Helm, operator + CRDs + webhooks, KEDA, NetworkPolicies, workload identity + agent tokens, agentgateway integration, agent-sandbox integration, dashboards + alerts, upgrade/drain runbooks, chaos tests | Marketing sample runs on kind with one command and deploys to AKS with `azd up`, with autoscaling, policies and dashboards |
+| **6 · Interop & multi-language** | A2A 1.0 server/client (signed agent cards from definitions), OpenAI Responses + AG-UI endpoints, agents exposed via MCP, kagent interop, worker protocol v1 (A2A-first) + Python worker prototype, AsyncAPI export | An external A2A agent (e.g., from kagent) and a Python worker take part in the marketing campaign |
 
 Docs, samples, performance and chaos testing, and security reviews are part of every phase.
+
+### 14.1 The canonical sample: marketing, end to end
+
+The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManager collaborating on a campaign behind a live UI) is the single end-to-end sample used to build and test vNext. Its golden scenario — brief → draft → audit and revision → image → social post, each step visible in the UI — is the acceptance test of every phase, and runs in CI in a deterministic mode (scripted, later replayed, model responses; no model keys needed).
+
+| Stage | Phase | The sample gains |
+|---|---|---|
+| 0 | P0 | Golden scenario, typed event catalog, deterministic test mode, end-to-end harness |
+| 1 | P1 | Code-defined agents on the core runtime: typed events, subscriptions, durable delivery, journaled state; Aspire locally |
+| 2 | P2 | Real models, image generation tool, streaming to the UI, approval before publishing, budgets and costs |
+| 3 | P3 | Campaign as a durable workflow; autonomous community manager with scheduled follow-ups |
+| 4 | P4 | Fully declarative; a coding agent adds an agent at runtime |
+| 5 | P5 | **One command on kind; `azd up` to AKS** — dashboards, autoscaling, policies, workload identity |
+| 6 | P6 | AG-UI front end; an external A2A agent and a Python agent join the campaign |
+
+**End goal:** when the backlog is complete, the marketing sample runs locally on kind and deploys to AKS.
 
 ---
 
