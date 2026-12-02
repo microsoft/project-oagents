@@ -1,0 +1,555 @@
+# Oagents vNext — Design Plan
+
+> **Status:** Draft v0.3 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 records the first decisions (§15)
+> **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
+> **Not yet:** the detailed implementation plan (work breakdown, ADRs, issues) — that follows once the decisions in §15 are settled.
+
+---
+
+## 1. Vision and positioning
+
+**Oagents is a distributed, event-sourced runtime for autonomous AI agents and workflows. Agents are durable virtual actors on Orleans that react to events, journal everything they do, and run reliably at any scale on Kubernetes.**
+
+| Compared to | Oagents' stance |
+|---|---|
+| **Microsoft Agent Framework** | Complementary. MAF is the agent *library* (in-process agents, workflows, hosting adapters). Oagents is the *distributed durable runtime*. Oagents builds on `Microsoft.Extensions.AI` (shared with MAF), can host MAF `AIAgent`s, can be called from MAF, interoperates via A2A, and imports MAF prompt-agent YAML. |
+| **MAF Durable Task extension** | Same intent (durable agents and workflows), stronger semantics: per-step recorded turns (no repeated tool effects after a crash), cancellable runs, journal-native resumable streaming, event-sourced state, transactional agent messaging — and no external orchestration backend. Oagents adopts its good ideas (versioned state schemas with cross-language fixtures, explicit history ownership and retention) and uses its sample scenarios as acceptance tests. |
+| **AutoGen** | Successor in spirit of the event-driven core (`AgentId`, topics, subscriptions, CloudEvents) — but with agents *as grains*, durable delivery, and event sourcing, which the AutoGen .NET gateway never reached. |
+| **Dapr Agents** | Same goal (durable, distributed agents) without a sidecar: an in-process actor runtime, typed .NET APIs, event sourcing as a first-class concept (Dapr Agents is Python-only). |
+| **kagent / Agent Substrate** | kagent 1.0 is a Kubernetes control plane (CRDs, A2A gateway) over Agent Substrate's sandboxed compute actors; it is thin on durable, event-sourced, stateful execution. Oagents is runtime *and* operator: integrate via A2A/MCP (and evaluate running as a kagent Harness), use Substrate/agent-sandbox for untrusted code, compete only on durable stateful agents. |
+| **Temporal / Restate** | General durable execution. Oagents specializes it for agents: actor identity, conversation journals, recorded LLM/tool steps, approvals — inside the Orleans cluster, nothing extra to operate. |
+
+**Non-goals for v1:** our own model-provider SDKs, vector database abstractions, a no-code studio, a Python runtime, replacing MAF.
+
+---
+
+## 2. Design principles
+
+1. **Event-first.** Every input, output, decision, model call, tool call and state change is an event with a standard envelope.
+2. **Durable by default.** Agent state is journaled; event handling is effectively-once; timers survive restarts; there is no memory-only path in production mode.
+3. **Virtual actors.** One agent instance = one grain identity: single-threaded turns, location transparency, activate on demand, passivate when idle.
+4. **Small core, strict layering.** The runtime has no LLM dependency; AI, workflows, declarative and platform layers sit on top.
+5. **Standards over bespoke.** `Microsoft.Extensions.AI` for models/tools, OpenTelemetry for telemetry, CloudEvents for the envelope, JSON Schema for contracts, A2A/MCP for interop, Kubernetes APIs for deployment and policy.
+6. **Declarative ≡ code.** Anything common in C# is expressible in YAML. Definitions are data: registered at runtime, versioned immutably, admitted by policy.
+7. **Language-neutral contracts from day one** — even though only .NET is implemented now.
+8. **Secure by default.** Least-privilege tools, approval gates, egress allowlists, identity on every call, no prompt content in telemetry by default, no code loading from definitions.
+9. **Observable by default.** OTel GenAI conventions + Orleans metrics; Prometheus/Grafana dashboards and alerts ship with the product.
+10. **Deterministic testability.** In-process test cluster, replay model clients, journal assertions, controllable time.
+
+---
+
+## 3. Architecture overview
+
+```text
+ Clients: apps · UIs (SSE / AG-UI) · other agents (A2A) · coding agents (MCP) · event sources (NATS/Kafka/webhooks)
+                                   │  Gateway API (TLS, OIDC)
+ ┌─────────────────────────────────▼──────────────────────────────────────────────────────────┐
+ │ Oagents.Gateway      HTTP/SSE/gRPC API · A2A server · OpenAI Responses · MCP server · authn │
+ ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+ │ Oagents.Declarative  schemas · definition registry · validation · admission · rollout       │
+ ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+ │ Oagents.Workflows    durable workflows · pattern library · autonomy loop · human tasks      │
+ ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+ │ Oagents.AI           ChatAgent · turn engine · tools/MCP · memory · streaming · approvals   │
+ ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+ │ Oagents.Runtime      AgentId · envelope · topics/routing · journaled state · durable        │
+ │                      messaging · RPC · schedules · interceptors/policy · telemetry          │
+ ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+ │ Orleans 10.x + Microsoft.Orleans.Durable (journaling · inbox/outbox · jobs · durable tasks) │
+ │ streams (NATS JetStream / Kafka / Event Hubs) · clustering · placement · reminders          │
+ └─────────────────────────────────────────────────────────────────────────────────────────────┘
+ Kubernetes: Oagents operator + CRDs · Helm · KEDA · NetworkPolicy · workload identity · egress gateway
+ Telemetry:  OTel SDK → OTel Collector → Prometheus (metrics) · Tempo (traces) · Loki (logs) → Grafana
+```
+
+### 3.1 Proposed packages
+
+| Package | Contents | Depends on |
+|---|---|---|
+| `Oagents.Abstractions` | `AgentId`, `TopicId`, `AgentEvent` envelope, handler interfaces, client API (`IAgentClient`) — **no Orleans dependency** | — |
+| `Oagents.Runtime` | Agent base grain, routing, subscription registry, durable messaging transport, journaled state helpers, schedules, interceptors, telemetry, source generator | Orleans, Orleans.Durable |
+| `Oagents.AI` | `ChatAgent`, turn engine, tools (functions, MCP, agent-as-tool), history policies, context providers, approvals, budgets, streaming | M.E.AI, MCP C# SDK |
+| `Oagents.Workflows` | Durable workflow engine (code + graph), pattern library, human tasks, autonomous agent loop | Runtime, AI |
+| `Oagents.Declarative` | Resource models + JSON Schemas, registry, validators, admission, rollout, `DeclarativeAgent`, workflow interpreter, MAF YAML import | Workflows |
+| `Oagents.Gateway` (`Hosting.AspNetCore`) | REST/SSE/gRPC API, A2A server/client, OpenAI Responses, AG-UI, Oagents MCP server | ASP.NET Core |
+| `Oagents.AgentFramework` | Bidirectional MAF bridge (host MAF `AIAgent`s; expose Oagents agents as `AIAgent`) | MAF |
+| `Oagents.Testing` | Test host, fake/replay chat clients, journal assertions, time control | Orleans TestingHost |
+| `Oagents.Aspire.Hosting` | AppHost integration for local dev | Aspire |
+| `Oagents.Operator` + `deploy/helm` | CRDs, operator, webhooks, Helm chart, dashboards, alerts | K8s |
+| `oagents` CLI | `validate`, `diff`, `register`, `rollout`, `replay`, `eval` | Abstractions |
+
+### 3.2 Orleans primitives → Oagents usage
+
+| Orleans primitive | Used for |
+|---|---|
+| Virtual actors (grains), single activation, turn-based concurrency | Agent instances, workflow runs, registries — no locks, location transparency |
+| Grain identity (`GrainId`) | `AgentId(type,key)` mapping; per-session/per-entity/per-tenant scoping |
+| Placement (resource-optimized default, silo-metadata filters, role-based), activation rebalancer (experimental), memory-based shedding (opt-in) | Spreading agents across pools (general/GPU/high-mem); rebalancing and shedding as backstops behind KEDA |
+| Stateless worker grains | Tool executors, read models, routing caches |
+| Journaling (`IDurableStateManager`, `IDurableLog<T>` with drafts) | Event-sourced agent state, conversations, resumable token streaming |
+| Durable Messaging (`IInbox`/`IOutbox`) | Effectively-once pub/sub and commands between agents; backpressure; scheduled events |
+| Durable Tasks (`DurableTask<T>`, `DurableSignal<T>`, delays, combinators) | Crash-proof agent turns, workflows, approvals, sagas |
+| `Orleans.Durable.Http` | Long-running HTTP tools with idempotency keys; webhooks/callbacks that resume durable executions |
+| Durable Jobs, reminders | One-time wake-ups, cron-like schedules, deadlines |
+| Streams (NATS JetStream, Event Hubs, Kinesis, Redis Streams, …), broadcast channels | High-volume/external topics, journal tap, best-effort UI notifications, routing-table propagation |
+| Grain call filters | Policy enforcement, authz, budgets, telemetry |
+| Grain interface versioning, rolling upgrades | Zero-downtime deployments on Kubernetes |
+| Downward-API silo configuration, Orleans TLS, OTel meters + ActivitySources (`AddActivityPropagation`) | Silos on Kubernetes (no K8s API access needed), silo-to-silo mTLS, metrics and traces |
+| Transactions (selective) | Rare cross-agent ACID needs (e.g., shared budget ledgers) |
+
+---
+
+## 4. Core runtime (`Oagents.Runtime`)
+
+### 4.1 Identity
+
+- `AgentId(Type, Key)`: `Type` is a portable name (`[a-z0-9][a-z0-9.-]*`, versionless); `Key` is a string, optionally hierarchical (`tenant-a/session-42`).
+- Same mechanism, four usage conventions:
+  - **Session agents** — key = conversation/session id (today's Oagents pattern).
+  - **Entity agents** — key = business entity id (customer, claim, device); long-lived "digital twins", passivated when idle, woken by events and timers. *The killer use case for Orleans.*
+  - **Service agents** — key = `default`; singletons (prefer sharded keys for hot paths).
+  - **Task agents** — key = task/run id; ephemeral workers.
+- Mapping to Orleans: code-defined agents use their own grain type (`[Agent("billing")]`); declarative agents share one generic grain type with the agent type encoded in the key (Orleans grain types are compile-time). An `IAgentIdResolver` hides the difference.
+- Tenancy: the tenant is part of the key scope *and* the envelope; policy enforces that routing never crosses tenants.
+
+### 4.2 Event envelope (CloudEvents 1.0 compatible)
+
+| Attribute | Meaning |
+|---|---|
+| `id` | Unique message id — the deduplication key for inboxes |
+| `type` | Event/topic type, versioned: `claims.submitted.v1` |
+| `source` | Producer URI: `oagents://{cluster}/{agentType}/{key}` or an external system |
+| `subject` | Topic source / scope key (maps to the subscriber's agent key) |
+| `time`, `datacontenttype`, `dataschema` | Standard; `dataschema` = schema id from the event-type registry |
+| `data` | Payload (JSON by default; protobuf optional) |
+| Extensions | `traceparent`/`tracestate` (W3C), `correlationid`, `causationid`, `tenantid`, `sessionid`, `actor` (principal on whose behalf), `deliverat` |
+
+- Typed C# payloads are records annotated with `[EventType("claims.submitted.v1")]`; JSON Schemas are generated (`JsonSchemaExporter`) and registered. Declarative agents work on JSON validated against those schemas.
+- Payloads above a threshold are offloaded to blob storage with a reference in the envelope (claim-check pattern).
+
+### 4.3 Topics, subscriptions and delivery
+
+- `TopicId(Type, Source)`. `Publish(event, topic)` → subscriptions match → target `AgentId`s.
+- Subscription kinds (v1): **type** (`topicType → agentType`, key = topic source), **prefix** (`prefix* → agentType`), **fixed** (`topicType → AgentId`, fan-in to one instance). Content filters (CEL on envelope attributes) later.
+- Declared by attributes (code), YAML (declarative), or API (dynamic, e.g., a workflow run listening temporarily).
+- **Routing without a hot spot:** a journaled `SubscriptionRegistry` grain is the source of truth; every silo holds an immutable, versioned routing table refreshed via broadcast channel, so publish-time routing is local.
+- **Transports, chosen per topic:**
+
+| Transport | Semantics | Use for |
+|---|---|---|
+| `durable` *(default)* | Publisher's outbox → each subscriber's inbox; at-least-once + dedup ⇒ effectively-once per subscriber; atomic with the publisher's state | Agent-to-agent choreography, commands, anything that must not be lost |
+| `stream` | Orleans persistent stream over an external log; at-least-once (Orleans promises no exactly-once), consumer dedup window. **NATS JetStream** is the recommended Kubernetes-native backbone (CNCF, KEDA scaler; Orleans provider is alpha); Event Hubs / Kinesis (stable, rewindable) on cloud; Kafka needs a provider (not built in) | High volume, ingress from and egress to external systems, journal tap, cross-language consumers |
+| `ephemeral` | Broadcast channel / memory; best effort | UI notifications, progress, telemetry-like signals |
+
+- **Ordering:** Orleans durable messaging does not guarantee order. Default = unordered (handlers should be order-tolerant). Topics can opt into `ordered: true` (per producer→consumer sequence numbers + a reorder buffer implemented as an inbox sink). *To be validated in spike S2.*
+- **Backpressure:** inbox `MaxCapacity` → `Backpressured` → sender retries with backoff; surfaced as metrics and as a KEDA scaling signal.
+- **Dead letters:** inbox/outbox dead letters are visible via API/DevUI and alert in Grafana; replay/redrive supported.
+
+### 4.4 Programming model (illustrative sketch — final shape decided in Phase 0/1 ADRs)
+
+```csharp
+[Agent("billing")]
+public sealed partial class BillingAgent(AgentContext ctx) : Agent(ctx),
+    IHandle<OrderCreated>,                     // event (pub/sub), effectively-once
+    IHandleRequest<GetBalance, Balance>        // request/response
+{
+    private readonly IDurableValue<BillingState> _state = ctx.State.GetOrAddValue<BillingState>("billing");
+
+    [Subscribe("orders.created")]              // topic type → billing; key = topic source
+    public async ValueTask HandleAsync(OrderCreated evt, EventContext ec)
+    {
+        var invoice = await _invoicing.CreateAsync(evt, ec.CancellationToken);  // fallible async work first
+        _state.Value = _state.Value.Add(invoice);                               // then stage state…
+        ec.Publish(new InvoiceIssued(invoice.Id, evt.OrderId));                 // …and outgoing events
+    }                                                                           // → one atomic journal write
+
+    public ValueTask<Balance> HandleAsync(GetBalance q, RequestContext rc) => new(_state.Value.Balance);
+}
+```
+
+- A source generator produces handler dispatch, subscription metadata, event-type registration and JSON Schemas (no reflection, AOT-friendly).
+- **Turn semantics:** one message at a time per agent instance (non-reentrant by default); read-only queries can opt into interleaving.
+- **Handler commit rule** (from Orleans messaging): do async/fallible work with local values, then stage state + outgoing events synchronously; inbox completion, state and outbox commit in one journal write.
+
+### 4.5 State and journaling
+
+- Every agent gets an `IDurableStateManager`. Built-in components: `conversation` (`IDurableLog<ChatMessage>` for AI agents), user state (`IDurableValue<T>`, dictionaries, queues), inbox/outbox, durable task state.
+- The journal is the complete causal record of an agent: inputs (inbox records), outputs (outbox), state mutations, recorded model and tool results.
+- **Journal tap (optional):** committed domain/audit events are exported as CloudEvents to an external log (NATS JetStream / Event Hubs / Kafka) via the `stream` transport — for analytics, compliance archives, search, projections and non-.NET consumers. No dual writes: export is driven by the outbox.
+- Snapshots and compaction via journal thresholds; conversation trimming with summaries.
+- **Schema evolution:** versioned event types (`.v1`, `.v2`), upcasters for state, stable state names (journaling retires removed names after a grace period).
+- **Versioned state schemas** (adopted from MAF's durable extension): every journaled component and the envelope get a JSON Schema plus versioned fixtures (old, current, future, pruned) and compatibility tests — also the contract for cross-language readers.
+- **History ownership and retention** as explicit policies (from the same source): journal-owned vs external history provider (conflicts rejected); conversation retention separate from agent/session TTL.
+- **PII:** immutable journals need **crypto-shredding** (per-subject encryption keys) to support erasure requests; field-level encryption for classified fields.
+
+### 4.6 Direct calls
+
+- `ctx.Agents.Ask<TReq,TRes>(AgentId, req)` → plain grain call (low latency, not durable) for queries.
+- Inside durable code, calls to other agents are **durable child tasks** (recorded, retried across crashes, results delivered through the outbox).
+- Cancellation and deadlines flow end-to-end (Orleans 10.4 cooperative cancellation).
+
+### 4.7 Time, schedules and budgets
+
+- **One-shot:** `ctx.Schedule(event, at)` → durable message to self with `DeliverAt`.
+- **Recurring:** `[Schedule("0 9 * * MON-FRI")]` / `spec.schedule` → Durable Jobs chained per occurrence (or reminders for simple periods), delivering a `tick` event.
+- **Deadlines:** `DurableTask.DelayUntil` + `Race` in durable code.
+- **Budgets:** turns, tokens, cost, wall-clock — per agent, session, tenant; enforced by runtime middleware; exhaustion emits `budget.exhausted` for escalation.
+
+### 4.8 Interceptors and policy hooks
+
+Inbound/outbound interceptors (AutoGen's intervention handlers, implemented with grain call filters and the messaging pipeline): authorize publish/subscribe/send by agent and caller identity, redact, rate-limit, drop, enrich telemetry.
+
+---
+
+## 5. AI agents (`Oagents.AI`)
+
+### 5.1 `ChatAgent`
+
+```csharp
+[Agent("invoice-assistant")]
+[Subscribe("support.invoice.requested")]
+public sealed class InvoiceAssistant(AgentContext ctx) : ChatAgent(ctx)
+{
+    protected override void Configure(ChatAgentBuilder agent) => agent
+        .UseModel("gpt-default")                                   // ModelProvider reference → IChatClient
+        .WithInstructions("You are the invoice specialist for {{tenant.name}}…")
+        .WithTools(AIFunctionFactory.Create(GetInvoiceAsync), McpTools.From("erp-tools"))
+        .RequireApproval("create_credit_note", when: "args.amount > 500")
+        .WithHistory(maxTokens: 8_000, summarize: true)
+        .WithBudget(maxTurns: 8, maxCostUsd: 0.50m);
+}
+```
+
+- **Built on `Microsoft.Extensions.AI`:** `IChatClient`, `ChatMessage`, `AIFunction`, `ChatOptions`; provider clients from the ecosystem; per-agent middleware (OTel, rate limiting, caching, content safety).
+- **Turn engine** (explicit, Oagents-owned loop using M.E.AI types): build context → model call → policy check of requested tools → approvals → execute tools (parallel where allowed) → append → repeat until done or budget hit. Every step emits journal entries and telemetry.
+- **Durable turns:** each turn runs as a Durable Task on the agent grain (root id = inbound message id). Model responses and tool results are recorded once; a crash resumes at the last recorded step **without re-calling the model or re-executing tools** — the key gap in MAF's Durable Task extension, where a crash re-executes the run and can repeat tool effects. Turns are cancellable (durable cancellation with a reason). The recorded steps double as the audit trail and as replay fixtures for tests.
+- **Tools:** C# functions; MCP servers (via `ToolServer` registry; MCP `2026-07-28` stateless HTTP; workload-identity/OAuth auth; trace context in `_meta`); **agent-as-tool** (durable call to another `AgentId`); **workflow-as-tool**; **long-running tools** via the MCP Tasks extension or `Orleans.Durable.Http` (idempotency keys, webhooks) — the turn parks durably until the result arrives; built-ins (HTTP with egress allowlist, code execution in a sandbox pod).
+- **Structured output:** JSON Schema response formats; `ChatAgent<TOutput>`.
+- **History & memory:** conversation in `IDurableLog<ChatMessage>`; pluggable history policies (token budget, summarization, pinned facts); context providers for long-term memory/RAG (`Microsoft.Extensions.VectorData`, Mem0, entity state).
+- **Streaming:** tokens are written to a *draft* on the conversation log; the gateway streams drafts to clients (SSE / AG-UI 1.0) and clients **resume from `(epoch, sequence, draftId)`** after disconnects; the final message commits as one journal entry. No separate Redis add-on (unlike MAF's durable extension sample).
+- **Approvals:** tool policy `always | never | when(expr)` → `approval.requested` event + `DurableSignal<ApprovalDecision>` wait with timeout and escalation; decisions are journaled with the approver identity.
+- **Prompt-injection hygiene:** tool outputs are marked untrusted (spotlighting/delimiting), and privileged tools cannot be triggered by untrusted content without approval.
+
+### 5.2 MAF bridge (`Oagents.AgentFramework`)
+
+- **Host MAF agents:** a grain hosts any MAF `AIAgent` (Foundry, Copilot Studio, `ChatClientAgent` with MAF middleware). The MAF session is snapshotted into the journal per turn; when the agent uses an `IChatClient` we wrap, steps are recorded too.
+- **Expose Oagents agents to MAF:** `OagentsAIAgent : AIAgent` forwards runs to an `AgentId`, so MAF workflows can use distributed, durable Oagents agents.
+- **A durable home for MAF agents:** for teams using MAF's Durable Task extension, Oagents offers a superset — per-step recording (when the agent's `IChatClient`/tools are wrapped), cancellation, journal-native streaming — without Durable Task Scheduler. Its sample scenarios (chaining, concurrency, conditionals, HITL, long-running tools, reliable streaming, custom history, history retention) become Oagents acceptance tests.
+
+---
+
+## 6. Multi-agent orchestration, workflows and autonomy (`Oagents.Workflows`)
+
+### 6.1 Two complementary styles
+
+- **Choreography** (event-driven, today's Oagents strength): agents react to topics; correlation/causation ids; process-manager (saga) agents for long multi-step processes with compensations. Made reliable by durable messaging.
+- **Orchestration** (explicit durable workflows): code-first workflows and declarative graph workflows, both executed as Durable Tasks.
+
+### 6.2 Code-first workflow (illustrative)
+
+```csharp
+[Workflow("claims-processing")]
+public sealed class ClaimsWorkflow(WorkflowContext ctx) : Workflow<Claim, ClaimDecision>(ctx)
+{
+    public override async DurableTask<ClaimDecision> RunAsync(Claim claim)
+    {
+        var triage = await Agent<TriageResult>("claims-triage").AskAsync(claim);      // durable child call
+        var fraud  = Agent<FraudScore>("fraud-check").AskAsync(claim);
+        var policy = Agent<PolicyCheck>("policy-check").AskAsync(claim);
+        await DurableTask.WhenAll(fraud, policy);                                       // fan-out / fan-in
+
+        if ((await fraud).Score > 0.8)
+        {
+            var review = await Human.ApproveAsync("group:claims-reviewers", claim, timeout: TimeSpan.FromDays(2));
+            if (!review.Approved) return ClaimDecision.Rejected(review.Reason);
+        }
+        return await Agent<ClaimDecision>("claims-decider").AskAsync(new(claim, triage, await fraud, await policy));
+    }
+}
+```
+
+- A workflow run is a grain (`key = runId`), pinned to a definition/code version (`GetVersion` for in-flight evolution). Outputs and progress events stream through the run's durable log.
+- **Not Pregel/BSP** (unlike MAF): durable async graph execution; determinism comes from replaying recorded results, parallelism from child tasks and combinators.
+
+### 6.3 Pattern library (code and YAML)
+
+Sequential pipeline · Concurrent (map/reduce, voting, mixture-of-agents) · **Router** (LLM or rules; productizes today's Dispatcher) · **Handoff** · **Group chat** (round-robin/selector/manager, composable termination) · **Reviewer loop** (generator–critic, max rounds) · **Planner/Magentic** (task ledger + progress ledger, stall detection, replanning, budgets) · **Supervisor/hierarchical teams**.
+
+### 6.4 Autonomous agents
+
+An `AutonomousAgent` is an entity agent with:
+- **Goals** (structured, journaled) and a **policy** (budgets, allowed tools/agents, escalation rules).
+- A **durable control loop** — plan → act → observe → reflect — that can sleep (durable delays), wake on events (subscriptions become signals), schedule follow-ups, delegate to other agents/workflows, and request human input.
+- An inspectable **task/progress ledger** (Magentic-One idea, persisted).
+- Termination: goal satisfied, budget exhausted, cancelled, or escalated. Long-running ("standing") agents periodically roll over their execution history (continue-as-new style) to bound journal growth.
+
+### 6.5 Human tasks (HITL)
+
+One concept for approvals, input requests and reviews: a durable record (id, assignees, deadline, payload schema, UI hints) created by agents/workflows, exposed through the API and as events (`human.task.created`), optionally pushed to Teams/Slack/email via tools; responses arrive as `DurableSignal`s; timeouts trigger escalation paths.
+
+---
+
+## 7. Declarative and dynamic agents (`Oagents.Declarative`)
+
+### 7.1 Resource model (Kubernetes-style, also usable without Kubernetes)
+
+```yaml
+apiVersion: oagents.io/v1alpha1
+kind: Agent
+metadata:
+  name: invoice-agent
+  namespace: billing
+spec:
+  description: Answers invoice questions and issues credit notes.
+  model: { ref: gpt-default, options: { temperature: 0.2 } }
+  instructions: |
+    You are the invoice specialist for {{ tenant.name }}. ...
+  tools:
+    - mcp: { server: erp-tools, allow: [get_invoice, create_credit_note] }
+      approval: { when: "tool.name == 'create_credit_note' && args.amount > 500" }
+    - agent: { ref: customer-info }
+  subscriptions:
+    - topic: support.invoice.requested
+  output: { schemaRef: invoice-answer.v1 }
+  memory: { history: { maxTokens: 8000, summarize: true } }
+  budgets: { maxTurns: 8, maxCostUsd: 0.50, deadline: PT5M }
+```
+
+```yaml
+apiVersion: oagents.io/v1alpha1
+kind: Workflow
+metadata: { name: claims-processing }
+spec:
+  trigger: { topic: claims.submitted.v1 }          # one run per event; run key = event subject
+  steps:
+    - id: triage
+      agent: claims-triage
+    - id: checks
+      parallel:
+        - { id: fraud,  agent: fraud-check }
+        - { id: policy, agent: policy-check }
+    - id: review
+      when: "steps.checks.fraud.score > 0.8"
+      human: { approval: { assignees: [group:claims-reviewers], timeout: P2D, onTimeout: escalate } }
+    - id: decide
+      agent: claims-decider
+      input: { claim: "${input}", triage: "${steps.triage}", checks: "${steps.checks}" }
+  output: "${steps.decide}"
+  budgets: { deadline: P7D, maxCostUsd: 5 }
+```
+
+Kinds: `Agent`, `Workflow`, `EventType` (schema + version), `ModelProvider` (endpoint, auth via secret ref or workload identity, deployments, rate limits), `ToolServer` (MCP endpoint, transport, auth, allowlist), `AgentPolicy` (who may invoke/publish, tool and egress restrictions, budget caps, data classification), optional `Topic` (transport, ordering, retention).
+Workflow node types: `agent`, `tool`, `when`/`switch`, `parallel` (join: all/any/quorum), `foreach`/`loop` (bounded), `human`, `wait` (event/signal/timer), `emit`, `set`, `subworkflow`, `end`.
+
+### 7.2 Definition lifecycle — runtime registration without redeploying
+
+```text
+author: human · coding agent (Oagents MCP server / CLI) · kubectl/GitOps
+  1. schema validation        JSON Schema per kind
+  2. semantic validation      refs resolve (models, tools, agents, event types); expressions compile; no unbounded loops
+  3. policy admission         AgentPolicy (CEL) and optionally Kyverno/OPA: tools, egress, budget caps, data classes, who may register
+  4. evaluation gate (opt.)   run test events in shadow/replay mode; compare to baseline
+  5. approval (opt.)          human sign-off for privileged changes
+  6. publish                  immutable version (content hash + semver) in the journaled DefinitionRegistry
+  7. rollout                  new instances only | canary by key hash | all + migration; running sessions stay pinned; rollback = repoint
+  8. observe                  per-version metrics/traces; SLO-based automatic rollback (later)
+```
+
+- **Runtime source of truth:** the journaled in-cluster `DefinitionRegistry`. On Kubernetes, CRDs are the authoring surface and the operator reconciles them into the registry (status written back). Without Kubernetes (local dev, tests), the API writes to the registry directly — policy-gated (decision D7).
+- **Execution:** one generic `DeclarativeAgent` grain hosts any declarative agent (agent type + key encoded in the grain key), loads its pinned version on activation, and builds the `ChatAgent` pipeline. The workflow interpreter executes `Workflow` definitions as durable tasks.
+- **Custom logic stays out of YAML:** reference code-defined agent types by name, write tools in any language as MCP servers, or attach out-of-process workers (§8). Definitions never load code.
+
+### 7.3 Authoring kit for coding agents
+
+- Published JSON Schemas for all kinds (generated from the C# models), examples, and a ready-made instructions/skill bundle for coding agents.
+- **Oagents MCP server** (in the gateway): `list_agents`, `describe_agent`, `list_event_types`, `validate_definition`, `register_definition`, `run_test_events`, `get_run_trace`, `rollout` — authorized and approval-gated, so a coding agent can analyze a business process, generate agents/workflows/event types, validate, test in shadow mode, and register them.
+- `oagents` CLI with the same verbs for CI/CD.
+- **MAF compatibility:** import/export of MAF `kind: Prompt` agents; a mapped subset of MAF workflow actions.
+
+---
+
+## 8. Cross-language readiness (design now, implement later)
+
+- **Contracts are already language-neutral:** CloudEvents envelope, JSON Schema payloads, YAML definitions, generated **AsyncAPI** documents for topics.
+- **Most "other language" needs are covered without a worker SDK:** declarative agents (YAML), tools in any language (MCP servers), agents in any framework (A2A — a proxy grain acts as the A2A client).
+- **First-class foreign agents (later): Oagents Worker Protocol.** A `RemoteAgent` proxy grain owns identity, inbox/outbox, journal and subscriptions; it forwards each event to an external worker over a gRPC bidi stream (`Connect`, `Register`, `Lease`, `Deliver`, `Ack/Nack`, `Publish`, `Send`, `State`, `Heartbeat`, credit-based flow control, mTLS/SPIFFE or OIDC). The worker is **stateless compute**: it returns events, a state delta and/or a reply, which the proxy commits atomically. This inverts the AutoGen gateway design: Orleans owns state and delivery; workers only compute.
+- **Invent as little as possible:** first evaluate A2A 1.0's normative proto and gRPC binding as the remote-agent transport; the worker protocol should only add what A2A lacks (delivery acks, leases, state deltas, flow control).
+- **Deliverables now:** `.proto` + protocol spec + conformance test skeleton. SDKs in Phase 6.
+
+---
+
+## 9. Kubernetes platform
+
+### 9.1 Topology
+
+```text
+namespace oagents-system
+  oagents-operator            reconciles CRDs ↔ registry, manages silo pools, validating webhooks
+  otel-collector              (or the platform's existing collector)
+namespace <app>
+  oagents-silo-<pool>         Deployments of Orleans silos (general · gpu · high-mem …), PDBs
+  oagents-gateway             HTTP/SSE/gRPC/A2A/MCP front door (Orleans client or co-hosted)
+  KEDA ScaledObjects · NetworkPolicies · ServiceAccounts (workload identity) · HTTPRoute/GRPCRoute
+external / managed
+  membership (Redis · PostgreSQL · Azure Table · Cosmos DB) · journal storage (Blob · S3-compatible · Redis)
+  streams (NATS JetStream · Event Hubs · Kafka) · model endpoints · MCP servers · sandboxes (agent-sandbox / Agent Substrate)
+```
+
+- **Silo configuration from the downward API** (`POD_NAME`, `POD_IP`, cluster/service ids), as current Orleans guidance recommends; the `Microsoft.Orleans.Hosting.Kubernetes` package is avoided (it only fits one Deployment per cluster and needs Kubernetes API RBAC), so silo pods need **no service-account token and no K8s API access**. A clustering provider (Redis, PostgreSQL, Azure Table, Cosmos DB…) handles membership.
+- **Rollout settings** (Orleans guidance): `maxUnavailable: 0`, surge 1, PDB, pod grace period above the host shutdown timeout (e.g. 150 s vs 120 s), `preStop` drain, no CPU limits, scale in one pod at a time; blue/green requires distinct `ClusterId`s; grain interface versioning for rolling upgrades. Journaled state means a drained activation loses nothing.
+- **Networking:** silos talk pod-IP to pod-IP on 11111/30000 — never advertise a Service VIP; readiness/liveness wired to silo status.
+- Silo pools (separate Deployments sharing a `ClusterId`) with placement filtering via silo metadata (e.g., agents that need local GPU models).
+
+### 9.2 Autoscaling
+
+- **KEDA** `ScaledObject`s per pool with Prometheus triggers on agent-level signals: inbox depth (`orleans-messaging-inbox-depth`, exported as `orleans_messaging_inbox_depth`), runnable durable executions, active turns, model queue wait; plus broker-lag triggers (NATS JetStream, Event Hubs, Kafka). CPU/memory alone is a poor signal for IO-bound agents; Orleans itself provides no HPA signal, so Oagents exports these metrics deliberately.
+- Scale in slowly (one pod at a time, long cooldown). The Orleans activation rebalancer (experimental) and opt-in memory-based shedding are backstops, not the scaling mechanism; Karpenter/cluster-autoscaler for nodes.
+- Minimum replicas ≥ 2 (durable jobs need live silos); scale-to-zero with external wake is a later option.
+
+### 9.3 Networking, identity and access control
+
+- **Ingress:** Gateway API (`HTTPRoute`/`GRPCRoute`), TLS, OIDC/JWT validation — at the Oagents gateway or delegated to agentgateway.
+- **East-west:** silo ports restricted to silo pods by NetworkPolicy (Cilium or any CNI); silo-to-silo mTLS via **Orleans TLS**. If a mesh (Istio ambient / Linkerd) is present, exclude ports 11111/30000 from interception unless it is validated against Orleans' long-lived TCP connections.
+- **Egress:** deny by default; model endpoints, MCP servers and external A2A agents are reached through **agentgateway** (Gateway API conformant; `AgentgatewayPolicy` with JWT, CEL authorization, rate limits, MCP tool-level policy, tracing). Don't re-implement LLM/MCP/A2A traffic policy inside silos — the runtime stamps identity, the gateway enforces.
+- **Identity:** a pod hosts many agents, so **pod identity ≠ agent identity**. Pods: ServiceAccount + cloud workload identity (Azure WI, IRSA, GKE WI) for storage/brokers, SPIFFE or `podCertificate` for mTLS. Agents: the runtime mints short-lived signed tokens carrying agent claims (type, version, instance) and the on-behalf-of user (`actor` from the envelope) for downstream authz and audit — tracking the IETF agent-identity drafts (WIMSE). Exposed agents publish signed A2A Agent Cards.
+- **Authorization:** Kubernetes RBAC for who may define agents (CRDs); `AgentPolicy` (CEL) at gateway and routing for who may invoke which agents/topics and which tools/agents/topics an agent may use; Kyverno/OPA (both CNCF graduated) optional for CRD admission.
+- **Secrets:** Kubernetes Secrets / External Secrets / CSI; definitions only reference secrets; prefer credential injection at the egress gateway so agents never hold provider keys.
+- **Code execution:** never in silos. Sandboxes via **agent-sandbox** 1.0 (`Sandbox`, `SandboxTemplate`, `SandboxClaim`, `SandboxWarmPool`; gVisor/Kata `RuntimeClass`) or **Agent Substrate**, behind a code-execution tool.
+
+### 9.4 Operator and CRDs
+
+`OagentsCluster` (silo pools, storage, streams, telemetry), `Agent`, `Workflow`, `EventType`, `ModelProvider`, `ToolServer`, `AgentPolicy` (+ optional `Topic`). Reconcile: validating webhook → sync to registry → status (`observedGeneration`, `activeVersion`, rollout conditions). kagent's CRDs (`ModelConfig`, `ModelProviderConfig`, `RemoteMCPServer`, `EgressPolicy`, `SandboxTemplate`) are prior art for naming and shape.
+
+### 9.5 Local and CI
+
+Aspire 17 AppHost for local development (`Aspire.Hosting.Orleans`: Orleans, Redis, NATS, OTel dashboard) and as one publishing path to Kubernetes (`Aspire.Hosting.Kubernetes` → Helm); kind/k3d clusters in CI for Helm/operator/KEDA tests; Helm chart + Kustomize overlays.
+
+---
+
+## 10. Observability (OpenTelemetry → Prometheus · Tempo · Loki → Grafana)
+
+> Prometheus stores metrics only. "Everything via Prometheus and Grafana" is realized as the Grafana LGTM stack: Prometheus (or Mimir) for metrics, Tempo for traces, Loki for logs, Grafana on top, with exemplars linking metrics to traces.
+
+- **Conventions:** OTel GenAI semantic conventions now live in `open-telemetry/semantic-conventions-genai` (v0.1.0, status Development — breaking changes still happen). **Pin a version**, map it in one place, and upgrade deliberately; same for Orleans metric names (10.4 renamed `type` → `grain_type`).
+- **Traces:** Oagents spans `oagents.publish {topic}`, `oagents.handle {agent.type} {event.type}`, `oagents.journal.write`; GenAI spans `invoke_agent {agent}`, `invoke_workflow {workflow}`, `plan`, `chat {model}`, `execute_tool {tool}`; A2A (`{a2a.method.name}`) and MCP (`{mcp.method.name} {target}`, context via `_meta`) spans; Orleans ActivitySources (`Microsoft.Orleans.Application`, `.Runtime`, `.Lifecycle`, `.Storage`, `.DurableJobs`) with `AddActivityPropagation()`. Trace context travels in the CloudEvents `traceparent` extension through outbox/inbox; pub/sub fan-out uses span links; durable replays don't re-emit spans. `gen_ai.conversation.id` = session key.
+- **Metrics:** GenAI (`gen_ai.invoke_agent.duration`, `gen_ai.invoke_agent.inference_calls`, `gen_ai.invoke_agent.tool_calls`, `gen_ai.client.inference.usage.*` token counters); Oagents (events published/handled/failed, handler duration, activations, active turns, tool calls, pending approvals, workflow runs by status, **cost by agent/tenant/model**, budget exhaustion); Orleans (`Microsoft.Orleans` meter: inbox/outbox depth, request latency histogram, activations by `grain_type`); journal write latency/size. Low-cardinality labels only.
+- **Logs:** structured `ILogger` → OTLP → Loki, correlated by trace id; replay-safe logging.
+- **Pipeline:** OTel SDK → OTel Collector (k8s attributes, tail sampling, redaction) → Prometheus/Tempo/Loki → Grafana.
+- **Shipped assets:** Grafana dashboards (Overview, Agents, LLM usage & cost, Tools & MCP, Workflows & HITL, Messaging & backpressure, Orleans cluster, Journal storage) and `PrometheusRule` alerts (dead letters, stalled runs, approval SLA breaches, budget exhaustion spikes, error rates, journal write failures).
+- **Content:** prompt/completion capture off by default, opt-in per agent with redaction. The access-controlled journal — not telemetry — is the system of record for content.
+- **DevUI:** per-agent/session event timeline from journals, durable execution trees, approve/deny, dead-letter redrive, "what-if" replay against a new definition version.
+
+---
+
+## 11. Security and governance — minimum bar for v1
+
+1. Authenticated identity on every entry point and every agent-to-tool call; tenant isolation enforced in routing and storage.
+2. Authorization policies for invoke/publish/subscribe/tool use; RBAC for definitions.
+3. Tool approval policies with durable approvals, timeouts and escalation; journaled decisions.
+4. Egress allowlists for HTTP/MCP/A2A; discovery vs invocation consent for MCP tools.
+5. Budgets (tokens, cost, turns, time) at agent, session and tenant level.
+6. Prompt-injection hygiene (untrusted-content marking; no privileged tool calls from untrusted content without approval); content-safety middleware hook.
+7. PII protection in journals (crypto-shredding, field encryption) and redacted telemetry.
+8. Definition admission pipeline (§7.2); no code loading from definitions; sandboxed code execution.
+9. Supply chain: signed images, SBOMs, pinned dependencies.
+
+---
+
+## 12. Testing and developer experience
+
+- `Oagents.Testing`: Orleans in-process test cluster with volatile journal storage; `FakeChatClient`/`ReplayChatClient` (replay recorded model/tool steps straight from journals); assertions on journals and emitted events; controllable time for durable delays.
+- Templates (`dotnet new oagents-app`, `oagents-agent`), Aspire integration, Orleans durable-task analyzers + Oagents analyzers (handler signatures, event types, determinism).
+- Samples: port **marketing** (choreography), **support-center** (router + handoff + HITL), **gh-flow** (autonomous dev team with approvals); new: **entity agents at scale** (1M customer agents), **coding agent registers a workflow**.
+
+---
+
+## 13. From today's Oagents
+
+| Keep | Change |
+|---|---|
+| Agents as grains; event-driven by default; session-keyed instances | Typed CloudEvents envelope instead of `Dictionary<string,string>` |
+| Choreography samples; router (Dispatcher) pattern | Subscription routing instead of "every agent gets every event" |
+| | `Microsoft.Extensions.AI` instead of Semantic Kernel |
+| | Journaled state + durable messaging instead of whole-state writes and fire-and-forget streams |
+| | `net11.0`, Orleans 10.x; drop the Dapr variant |
+
+A migration guide and a `LegacyEvent` payload (type + dictionary) ease porting.
+
+---
+
+## 14. Roadmap (indicative — the detailed plan comes after §15)
+
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| **0 · Decisions & spikes** | ADRs for §15; repo restructure; build infra (`net11.0`, central package management, pinned Orleans nightly feed). Spikes: **S1** durable agent turn (kill a pod mid-turn → resume without repeating model or tool calls; cancel a running turn); **S2** pub/sub over outbox/inbox vs NATS JetStream transport (throughput, latency, ordering); **S3** streaming drafts → SSE/AG-UI with resume; **S4** Orleans on kind with downward-API config + Redis/PostgreSQL membership + KEDA on inbox depth + rollout/drain settings; **S5** YAML agent → generic grain with version pinning; **S6** CEL vs Power Fx in .NET; **S7** MAF durable-extension parity: re-implement its HITL, long-running tool and reliable-streaming scenarios on the S1 prototype | Go/no-go on Orleans.Durable (D1); performance baseline; ADRs accepted |
+| **1 · Core runtime** | Abstractions, agent base grain, source generator, subscription registry + routing tables, durable transport, RPC, schedules, journaled state + versioned state schemas/fixtures, interceptors, OTel baseline, testing kit v1, Aspire local dev | Marketing sample ported; chaos test (pod kills) loses/duplicates no events |
+| **2 · AI agents** | `ChatAgent` + turn engine, tools (functions, MCP, agent-as-tool, long-running), approvals, history/compaction/retention, context providers, structured output, budgets, streaming drafts, gateway HTTP/SSE, MAF bridge | Support-center sample ported; crash-resume and cancellation of turns verified; MAF durable-extension agent scenarios pass with stronger guarantees |
+| **3 · Workflows & autonomy** | Durable workflow engine (code + graph), pattern library, human tasks, autonomous agent loop, schedules | gh-flow autonomous dev team with approvals; MAF durable-extension workflow scenarios pass |
+| **4 · Declarative & dynamic** | Schemas/models for all kinds, journaled registry, versioning/rollout, validation/admission/eval gate, `DeclarativeAgent`, interpreter, CLI, Oagents MCP server, MAF YAML import | A coding agent generates, validates and registers a working multi-agent workflow at runtime |
+| **5 · Kubernetes platform** *(starts alongside Phase 1)* | Helm, operator + CRDs + webhooks, KEDA, NetworkPolicies, workload identity + agent tokens, agentgateway integration, agent-sandbox integration, dashboards + alerts, upgrade/drain runbooks, chaos tests | Production-like install on AKS/EKS/kind with autoscaling and policies |
+| **6 · Interop & multi-language** | A2A 1.0 server/client (signed agent cards from definitions), OpenAI Responses + AG-UI endpoints, agents exposed via MCP, kagent interop, worker protocol v1 (A2A-first) + Python worker prototype, AsyncAPI export | External A2A agent (e.g., from kagent) and a Python worker participate in a durable workflow |
+
+Docs, samples, performance and chaos testing, and security reviews are part of every phase.
+
+---
+
+## 15. Decisions to make together
+
+**Decision log (2026-12-02):**
+
+| ID | Decided |
+|---|---|
+| **D1** | ✅ **Durable-first** — `net11.0` + `Microsoft.Orleans.Durable` behind a thin Oagents seam; Phase-0 spikes are the go/no-go |
+| **D3** | ✅ **Core on `Microsoft.Extensions.AI`** + bidirectional MAF bridge |
+| **D6** | ⏳ **Decide after spike S6** (CEL vs Power Fx) |
+| **D7** | ✅ **In-cluster registry is runtime truth**; CRDs as the Kubernetes authoring surface; policy-gated API for dev and coding agents |
+| **D16** | ✅ **`Oagents.*`** package naming |
+| Others | No objections raised; the recommendations below stand as proposed defaults until revisited |
+
+| ID | Decision | Options | Recommendation |
+|---|---|---|---|
+| **D1** | Durable substrate and target framework | (a) **Durable-first:** `net11.0` + `Microsoft.Orleans.Durable` (alpha, nightly feed until published) behind a thin seam · (b) **Stable-first:** `net10.0` LTS + stable Orleans 10.4 (`IPersistentState`/`JournaledGrain`, streams) + our own inbox/outbox and workflow engine (or Temporal), migrate later · (c) **Hybrid:** core multi-targets `net10.0;net11.0` on stable primitives; durable features in a `net11.0`-only package | **(a)**, gated by the Phase-0 go/no-go. It is the only option where "durable by default" is cheap and the API is shaped once — and Oagents can be Orleans.Durable's flagship design partner. (b) is the safer bet the landscape research leaned towards, but means building and later discarding a parallel durability stack; (c) doubles transports/state implementations and weakens durable-by-default |
+| **D2** | Release alignment | (a) Oagents previews on `net11.0` in lockstep with Orleans.Durable previews; 1.0 GA on .NET 12 LTS (Nov 2027) once Orleans.Durable is stable · (b) GA on `net11.0` (STS, supported to 2028-11) | **(a)** |
+| **D3** | Relationship with MAF | (a) M.E.AI-only core + bidirectional MAF bridge · (b) build agents on MAF `AIAgent`/`ChatClientAgent` | **(a)** |
+| **D4** | Default event transport | durable outbox/inbox · Orleans persistent streams · per-topic choice | **Per topic, `durable` default**; NATS JetStream as the external `stream` backbone on Kubernetes (Event Hubs on Azure) |
+| **D5** | Payload schema language | JSON Schema-first (+ optional protobuf) · protobuf-first (AutoGen style) | **JSON Schema-first** (what LLMs, MCP, A2A and OpenAPI speak) |
+| **D6** | Expression language | CEL · Power Fx (MAF compatible) · JSONata/JMESPath | **CEL** (Kubernetes-aligned, portable across languages) — confirm .NET library maturity in S6 |
+| **D7** | Definition source of truth | CRDs (GitOps) · registry API · both | **Registry is runtime truth; CRDs as the K8s authoring surface; policy-gated API** for dev and coding agents |
+| **D8** | Operator language | .NET (KubeOps) · Go (kubebuilder) | **.NET** for a single stack; revisit if limiting |
+| **D9** | Compatibility with current Oagents | clean break · compat shims | **Clean break** + migration guide |
+| **D10** | Dapr variant | keep · drop | **Drop** |
+| **D11** | Journal storage for on-prem K8s | Redis · S3-compatible · contribute a PostgreSQL provider | **S3-compatible + Redis now; contribute PostgreSQL** |
+| **D12** | Policy engine | built-in CEL `AgentPolicy` · external OPA/Cedar | **Built-in CEL at runtime**; Kyverno/OPA optional for admission |
+| **D13** | v1 pattern scope | everything · focused subset | **Sequential, Concurrent, Router, Handoff, Group chat, Reviewer, Planner/Magentic** |
+| **D14** | Turn engine | explicit Oagents loop · M.E.AI `FunctionInvokingChatClient` | **Explicit loop** (per-step journaling, approvals, budgets) using M.E.AI types |
+| **D15** | Topic ordering | unordered default + opt-in ordered · always ordered | **Unordered default, `ordered: true` opt-in** |
+| **D16** | Naming and packaging | `Oagents.*` · `Microsoft.Oagents.*` · new name | **Your call** |
+| **D17** | Agent identity | (a) runtime-minted short-lived signed tokens with agent + on-behalf-of user claims; SPIFFE/`podCertificate` for pod mTLS · (b) a SPIFFE identity per agent type (SPIRE registrations) · (c) pod identity only | **(a)** — a pod hosts many agents; track the IETF/WIMSE agent-identity drafts |
+| **D18** | Ecosystem stance (kagent, Agent Substrate, agentgateway, agent-sandbox) | integrate · build equivalents | **Integrate:** agentgateway for LLM/MCP/A2A policy, agent-sandbox/Substrate for code execution, A2A interop with kagent (evaluate a kagent Harness). Build only the durable runtime + operator |
+| **D19** | MAF workflow compatibility | (a) none · (b) import MAF YAML only · (c) also execute MAF `Workflow` graphs durably on Orleans (an `IWorkflowExecutionEnvironment` on Durable Tasks — what the durable extension does on Durable Task) | **(b) in Phase 4; evaluate (c) in Phase 6** — keep the workflow engine's model compatible with typed executor graphs |
+
+---
+
+## 16. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Orleans.Durable is alpha, `net11.0`-only, not yet on NuGet (consolidated 2026-11-21; Durable Tasks landed 2026-11-20); APIs and formats may change | Thin seam; pinned nightly; Phase-0 go/no-go; upstream engagement; documented fallback (D1-b) |
+| Durable messaging gives no ordering guarantee | Order-tolerant handlers by default; opt-in ordered topics (sequence + reorder sink); validate in S2 |
+| Journal growth (large LLM outputs, long conversations) | Snapshots, trimming with summaries, claim-check offload, archival tiering, retention policies |
+| LLM non-determinism vs replay | Record every model/tool step; never re-call on replay; `GetVersion` for code changes; analyzers |
+| Hot agents/partitions (popular singletons) | Sharded keys, stateless workers for reads, rate limits, placement |
+| Security of runtime-generated agents | Admission pipeline, no code loading, approvals, sandboxed execution, per-agent identity |
+| Scope creep / overlap with MAF | Focus on the runtime; reuse M.E.AI; bridge MAF instead of re-implementing it |
+| Ecosystem overlap (kagent/Agent Substrate, Dapr Agents, MAF durable extension) | Differentiate on durable, event-sourced, stateful execution; integrate via A2A/MCP and Kubernetes components |
+| Fast-moving standards: OTel GenAI conventions in Development, A2A .NET SDK prerelease, MCP stateless spec | Pin versions; isolate protocol adapters in separate packages; conformance tests |
+| Service mesh interference with Orleans' long-lived TCP | Orleans TLS for silo-to-silo; exclude Orleans ports from mesh interception unless validated |
+| Operational complexity on Kubernetes | Operator + Helm defaults following Orleans rollout guidance, runbooks, dashboards/alerts shipped, chaos tests in CI |
+
+---
+
+## 17. Next steps
+
+1. Finish reviewing this plan and the analysis; mark up anything you disagree with.
+2. Remaining decisions default to the recommendations in §15 unless you revisit them; D6 is settled by spike S6.
+3. Next deliverable: `03-implementation-plan.md` — ADR list, work breakdown per phase, issue backlog, and Phase-0 spike definitions (S1–S7) with success criteria.
