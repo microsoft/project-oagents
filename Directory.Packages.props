@@ -12,7 +12,6 @@
 
   <ItemGroup Label="Orleans">
     <PackageVersion Include="Microsoft.Orleans.Sdk" Version="$(OrleansVersion)" />
-    <PackageVersion Include="Microsoft.Orleans.Serialization.SystemTextJson" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.Durable" Version="$(OrleansDurableVersion)" />
   </ItemGroup>

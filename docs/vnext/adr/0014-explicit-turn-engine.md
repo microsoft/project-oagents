@@ -30,4 +30,7 @@ Oagents owns the loop: build the context → call the model → check the reques
 
 ## Confirmation
 
-Spike S1 ([findings](../../../spikes/S1-DurableTurn/FINDINGS.md)) confirmed it on Orleans durable tasks. A silo killed mid-turn resumes the turn on another silo without calling the model again or re-running completed tools, and a cancelled turn journals its reason. The spike's recommendations for P2-03: tool idempotency keys derived from the task, Oagents-owned records for model responses, and named local functions as steps until the replay analyzer handles lambdas.
+Spike S1 ([findings](../../../spikes/S1-DurableTurn/FINDINGS.md)) confirmed it on Orleans durable tasks. A silo killed mid-turn resumes the turn on another silo without calling the model again or re-running completed tools, and a cancelled turn journals its reason. The prototype also shows what P2-03 productizes:
+- tool calls carry an idempotency key that is the same on every attempt, so an interrupted side effect isn't repeated;
+- journaled types carry Orleans aliases, and model responses are journaled in Oagents-owned records;
+- steps are named local functions until the replay analyzer handles lambdas in loops.

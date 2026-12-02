@@ -9,21 +9,21 @@ namespace Spikes.DurableTurn;
 /// <summary>Spike S1 (P0-03): an agent turn as a durable task, with each model and tool call recorded once.</summary>
 public sealed class DurableTurnTests
 {
-    private const string Question = "Is the Contoso Stride (SKU stride-42) in stock?";
-    private const string Answer = "Yes: the Contoso Stride has 12 pairs in stock.";
+    private const string Request = "Please reserve a pair of Contoso Stride (SKU stride-42) for me.";
+    private const string Answer = "Reserved R-1 (stride-42) for you.";
 
     [Fact(Timeout = 120_000)]
     public async Task SiloCrashMidTurnResumesOnTheOtherSiloWithoutRepeatingCompletedSteps()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var cluster = await DurableTurnCluster.StartAsync(LookupThenAnswer(), cancellationToken);
+        await using var cluster = await DurableTurnCluster.StartAsync(LookupThenReserve(), cancellationToken);
         var agent = cluster.Client.GetGrain<ITurnAgentGrain>("crash");
-        var held = cluster.Tools.HoldNextCall(SpikeTools.CheckInventory);
+        var held = cluster.Tools.HoldNextCall(SpikeTools.ReservePair, HoldPoint.AfterEffect);
 
-        await agent.RunTurnAsync(Question).WithId("turn-1").ScheduleAsync(cancellationToken);
+        await agent.RunTurnAsync(Request).WithId("turn-1").ScheduleAsync(cancellationToken);
         await held.WaitAsync(cancellationToken);
 
-        // Model call 1 and the product lookup are recorded; the inventory check is running. Crash its silo.
+        // Model call 1 and the product lookup are recorded. The reservation has happened, but its step hasn't returned. Crash.
         var crashed = cluster.HostOf(agent);
         await cluster.Cluster.KillSiloAsync(crashed, cancellationToken);
         await cluster.Cluster.WaitForLivenessToStabilizeAsync(didKill: true);
@@ -33,15 +33,17 @@ public sealed class DurableTurnTests
         Assert.Equal(new TurnResult(TurnStatus.Completed, Answer, 2, null), result);
         Assert.NotEqual(crashed.SiloAddress, cluster.HostOf(agent).SiloAddress);
 
-        // The model wasn't called again, and the completed lookup didn't run again. The inventory check, which the crash
-        // interrupted, ran again and completed once.
+        // The model wasn't called again, and the completed lookup didn't run again.
         Assert.Equal(2, cluster.ChatClient.Calls);
         Assert.Equal(1, cluster.Tools.Started(SpikeTools.LookupProduct));
-        Assert.Equal(2, cluster.Tools.Started(SpikeTools.CheckInventory));
-        Assert.Equal(1, cluster.Tools.Completed(SpikeTools.CheckInventory));
+
+        // The interrupted reservation ran again with the same idempotency key, so the inventory kept one reservation.
+        Assert.Equal(2, cluster.Tools.Started(SpikeTools.ReservePair));
+        Assert.Equal(2, cluster.Inventory.Requests);
+        Assert.Equal(1, cluster.Inventory.Reservations);
 
         // Each step completed once, and the journal records each step's result once.
-        string[] tasks = ["turn-1", "turn-1/model-1", "turn-1/model-2", "turn-1/tool-lookup-1", "turn-1/tool-stock-1"];
+        string[] tasks = ["turn-1", "turn-1/model-1", "turn-1/model-2", "turn-1/tool-lookup-1", "turn-1/tool-reserve-1"];
         Assert.Equal(tasks, CompletedTasks(cluster, agent).Order(StringComparer.Ordinal));
         var journal = new JournalEntries(await cluster.ReadJournalAsync(agent, cancellationToken));
         Assert.Equal(tasks, journal.TaskResults.Order(StringComparer.Ordinal));
@@ -52,29 +54,50 @@ public sealed class DurableTurnTests
     {
         const string Reason = "The user closed the chat.";
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var cluster = await DurableTurnCluster.StartAsync(LookupThenAnswer(), cancellationToken);
+        await using var cluster = await DurableTurnCluster.StartAsync(LookupThenReserve(), cancellationToken);
         var agent = cluster.Client.GetGrain<ITurnAgentGrain>("cancel");
-        var held = cluster.Tools.HoldNextCall(SpikeTools.CheckInventory);
+        var held = cluster.Tools.HoldNextCall(SpikeTools.ReservePair, HoldPoint.BeforeEffect);
 
-        await agent.RunTurnAsync(Question).WithId("turn-2").ScheduleAsync(cancellationToken);
+        await agent.RunTurnAsync(Request).WithId("turn-2").ScheduleAsync(cancellationToken);
         await held.WaitAsync(cancellationToken);
         var turn = agent.GetDurableTask<TurnResult>("turn-2");
         await turn.CancelAsync(Reason, cancellationToken);
         var result = await turn.WaitAsync(cancellationToken);
 
-        // The running tool observed the cancellation, the model wasn't called again, and the turn returned its outcome.
+        // The held tool observed the cancellation before reserving, the model wasn't called again, and the turn returned its outcome.
         Assert.Equal(new TurnResult(TurnStatus.Cancelled, null, 1, Reason), result);
         Assert.Equal(1, cluster.ChatClient.Calls);
-        Assert.Equal(0, cluster.Tools.Completed(SpikeTools.CheckInventory));
+        Assert.Equal(0, cluster.Inventory.Requests);
 
         // The runtime journals the reason on the turn and on the step it interrupted.
         var journal = new JournalEntries(await cluster.ReadJournalAsync(agent, cancellationToken));
         Assert.Equal(Reason, journal.LatestTaskState("turn-2").GetProperty("CancellationReason").GetString());
-        Assert.Equal(Reason, journal.LatestTaskState("turn-2/tool-stock-1").GetProperty("CancellationReason").GetString());
+        Assert.Equal(Reason, journal.LatestTaskState("turn-2/tool-reserve-1").GetProperty("CancellationReason").GetString());
 
         // A new activation recovers the outcome from the journal.
         await cluster.Cluster.DeactivateAsync(agent);
         Assert.Equal(result, await agent.GetDurableTask<TurnResult>("turn-2").WaitAsync(cancellationToken));
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task JournaledPayloadsNameTypesByAlias()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var cluster = await DurableTurnCluster.StartAsync(LookupThenReserve(), cancellationToken);
+        var agent = cluster.Client.GetGrain<ITurnAgentGrain>("aliases");
+
+        await agent.RunTurnAsync(Request).WithId("turn-3").ScheduleAsync(cancellationToken);
+        Assert.Equal(TurnStatus.Completed, (await agent.GetDurableTask<TurnResult>("turn-3").WaitAsync(cancellationToken)).Status);
+
+        // Renaming a journaled type, or an upgrade of Microsoft.Extensions.AI that moves one, can't break pending turns.
+        var journal = new JournalEntries(await cluster.ReadJournalAsync(agent, cancellationToken));
+        Assert.DoesNotContain(typeof(TurnResult).Namespace!, journal.Payloads, StringComparison.Ordinal);
+        Assert.DoesNotContain(typeof(ChatResponse).Namespace!, journal.Payloads, StringComparison.Ordinal);
+        Assert.Contains("oagents.spike.turn-result.v1", journal.Payloads, StringComparison.Ordinal);
+        Assert.Contains("oagents.spike.model-response.v1", journal.Payloads, StringComparison.Ordinal);
+
+        // The recorded method identity uses the method's alias. Orleans still names the interface by its CLR name (FINDINGS.md).
+        Assert.EndsWith("\"run-turn\")", Assert.Single(journal.TaskMethods), StringComparison.Ordinal);
     }
 
     [Fact(Timeout = 120_000)]
@@ -88,11 +111,11 @@ public sealed class DurableTurnTests
         using var writes = new JournalWriteCounter();
 
         // Warm up the activation and the serializers with a first turn, then measure a second.
-        await agent.RunTurnAsync(Question).WithId("warm-up").ScheduleAsync(cancellationToken);
+        await agent.RunTurnAsync(Request).WithId("warm-up").ScheduleAsync(cancellationToken);
         await agent.GetDurableTask<TurnResult>("warm-up").WaitAsync(cancellationToken);
         writes.Reset();
         var stopwatch = Stopwatch.StartNew();
-        await agent.RunTurnAsync(Question).WithId("measured").ScheduleAsync(cancellationToken);
+        await agent.RunTurnAsync(Request).WithId("measured").ScheduleAsync(cancellationToken);
         var result = await agent.GetDurableTask<TurnResult>("measured").WaitAsync(cancellationToken);
         stopwatch.Stop();
 
@@ -105,21 +128,20 @@ public sealed class DurableTurnTests
     }
 
     // Model call 1 asks for both tools; model call 2 answers from their results.
-    private static ScriptedChatClient LookupThenAnswer() => new(
+    private static ScriptedChatClient LookupThenReserve() => new(
     [
         _ => new ChatResponse(new ChatMessage(ChatRole.Assistant,
         [
             new FunctionCallContent("lookup-1", SpikeTools.LookupProduct, new Dictionary<string, object?> { ["sku"] = "stride-42" }),
-            new FunctionCallContent("stock-1", SpikeTools.CheckInventory, new Dictionary<string, object?> { ["sku"] = "stride-42" }),
+            new FunctionCallContent("reserve-1", SpikeTools.ReservePair, new Dictionary<string, object?> { ["sku"] = "stride-42" }),
         ])),
         messages =>
         {
             // The answer needs both tool results, also when a replay rebuilt the conversation.
             var results = messages.SelectMany(message => message.Contents).OfType<FunctionResultContent>()
                 .ToDictionary(result => result.CallId, result => result.Result?.ToString() ?? string.Empty);
-            Assert.Equal(["lookup-1", "stock-1"], results.Keys.Order(StringComparer.Ordinal));
-            Assert.Contains("12 pairs in stock", results["stock-1"], StringComparison.Ordinal);
-            return new ChatResponse(new ChatMessage(ChatRole.Assistant, Answer));
+            Assert.Equal(["lookup-1", "reserve-1"], results.Keys.Order(StringComparer.Ordinal));
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, $"Reserved {results["reserve-1"]} for you."));
         },
     ]);
 

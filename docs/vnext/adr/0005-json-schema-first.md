@@ -19,6 +19,7 @@ Every event type version has a JSON Schema in the event-type registry, reference
 - JSON costs size and parsing time on hot paths; protobuf remains available there.
 - Schema generation must handle polymorphism and nullability, which the versioned schema fixtures cover (P1-04).
 - Two encodings to test: the envelope round-trips in JSON and protobuf (P1-01).
+- JSON Schema covers the contracts that cross the runtime's boundary: events, the journal tap and Oagents-owned state. Durable task state inside the journal stores Orleans-serialized payloads (spike S1), so the raw journal is not a cross-language contract.
 
 ## Alternatives considered
 

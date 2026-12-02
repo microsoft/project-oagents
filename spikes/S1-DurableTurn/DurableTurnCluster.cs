@@ -8,7 +8,6 @@ using Orleans.Durable.Journaling;
 using Orleans.Durable.Tasks;
 using Orleans.Durable.Tasks.Diagnostics;
 using Orleans.Hosting;
-using Orleans.Serialization;
 using Orleans.TestingHost;
 
 namespace Spikes.DurableTurn;
@@ -21,10 +20,12 @@ public sealed class DurableTurnCluster : IAsyncDisposable
 {
     private readonly IDisposable _events;
 
-    private DurableTurnCluster(ScriptedChatClient chatClient, SpikeTools tools, VolatileJournalStorageProvider journals, InProcessTestCluster cluster)
+    private DurableTurnCluster(
+        ScriptedChatClient chatClient, SpikeTools tools, InventoryService inventory, VolatileJournalStorageProvider journals, InProcessTestCluster cluster)
     {
         ChatClient = chatClient;
         Tools = tools;
+        Inventory = inventory;
         Journals = journals;
         Cluster = cluster;
         _events = DurableTaskEvents.AllEvents.Subscribe(new EventRecorder(Events));
@@ -33,6 +34,8 @@ public sealed class DurableTurnCluster : IAsyncDisposable
     public ScriptedChatClient ChatClient { get; }
 
     public SpikeTools Tools { get; }
+
+    public InventoryService Inventory { get; }
 
     public InProcessTestCluster Cluster { get; }
 
@@ -46,7 +49,8 @@ public sealed class DurableTurnCluster : IAsyncDisposable
 
     public static async Task<DurableTurnCluster> StartAsync(ScriptedChatClient chatClient, CancellationToken cancellationToken)
     {
-        var tools = new SpikeTools();
+        var inventory = new InventoryService();
+        var tools = new SpikeTools(inventory);
         var journals = new VolatileJournalStorageProvider();
         var clusterId = $"s1-{Guid.NewGuid():N}";
         var builder = new InProcessTestClusterBuilder(2);
@@ -65,16 +69,11 @@ public sealed class DurableTurnCluster : IAsyncDisposable
             silo.Services.AddSingleton<IJournalStorageCatalog>(journals);
             silo.Services.AddSingleton<IChatClient>(chatClient);
             silo.Services.AddSingleton(tools);
-
-            // Step results are Orleans-serialized: Microsoft.Extensions.AI types go through System.Text.Json.
-            silo.Services.AddSerializer(serializer => serializer.AddJsonSerializer(
-                type => type.Namespace == typeof(ChatResponse).Namespace,
-                AIJsonUtilities.DefaultOptions));
         });
 
         var cluster = builder.Build();
         await cluster.DeployAsync(cancellationToken);
-        return new DurableTurnCluster(chatClient, tools, journals, cluster);
+        return new DurableTurnCluster(chatClient, tools, inventory, journals, cluster);
     }
 
     /// <summary>The silo which hosts <paramref name="grain"/>'s activation.</summary>

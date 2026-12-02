@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace Spikes.DurableTurn;
@@ -12,6 +13,7 @@ public sealed class JournalEntries
     public JournalEntries(string jsonLines)
     {
         ArgumentNullException.ThrowIfNull(jsonLines);
+        var payloads = new StringBuilder();
         var states = new Dictionary<int, string>();
         foreach (var line in jsonLines.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -30,9 +32,24 @@ public sealed class JournalEntries
             else if (states.TryGetValue(stateId, out var state))
             {
                 All.Add(new(state, operation[1].GetString()!, operation[2].Clone()));
+                if (operation[2].ValueKind == JsonValueKind.String && TryDecodeBase64(operation[2].GetString()!, out var payload))
+                {
+                    payloads.AppendLine(Encoding.Latin1.GetString(payload));
+                }
             }
         }
+
+        Payloads = payloads.ToString();
     }
+
+    /// <summary>The decoded request and result payloads, to search for the type names which they contain.</summary>
+    public string Payloads { get; }
+
+    /// <summary>The method identities which the journal records for tasks that invoke grain methods.</summary>
+    public IEnumerable<string> TaskMethods => All
+        .Where(entry => entry.State == "$tasks" && entry.Value.TryGetProperty("Method", out var method) && method.ValueKind == JsonValueKind.String)
+        .Select(entry => entry.Value.GetProperty("Method").GetString()!)
+        .Distinct(StringComparer.Ordinal);
 
     /// <summary>Every <c>set</c> entry, in journal order.</summary>
     public List<JournalEntry> All { get; } = [];
@@ -42,6 +59,19 @@ public sealed class JournalEntries
 
     /// <summary>The latest recorded state of a task.</summary>
     public JsonElement LatestTaskState(string taskId) => All.Last(entry => entry.State == "$tasks" && entry.Key == taskId).Value;
+
+    // Requests and results are Orleans-serialized payloads, which the JSON format stores as base64.
+    private static bool TryDecodeBase64(string value, out byte[] payload)
+    {
+        payload = new byte[value.Length];
+        if (value.Length % 4 == 0 && Convert.TryFromBase64String(value, payload, out var length))
+        {
+            payload = payload[..length];
+            return true;
+        }
+
+        return false;
+    }
 }
 
 /// <summary>A <c>set</c> entry: the durable state, its key and its value.</summary>
