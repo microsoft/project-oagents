@@ -3,16 +3,18 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Spikes.Expressions.Engines;
 
-// Usage: Spikes.Expressions.Probe <engine> <shape> <depth>
+// Usage: Spikes.Expressions.Probe <engine> <shape> <depth> [<Power Fx maximum expression length>]
 // Builds one deeply nested expression, compiles and evaluates it, and prints one line: what happened and how long it took.
 // A stack overflow can't be caught in .NET: it ends the process, which is why the tests run each probe in a process of its own.
-if (args.Length != 3)
+if (args.Length is < 3 or > 4)
 {
-    Console.Error.WriteLine("usage: Spikes.Expressions.Probe <engine> <shape> <depth>");
+    Console.Error.WriteLine("usage: Spikes.Expressions.Probe <engine> <shape> <depth> [<Power Fx maximum expression length>]");
     return 2;
 }
 
-var engine = AllEngines.ById(args[0]);
+var engine = args is [_, _, _, var length] && args[0] == "powerfx"
+    ? new PowerFxEngine(maximumExpressionLength: int.Parse(length))
+    : AllEngines.ById(args[0]);
 var depth = int.Parse(args[2]);
 var expression = Nesting.Build(args[1], depth, engine.Language);
 var stopwatch = Stopwatch.StartNew();
@@ -45,8 +47,8 @@ internal static class Nesting
         "list" => Repeat("[", depth) + "1" + Repeat("]", depth),
         "plus" => "1" + Repeat("+1", depth),
         "and" => "true" + Repeat(" && true", depth),
-        "conditional" when language == Language.Cel => Repeat("true ? ", depth) + "1" + Repeat(" : 0", depth),
-        "conditional" => Repeat("If(true, ", depth) + "1" + Repeat(", 0)", depth),
+        "conditional" when language == Language.Cel => Repeat("false ? 0 : ", depth) + "1",
+        "conditional" => Repeat("If(false, 0, ", depth) + "1" + Repeat(")", depth),
         _ => throw new ArgumentException($"Unknown shape '{shape}'; the shapes are {string.Join(", ", Shapes)}."),
     };
 

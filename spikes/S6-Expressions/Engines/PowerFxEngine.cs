@@ -37,7 +37,7 @@ public sealed class PowerFxEngine(int maximumExpressionLength = 1000, int maxCal
         var environment = environments.GetValue(declarations, d => new Environment(d, maximumExpressionLength, maxCallDepth, deterministic));
         try
         {
-            var check = environment.Engine.Check(expression, environment.Parameters, environment.Options);
+            var check = environment.Engine.Check(expression, environment.Options, environment.Symbols);
             if (!check.IsSuccess)
             {
                 return new FailedCompilation(expression, [.. check.Errors.Where(e => !e.IsWarning).Select(e =>
@@ -67,7 +67,11 @@ public sealed class PowerFxEngine(int maximumExpressionLength = 1000, int maxCal
             Engine = deterministic ? new DeterministicEngine(config) : new RecalcEngine(config);
             Options = new ParserOptions { AllowsSideEffects = false, Culture = CultureInfo.InvariantCulture, MaxExpressionLength = maximumExpressionLength };
             Parameters = declarations.Variables.Aggregate(RecordType.Empty(), (record, v) => record.Add(v.Key, TypeOf(v.Value)));
+            Symbols = ReadOnlySymbolTable.NewFromRecord(Parameters);
         }
+
+        /// <summary>The variables as a symbol table: values for an evaluation must be bound to the table the check used.</summary>
+        public ReadOnlySymbolTable Symbols { get; }
 
         public Engine Engine { get; }
 
@@ -123,18 +127,13 @@ public sealed class PowerFxEngine(int maximumExpressionLength = 1000, int maxCal
         {
             try
             {
-                var parameters = (RecordValue)bound;
-                FormulaValue result;
+                var runtime = new RuntimeConfig(ReadOnlySymbolValues.NewFromRecord(environment.Symbols, (RecordValue)bound));
                 if (budget.MaxMemoryBytes > 0 || budget.MaxIterations > 0)
                 {
-                    var runtime = new RuntimeConfig(ReadOnlySymbolValues.NewFromRecord(parameters));
                     runtime.AddService<Governor>(new BudgetGovernor(budget));
-                    result = evaluator.EvalAsync(budget.Cancellation, runtime).GetAwaiter().GetResult();
                 }
-                else
-                {
-                    result = evaluator.EvalAsync(budget.Cancellation, parameters).GetAwaiter().GetResult();
-                }
+
+                var result = evaluator.EvalAsync(budget.Cancellation, runtime).GetAwaiter().GetResult();
 
                 return result is ErrorValue error
                     ? Outcome.Failed(string.Join("; ", error.Errors.Select(e => e.Message)))
@@ -147,17 +146,21 @@ public sealed class PowerFxEngine(int maximumExpressionLength = 1000, int maxCal
         }
     }
 
-    /// <summary>Power Fx asks its governor before it allocates strings and tables, and polls it while it evaluates.</summary>
+    /// <summary>
+    /// The governor Power Fx polls while it evaluates, about once per step. Power Fx asks it before allocating only in
+    /// <c>Substitute</c>, so memory is measured as Power Fx's own sandbox tests measure it: the bytes the evaluating thread
+    /// has allocated, checked at each poll. Evaluation is synchronous, so it stays on one thread.
+    /// </summary>
     private sealed class BudgetGovernor(Budget budget) : Governor
     {
-        private long allocated;
+        private readonly long start = GC.GetAllocatedBytesForCurrentThread();
         private long polls;
 
-        public long Polls => polls;
+        private long Allocated => GC.GetAllocatedBytesForCurrentThread() - start;
 
         public override void CanAllocateBytes(long allocateBytes)
         {
-            if (budget.MaxMemoryBytes > 0 && Interlocked.Add(ref allocated, allocateBytes) > budget.MaxMemoryBytes)
+            if (budget.MaxMemoryBytes > 0 && Allocated + allocateBytes > budget.MaxMemoryBytes)
             {
                 throw new InvalidOperationException($"the evaluation would allocate more than {budget.MaxMemoryBytes} bytes");
             }
@@ -166,7 +169,12 @@ public sealed class PowerFxEngine(int maximumExpressionLength = 1000, int maxCal
         public override void Poll()
         {
             budget.Cancellation.ThrowIfCancellationRequested();
-            if (budget.MaxIterations > 0 && Interlocked.Increment(ref polls) > budget.MaxIterations)
+            if (budget.MaxMemoryBytes > 0 && Allocated > budget.MaxMemoryBytes)
+            {
+                throw new InvalidOperationException($"the evaluation allocated more than {budget.MaxMemoryBytes} bytes");
+            }
+
+            if (budget.MaxIterations > 0 && ++polls > budget.MaxIterations)
             {
                 throw new InvalidOperationException($"the evaluation polled its governor more than {budget.MaxIterations} times");
             }
