@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.10 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5); v0.9 folds in spike S3: provisional fragments and an authoritative commit, native resume vs AG-UI attach, keep-alives on reads (§5.1, §16); v0.10 folds in spike S4: Kubernetes deployment validated, failure detection for frozen nodes, scaling on saturation rather than backlog, the OTLP metrics pipeline, Redis journals' memory, inbox deduplication records (§9, §10, §16)
+> **Status:** Draft v0.11 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5); v0.9 folds in spike S3: provisional fragments and an authoritative commit, native resume vs AG-UI attach, keep-alives on reads (§5.1, §16); v0.10 folds in spike S4: Kubernetes deployment validated, failure detection for frozen nodes, scaling on saturation rather than backlog, the OTLP metrics pipeline, Redis journals' memory, inbox deduplication records (§9, §10, §16); v0.11 folds in spike S5: declarative agents registered at runtime on one generic grain, content-addressed versions, sessions pinned to a copy, YAML 1.2 and a schema generated from the C# model (§4.1, §7, §8, §16)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Companions:** [`03-implementation-plan.md`](03-implementation-plan.md) (backlog) · [`adr/`](adr/README.md) (architecture decision records)
 
@@ -103,13 +103,13 @@
 
 ### 4.1 Identity
 
-- `AgentId(Type, Key)`: `Type` is a portable name (`[a-z0-9][a-z0-9.-]*`, versionless); `Key` is a string, optionally hierarchical (`tenant-a/session-42`).
+- `AgentId(Type, Key)`: `Type` is a portable name, versionless: a DNS subdomain of at most 63 characters (`translator`, `marketing.writer`), so it can name a Kubernetes resource and fit a label value; `Key` is a string, optionally hierarchical (`tenant-a/session-42`).
 - Same mechanism, four usage conventions:
   - **Session agents** — key = conversation/session id (today's Oagents pattern).
   - **Entity agents** — key = business entity id (customer, claim, device); long-lived "digital twins", passivated when idle, woken by events and timers. *The killer use case for Orleans.*
   - **Service agents** — key = `default`; singletons (prefer sharded keys for hot paths).
   - **Task agents** — key = task/run id; ephemeral workers.
-- Mapping to Orleans: code-defined agents use their own grain type (`[Agent("billing")]`); declarative agents share one generic grain type with the agent type encoded in the key (Orleans grain types are compile-time). An `IAgentIdResolver` hides the difference.
+- Mapping to Orleans: code-defined agents use their own grain type (`[Agent("billing")]`); declarative agents share one generic grain type, keyed `{type}/{key}` (Orleans maps grain types to classes when silos start). An `IAgentIdResolver` hides the difference, so a type name is either code-defined or declarative, never both. Orleans' metrics, labeled by grain type, see one type for every declarative agent, so Oagents' metrics carry the agent type (spike S5).
 - Tenancy: the tenant is part of the key scope *and* the envelope; policy enforces that routing never crosses tenants.
 
 ### 4.2 Event envelope (CloudEvents 1.0 compatible)
@@ -346,6 +346,12 @@ spec:
 Kinds: `Agent`, `Workflow`, `EventType` (schema + version), `ModelProvider` (endpoint, auth via secret ref or workload identity, deployments, rate limits), `ToolServer` (MCP endpoint, transport, auth, allowlist), `AgentPolicy` (who may invoke/publish, tool and egress restrictions, budget caps, data classification), optional `Topic` (transport, ordering, retention).
 Workflow node types: `agent`, `tool`, `when`/`switch`, `parallel` (join: all/any/quorum), `foreach`/`loop` (bounded), `human`, `wait` (event/signal/timer), `emit`, `set`, `subworkflow`, `end`.
 
+Format rules (spike S5):
+- **`metadata`** holds only what Kubernetes' `ObjectMeta` lets a resource set, because Kubernetes drops anything else from a custom resource's metadata. A semantic version goes in the label `app.kubernetes.io/version`. How `metadata.namespace` maps onto agent types and tenants is still open (P4-01).
+- **YAML follows the 1.2 core schema:** unquoted `no`, `yes` and `on` are strings, as in any YAML 1.2 parser, but booleans to YAML 1.1 parsers such as PyYAML's `safe_load`. Definitions don't allow anchors, aliases, merge keys, tags other than YAML's own, duplicate keys, or more than one document, and their size and depth are bounded.
+- **Identity is content:** a definition's digest is the SHA-256 of its canonical JSON (RFC 8785), which formatting, comments and key order don't change.
+- **Schemas are generated from the C# models** (`JsonSchemaExporter`, plus attributes for descriptions, patterns and ranges), and validation errors name the line, the column and the property.
+
 ### 7.2 Definition lifecycle — runtime registration without redeploying
 
 ```text
@@ -361,7 +367,9 @@ author: human · coding agent (Oagents MCP server / CLI) · kubectl/GitOps
 ```
 
 - **Runtime source of truth:** the journaled in-cluster `DefinitionRegistry`. On Kubernetes, CRDs are the authoring surface and the operator reconciles them into the registry (status written back). Without Kubernetes (local dev, tests), the API writes to the registry directly — policy-gated (decision D7).
-- **Execution:** one generic `DeclarativeAgent` grain hosts any declarative agent (agent type + key encoded in the grain key), loads its pinned version on activation, and builds the `ChatAgent` pipeline. The workflow interpreter executes `Workflow` definitions as durable tasks.
+- **Versions and rollout (spike S5):** the registry is one journaled grain per definition, with an append-only list of revisions. Registering content it already holds adds no revision, so an operator and the API can apply the same content repeatedly. A version label names at most one content. A rollback only points new sessions at an earlier revision; a canary gives a revision to a fixed share of session keys, by a hash of the key.
+- **Execution:** one generic `DeclarativeAgent` grain hosts any declarative agent (agent type + key encoded in the grain key). A session's first committed turn pins a copy of the version that the registry gives its key, in the same journal write as the turn; later turns and activations use the copy and never ask the registry again. New sessions read the registry directly: one registry grain served about 200,000 lookups/s in spike S5, so it needs no cache, and a rollout or rollback reaches the next new session at once. Migration re-pins a session to the active version, keeping its history; how pins apply to long-lived entity agents is decided in P4-02. The grain builds the `ChatAgent` pipeline once per version on each silo. The workflow interpreter executes `Workflow` definitions as durable tasks.
+- **Subscriptions route by agent type, behavior follows the session's version:** a session pinned to v1 can receive an event that only v2 subscribes to, and must ignore it.
 - **Custom logic stays out of YAML:** reference code-defined agent types by name, write tools in any language as MCP servers, or attach out-of-process workers (§8). Definitions never load code.
 
 ### 7.3 Authoring kit for coding agents
@@ -577,7 +585,9 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 | Journal growth (large LLM outputs, long conversations, and an inbox record per message received, kept for 7 to 14 days by default: spike S4) | Snapshots, trimming with summaries, claim-check offload, archival tiering, retention policies; a deduplication window sized to the outbox retry timeout |
 | LLM non-determinism vs replay | Record every model/tool step; never re-call on replay; `GetVersion` for code changes; analyzers |
 | Hot agents/partitions (popular singletons) | Sharded keys, stateless workers for reads, rate limits, placement |
-| Security of runtime-generated agents | Admission pipeline, no code loading, approvals, sandboxed execution, per-agent identity |
+| Security of runtime-generated agents | Admission pipeline, no code loading, approvals, sandboxed execution, per-agent identity; definitions refuse YAML that can expand or name types to build (spike S5) |
+| YAML means different things to YAML 1.1 and 1.2 parsers, so a definition can change meaning across languages (spike S5) | YAML 1.2 core schema, stated in the format's specification; canonical JSON as the exchange format; schema errors that suggest quoting |
+| Orleans' JSON journal escapes every non-ASCII character, so conversations in other languages take up to three times their size in the journal (spike S5) | Upstream issue filed (P0-10); budget journal size for it meanwhile |
 | Scope creep / overlap with MAF | Focus on the runtime; reuse M.E.AI; bridge MAF instead of re-implementing it |
 | Ecosystem overlap (kagent/Agent Substrate, Dapr Agents, MAF durable extension) | Differentiate on durable, event-sourced, stateful execution; integrate via A2A/MCP and Kubernetes components |
 | Fast-moving standards: OTel GenAI conventions in Development, A2A .NET SDK prerelease, MCP stateless spec | Pin versions; isolate protocol adapters in separate packages; conformance tests |

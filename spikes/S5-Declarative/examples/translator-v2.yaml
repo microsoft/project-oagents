@@ -1,0 +1,21 @@
+# Version 2 of the translator: a second language, and a tool that checks the post's language first.
+apiVersion: oagents.io/v1alpha1
+kind: Agent
+metadata:
+  name: translator
+  labels:
+    app.kubernetes.io/version: 1.1.0
+spec:
+  description: Localizes the campaign's social media post.
+  instructions: |
+    Translate the social media post into French and German.
+    Keep the brand's voice, its hashtags and its links.
+  model:
+    ref: gpt-default
+    options:
+      temperature: 0.3
+  tools:
+    - function:
+        ref: lookup-glossary
+    - function:
+        ref: detect-language

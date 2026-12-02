@@ -21,6 +21,9 @@
     <Project Path="spikes/S4-Kubernetes/Silo/Spikes.Kubernetes.Silo.csproj" />
     <Project Path="spikes/S4-Kubernetes/Tests/Spikes.Kubernetes.Tests.csproj" />
   </Folder>
+  <Folder Name="/spikes/S5-Declarative/">
+    <Project Path="spikes/S5-Declarative/Spikes.Declarative.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
     <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />

@@ -1,0 +1,19 @@
+# The marketing sample's translator (PM-05): the agent that a coding agent adds while the sample runs.
+apiVersion: oagents.io/v1alpha1
+kind: Agent
+metadata:
+  name: translator
+  labels:
+    app.kubernetes.io/version: 1.0.0
+spec:
+  description: Localizes the campaign's social media post.
+  instructions: |
+    Translate the social media post into French.
+    Keep the brand's voice, its hashtags and its links.
+  model:
+    ref: gpt-default
+    options:
+      temperature: 0.2
+  tools:
+    - function:
+        ref: lookup-glossary

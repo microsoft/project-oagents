@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent (oagents.io/v1alpha1)",
+  "description": "An agent that Oagents runs from data: instructions, model options and the tools it may call.",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "description": "The version of the definition format.",
+      "type": "string",
+      "const": "oagents.io/v1alpha1"
+    },
+    "kind": {
+      "description": "The kind of definition.",
+      "type": "string",
+      "const": "Agent"
+    },
+    "metadata": {
+      "description": "The agent's name and labels.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The agent type: lowercase letters, digits, '-' and '.', starting and ending with a letter or digit, at most 63 characters, such as 'translator' or 'marketing.writer'.",
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",
+          "maxLength": 63
+        },
+        "labels": {
+          "description": "Labels. 'app.kubernetes.io/version' labels this content with a semantic version, which can't label other content later.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "spec": {
+      "description": "What the agent does and how.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "What the agent does, for people and for other agents.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructions": {
+          "description": "The system instructions.",
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "description": "The model the agent calls, and its options.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "ref": {
+              "description": "A model that the runtime provides, by name.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+            },
+            "options": {
+              "description": "Options passed to the model.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "temperature": {
+                  "description": "The sampling temperature, from 0 to 2.",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                "maxOutputTokens": {
+                  "description": "The most tokens a reply may have.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 1000000
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "tools": {
+          "description": "Tools the agent may call. Definitions name tools that the runtime provides; they never load code.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "description": "A tool the agent may call.",
+            "type": "object",
+            "properties": {
+              "function": {
+                "description": "A function that the runtime provides.",
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "description": "The function's name in the runtime's tool catalog.",
+                    "type": "string",
+                    "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                  }
+                },
+                "required": [
+                  "ref"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "function"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "instructions"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "additionalProperties": false
+}

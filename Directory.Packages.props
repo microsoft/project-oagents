@@ -30,9 +30,14 @@
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
   </ItemGroup>
 
-  <ItemGroup Label="Testing">
-    <!-- Validates AG-UI events against the protocol's published JSON Schema in tests (spike S3). -->
+  <ItemGroup Label="Declarative">
+    <!-- Reads YAML definitions (spike S5); Microsoft.Agents.AI.Declarative uses the same parser. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <!-- Validates definitions against their JSON Schemas (spike S5), and AG-UI events against the protocol's (spike S3). -->
     <PackageVersion Include="JsonSchema.Net" Version="9.7.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Testing">
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
   </ItemGroup>
 </Project>
