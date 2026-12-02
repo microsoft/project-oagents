@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.3 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric
+> **Status:** Draft v0.4 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
@@ -327,7 +327,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline; update the design plan; file upstream issues/feedback on `dotnet/orleans`.
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -403,6 +403,7 @@ Contracts that survive evolution and other languages.
 - Registry: event type → schema id → CLR type (or JSON for declarative agents); schemas via `JsonSchemaExporter`.
 - Event type names follow D20 (reverse-DNS prefix, dot-separated name, major version); the registry rejects other names.
 - Versioned types (`.v1`, `.v2`) and upcasters; versioned state schemas with old/current/future/pruned fixtures and a compatibility harness (adopted from MAF's durable extension).
+- Every journaled type carries an Orleans `[Alias]`, and a test asserts that journals hold no CLR type names; durable entry points live on Oagents-owned runtime interfaces (spike S1).
 
 **Acceptance criteria**
 - [ ] Schema compatibility suite runs in CI and flags breaking changes
@@ -597,6 +598,7 @@ Productize spike S1.
 
 **Scope**
 - Each turn runs as a durable task (root id = inbound message id); model responses and tool results recorded once; resume after crash; durable cancellation with a reason; export replay fixtures from journals.
+- Every tool call carries an idempotency key derived from its step (`{agent grain}/{step task ID}/{run incarnation}`), and model responses are journaled in Oagents-owned, aliased records (spike S1).
 
 **Acceptance criteria**
 - [ ] Killing a silo mid-turn repeats no model or tool calls

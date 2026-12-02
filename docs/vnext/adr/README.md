@@ -27,7 +27,7 @@ Oagents vNext records its architecture decisions as ADRs. The [design plan's dec
 | [ADR-0011](0011-journal-storage.md) | Journal storage off Azure: S3-compatible and Redis now, PostgreSQL upstream | Proposed | Kind deployment (PM-06) |
 | [ADR-0012](0012-cel-policies.md) | Built-in CEL policies at runtime; Kyverno or OPA optional at admission | Proposed | Spike S6 (P0-08) |
 | [ADR-0013](0013-v1-pattern-scope.md) | Seven orchestration patterns in v1 | Proposed | Pattern library (P3-03, P3-04) |
-| [ADR-0014](0014-explicit-turn-engine.md) | An explicit turn engine on `Microsoft.Extensions.AI` types | Proposed | Spike S1 (P0-03) |
+| [ADR-0014](0014-explicit-turn-engine.md) | An explicit turn engine on `Microsoft.Extensions.AI` types | Accepted | Spike S1 (P0-03), [findings](../../../spikes/S1-DurableTurn/FINDINGS.md) |
 | [ADR-0015](0015-topic-ordering.md) | Unordered topics by default, ordered topics opt-in | Proposed | Spike S2 (P0-04) |
 | [ADR-0016](0016-package-naming.md) | `Oagents.*` packages and namespaces | Accepted | — |
 | [ADR-0017](0017-agent-identity.md) | Runtime-minted agent tokens; pod mTLS through SPIFFE or `podCertificate` | Proposed | Identity (P5-05), threat model (PX-02) |

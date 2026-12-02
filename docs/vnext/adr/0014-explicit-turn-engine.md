@@ -1,6 +1,6 @@
 # ADR-0014: An explicit turn engine on `Microsoft.Extensions.AI` types
 
-- **Status:** Proposed; spike S1 (P0-03) validates it
+- **Status:** Accepted, confirmed by spike S1 ([findings](../../../spikes/S1-DurableTurn/FINDINGS.md))
 - **Date:** 2026-12-02
 - **Decision log:** D14 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-03 (spike S1), P2-02 (turn engine), P2-03 (durable turns)
@@ -30,4 +30,7 @@ Oagents owns the loop: build the context → call the model → check the reques
 
 ## Confirmation
 
-Spike S1: killing the silo mid-turn resumes the turn on another silo without calling the model again or re-running completed tools (verified by counters), and cancelling a turn journals its reason.
+Spike S1 ([findings](../../../spikes/S1-DurableTurn/FINDINGS.md)) confirmed it on Orleans durable tasks. A silo killed mid-turn resumes the turn on another silo without calling the model again or re-running completed tools, and a cancelled turn journals its reason. The prototype also shows what P2-03 productizes:
+- tool calls carry an idempotency key that is the same on every attempt, so an interrupted side effect isn't repeated;
+- journaled types carry Orleans aliases, and model responses are journaled in Oagents-owned records;
+- steps are named local functions until the replay analyzer handles lambdas in loops.
