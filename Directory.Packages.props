@@ -16,6 +16,14 @@
     <PackageVersion Include="Microsoft.Orleans.TestingHost" Version="$(OrleansVersion)" />
     <PackageVersion Include="Microsoft.Orleans.Durable" Version="$(OrleansAlphaVersion)" />
     <PackageVersion Include="Microsoft.Orleans.Streaming.NATS" Version="$(OrleansAlphaVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.Server" Version="$(OrleansVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.Clustering.Redis" Version="$(OrleansVersion)" />
+    <PackageVersion Include="Microsoft.Orleans.Durable.Redis" Version="$(OrleansAlphaVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Observability">
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
   </ItemGroup>
 
   <ItemGroup Label="AI">

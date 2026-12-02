@@ -1,0 +1,35 @@
+# Scales the silos on the backlog in their inboxes. Silos push the gauge over OTLP, so a dead pod's last value would
+# linger for Prometheus's 5-minute lookback: last_over_time over three export intervals counts only live pods.
+# Scale-in removes one pod a minute, as Orleans recommends.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: silo
+  namespace: oagents
+spec:
+  scaleTargetRef:
+    name: silo
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  pollingInterval: 5
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 2
+              periodSeconds: 15
+        scaleDown:
+          stabilizationWindowSeconds: 60
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring:9090
+        query: sum(last_over_time(orleans_messaging_inbox_depth[15s])) or vector(0)
+        threshold: "2000"

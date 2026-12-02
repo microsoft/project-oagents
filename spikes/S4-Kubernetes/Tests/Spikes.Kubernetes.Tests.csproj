@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Spike S4 (P0-06): scenarios against the silos on kind: rolling update, scale-in, crashes, autoscaling, streaming failover, network policy.</Description>
+    <RootNamespace>Spikes.Kubernetes.Tests</RootNamespace>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For the workload's contracts: the tests drive the silos over HTTP. -->
+    <ProjectReference Include="../Silo/Spikes.Kubernetes.Silo.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
