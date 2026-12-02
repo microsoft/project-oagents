@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Marketing.Contracts\Marketing.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\scenario\golden.json" Link="scenario\golden.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\SCENARIO.md" Link="scenario\SCENARIO.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

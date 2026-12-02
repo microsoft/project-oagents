@@ -1,4 +1,12 @@
 <Solution>
+  <Folder Name="/samples/" />
+  <Folder Name="/samples/marketing/" />
+  <Folder Name="/samples/marketing/src/">
+    <Project Path="samples/marketing/src/Marketing.Contracts/Marketing.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/samples/marketing/tests/">
+    <Project Path="samples/marketing/tests/Marketing.AcceptanceTests/Marketing.AcceptanceTests.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
     <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />

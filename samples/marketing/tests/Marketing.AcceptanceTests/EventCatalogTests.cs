@@ -1,0 +1,74 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Marketing.Contracts;
+
+namespace Marketing.AcceptanceTests;
+
+/// <summary>The event catalog follows its conventions and agrees with the contracts, the golden scenario and SCENARIO.md.</summary>
+public sealed partial class EventCatalogTests
+{
+    private static readonly string[] Cast =
+    [
+        MarketingAgents.User,
+        MarketingAgents.Writer,
+        MarketingAgents.Auditor,
+        MarketingAgents.GraphicDesigner,
+        MarketingAgents.CommunityManager,
+        MarketingAgents.CampaignBoard,
+    ];
+
+    [Fact]
+    public void TypesFollowTheNamingConventionAndAreUnique()
+    {
+        Assert.All(EventCatalog.V1, descriptor => Assert.Matches(TypeConvention(), descriptor.Type));
+        Assert.Equal(EventCatalog.V1.Count, EventCatalog.V1.DistinctBy(descriptor => descriptor.Type).Count());
+        Assert.Equal(EventCatalog.V1.Count, EventCatalog.V1.DistinctBy(descriptor => descriptor.PayloadType).Count());
+    }
+
+    [Fact]
+    public void CatalogListsEveryEventContract()
+    {
+        var contracts = typeof(IMarketingEvent).Assembly.GetExportedTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } && type.IsAssignableTo(typeof(IMarketingEvent)))
+            .Select(type => type.Name)
+            .Order();
+        Assert.Equal(contracts, EventCatalog.V1.Select(descriptor => descriptor.PayloadType.Name).Order());
+    }
+
+    [Fact]
+    public void EventsFlowBetweenCastMembersAndAllReachTheCampaignBoard()
+    {
+        Assert.All(EventCatalog.V1, descriptor =>
+        {
+            Assert.Contains(descriptor.Producer, Cast);
+            Assert.All(descriptor.Consumers, consumer => Assert.Contains(consumer, Cast));
+            Assert.Contains(MarketingAgents.CampaignBoard, descriptor.Consumers);
+        });
+    }
+
+    [Fact]
+    public void EveryTypeIsDocumentedInTheScenario()
+    {
+        var specification = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scenario", "SCENARIO.md"));
+        Assert.All(EventCatalog.V1, descriptor => Assert.Contains($"`{descriptor.Type}`", specification, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GoldenScenarioUsesEveryTypeAndItsEventsRoundTripThroughJson()
+    {
+        var events = GoldenScenario.Load().ExpectedEvents("campaign-1");
+        Assert.Equal(
+            EventCatalog.V1.Select(descriptor => descriptor.PayloadType.Name).Order(),
+            events.Select(marketingEvent => marketingEvent.GetType().Name).Distinct().Order());
+        Assert.All(events, marketingEvent =>
+        {
+            var type = marketingEvent.GetType();
+            var json = JsonSerializer.Serialize(marketingEvent, type, JsonSerializerOptions.Web);
+            var roundTripped = JsonSerializer.Deserialize(json, type, JsonSerializerOptions.Web);
+            Assert.Equal(json, JsonSerializer.Serialize(roundTripped, type, JsonSerializerOptions.Web));
+        });
+    }
+
+    [GeneratedRegex(@"^marketing(\.[a-z]+(-[a-z]+)*){2}\.v[1-9][0-9]*$")]
+    private static partial Regex TypeConvention();
+}
