@@ -1,0 +1,567 @@
+# Spike S6's corpus: the expressions Oagents needs, each written in CEL and in Power Fx, with inputs and expected results.
+#
+# - `schemas` names the JSON Schemas of variables that several cases share. Payloads are JSON Schema-first in Oagents
+#   (ADR-0005), so variables are declared the same way; engines type-check and convert values by these schemas.
+# - Each case has a `task`, written for the person (or coding agent) who would write the expression; the authoring
+#   benchmark gives models only the task and the variables. `variables` maps each name to a shared schema or an inline one.
+# - `cel` and `powerfx` are reference answers; `null` means the language can't express the task, and `note` says why.
+# - `examples` are inputs and the result every correct expression must produce.
+#
+# Sources: the marketing sample's campaign (samples/marketing/SCENARIO.md; the workflow of PM-04, the approvals of PM-03),
+# the design plan's claims workflow and invoice agent (§7.1), AgentPolicy (ADR-0012, §9.3) and content filters on
+# CloudEvents attributes (§4.3).
+
+schemas:
+  campaign:
+    type: object
+    properties:
+      campaignId: { type: string }
+      brief: { type: string }
+      maxRevisions: { type: integer }
+      tone: { type: string }
+      hashtags: { type: array, items: { type: string } }
+      channels:
+        type: array
+        items:
+          type: object
+          properties:
+            name: { type: string }
+            enabled: { type: boolean }
+          required: [name, enabled]
+      requestedAt: { type: string, format: date-time }
+      classification: { type: string }
+    required: [campaignId, brief, maxRevisions]
+
+  campaignSteps:
+    type: object
+    properties:
+      audit:
+        type: object
+        properties:
+          revision: { type: integer }
+          approved: { type: boolean }
+          findings:
+            type: array
+            items:
+              type: object
+              properties:
+                severity: { type: string }
+                message: { type: string }
+              required: [severity, message]
+        required: [revision, approved, findings]
+      review:
+        type: object
+        properties:
+          approved: { type: boolean }
+          reviewer: { type: string }
+      reviews:
+        type: array
+        items:
+          type: object
+          properties:
+            reviewer: { type: string }
+            approved: { type: boolean }
+          required: [reviewer, approved]
+      drafts:
+        type: array
+        items:
+          type: object
+          properties:
+            revision: { type: integer }
+            text: { type: string }
+          required: [revision, text]
+
+  claimSteps:
+    type: object
+    properties:
+      checks:
+        type: object
+        properties:
+          fraud:
+            type: object
+            properties:
+              score: { type: number }
+            required: [score]
+          policy:
+            type: object
+            properties:
+              covered: { type: boolean }
+            required: [covered]
+
+  event:
+    type: object
+    properties:
+      id: { type: string }
+      type: { type: string }
+      source: { type: string }
+      subject: { type: string }
+      time: { type: string, format: date-time }
+      priority: { type: string }
+      data:
+        type: object
+        properties:
+          campaignId: { type: string }
+          revision: { type: integer }
+          approved: { type: boolean }
+          category: { type: string }
+          severity: { type: integer }
+    required: [id, type, source]
+
+  tool:
+    type: object
+    properties:
+      name: { type: string }
+      server: { type: string }
+    required: [name]
+
+  toolArguments:
+    type: object
+    properties:
+      amount: { type: number }
+      currency: { type: string }
+      channels: { type: array, items: { type: string } }
+      text: { type: string }
+
+  principal:
+    type: object
+    properties:
+      subject: { type: string }
+      groups: { type: array, items: { type: string } }
+      clearance: { type: integer }
+    required: [subject, groups]
+
+  agent:
+    type: object
+    properties:
+      type: { type: string }
+      namespace: { type: string }
+      allowedTools: { type: array, items: { type: string } }
+    required: [type, namespace]
+
+  request:
+    type: object
+    properties:
+      action: { type: string }
+      topic: { type: string }
+      host: { type: string }
+
+  budget:
+    type: object
+    properties:
+      spentUsd: { type: number }
+      limitUsd: { type: number }
+    required: [spentUsd, limitUsd]
+
+  estimate:
+    type: object
+    properties:
+      costUsd: { type: number }
+    required: [costUsd]
+
+  usage:
+    type: object
+    properties:
+      inputTokens: { type: integer }
+      outputTokens: { type: integer }
+    required: [inputTokens, outputTokens]
+
+  now: { type: string, format: date-time }
+
+cases:
+
+  # Workflow conditions: `when`, `switch` and loop conditions of Workflow definitions (§7.1).
+
+  - id: claims.fraud-review
+    use: workflow-condition
+    task: Ask for a human review when the fraud check scored the claim above 0.8.
+    variables: { steps: claimSteps }
+    cel: steps.checks.fraud.score > 0.8
+    powerfx: steps.checks.fraud.score > 0.8
+    examples:
+      - input: { steps: { checks: { fraud: { score: 0.93 } } } }
+        expect: true
+      - input: { steps: { checks: { fraud: { score: 0.8 } } } }
+        expect: false
+      - input: { steps: { checks: { fraud: { score: 0.2 } } } }
+        expect: false
+
+  - id: campaign.revise
+    use: workflow-condition
+    task: Keep the writer and auditor loop going while the latest audit rejected the article and the writer has written fewer revisions than the campaign's maximum.
+    variables: { steps: campaignSteps, input: campaign }
+    cel: "!steps.audit.approved && steps.audit.revision < input.maxRevisions"
+    powerfx: "!steps.audit.approved && steps.audit.revision < input.maxRevisions"
+    examples:
+      - input: { steps: { audit: { revision: 1, approved: false, findings: [] } }, input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: true
+      - input: { steps: { audit: { revision: 1, approved: true, findings: [] } }, input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: false
+      - input: { steps: { audit: { revision: 3, approved: false, findings: [] } }, input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: false
+
+  - id: campaign.escalate
+    use: workflow-condition
+    task: Escalate the campaign to a person when the auditor rejected a revision and it was the last revision the campaign allows.
+    variables: { steps: campaignSteps, input: campaign }
+    cel: "!steps.audit.approved && steps.audit.revision >= input.maxRevisions"
+    powerfx: "!steps.audit.approved && steps.audit.revision >= input.maxRevisions"
+    examples:
+      - input: { steps: { audit: { revision: 3, approved: false, findings: [] } }, input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: true
+      - input: { steps: { audit: { revision: 2, approved: false, findings: [] } }, input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: false
+      - input: { steps: { audit: { revision: 3, approved: true, findings: [] } }, input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: false
+
+  - id: campaign.blocking-finding
+    use: workflow-condition
+    task: True when at least one finding of the latest audit has the severity "blocking".
+    variables: { steps: campaignSteps }
+    cel: steps.audit.findings.exists(f, f.severity == 'blocking')
+    powerfx: 'CountIf(steps.audit.findings, severity = "blocking") > 0'
+    examples:
+      - input: { steps: { audit: { revision: 1, approved: false, findings: [ { severity: minor, message: Tighten the intro. }, { severity: blocking, message: Unsubstantiated superlative. } ] } } }
+        expect: true
+      - input: { steps: { audit: { revision: 1, approved: false, findings: [ { severity: minor, message: Tighten the intro. } ] } } }
+        expect: false
+      - input: { steps: { audit: { revision: 2, approved: true, findings: [] } } }
+        expect: false
+
+  - id: review.quorum
+    use: workflow-condition
+    task: The parallel review passes when at least two of the reviewers approved.
+    variables: { steps: campaignSteps }
+    cel: size(steps.reviews.filter(r, r.approved)) >= 2
+    powerfx: CountIf(steps.reviews, approved) >= 2
+    examples:
+      - input: { steps: { reviews: [ { reviewer: ana, approved: true }, { reviewer: ben, approved: false }, { reviewer: chen, approved: true } ] } }
+        expect: true
+      - input: { steps: { reviews: [ { reviewer: ana, approved: true }, { reviewer: ben, approved: false } ] } }
+        expect: false
+      - input: { steps: { reviews: [] } }
+        expect: false
+
+  - id: review.explicit-approval
+    use: workflow-condition
+    task: Publish only when the review step recorded an approval. The reviewer may not have decided yet, in which case the review has no approved field.
+    variables: { steps: campaignSteps }
+    cel: has(steps.review.approved) && steps.review.approved
+    powerfx: Coalesce(steps.review.approved, false)
+    examples:
+      - input: { steps: { review: { reviewer: ana, approved: true } } }
+        expect: true
+      - input: { steps: { review: { reviewer: ana, approved: false } } }
+        expect: false
+      - input: { steps: { review: { reviewer: ana } } }
+        expect: false
+
+  - id: router.billing
+    use: workflow-condition
+    task: Route the support request to the billing agent when the event's category is "billing" or "refunds".
+    variables: { event: event }
+    cel: event.data.category in ['billing', 'refunds']
+    powerfx: 'event.data.category in ["billing", "refunds"]'
+    examples:
+      - input: { event: { id: e-1, type: com.contoso.support.request.received.v1, source: web, data: { category: refunds } } }
+        expect: true
+      - input: { event: { id: e-2, type: com.contoso.support.request.received.v1, source: web, data: { category: shipping } } }
+        expect: false
+
+  - id: switch.alert-channel
+    use: workflow-condition
+    task: 'Choose the alert channel from the event''s severity: "page" from 8 up, "ticket" from 5 to 7, and "log" below 5.'
+    variables: { event: event }
+    cel: "event.data.severity >= 8 ? 'page' : (event.data.severity >= 5 ? 'ticket' : 'log')"
+    powerfx: 'If(event.data.severity >= 8, "page", event.data.severity >= 5, "ticket", "log")'
+    examples:
+      - input: { event: { id: e-1, type: com.contoso.ops.alert.raised.v1, source: monitor, data: { severity: 9 } } }
+        expect: page
+      - input: { event: { id: e-2, type: com.contoso.ops.alert.raised.v1, source: monitor, data: { severity: 5 } } }
+        expect: ticket
+      - input: { event: { id: e-3, type: com.contoso.ops.alert.raised.v1, source: monitor, data: { severity: 2 } } }
+        expect: log
+
+  - id: deadline.passed
+    use: workflow-condition
+    task: True when more than 48 hours have passed between the time the campaign was requested and now.
+    variables: { input: campaign, now: now }
+    cel: now - input.requestedAt > duration('48h')
+    powerfx: DateAdd(input.requestedAt, 48, TimeUnit.Hours) < now
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, requestedAt: "2026-11-30T09:00:00Z" }, now: "2026-12-02T10:00:00Z" }
+        expect: true
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, requestedAt: "2026-11-30T09:00:00Z" }, now: "2026-12-02T09:00:00Z" }
+        expect: false
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, requestedAt: "2026-11-30T09:00:00Z" }, now: "2026-12-01T08:00:00Z" }
+        expect: false
+
+  # Approval rules: `approval.when` on an agent's tools (§7.1), evaluated before each tool call.
+
+  - id: approval.credit-note
+    use: approval
+    task: Ask a person to approve the tool call when the tool is create_credit_note and the amount is above 500.
+    variables: { tool: tool, args: toolArguments }
+    cel: tool.name == 'create_credit_note' && args.amount > 500
+    powerfx: 'tool.name = "create_credit_note" && args.amount > 500'
+    examples:
+      - input: { tool: { name: create_credit_note }, args: { amount: 750 } }
+        expect: true
+      - input: { tool: { name: create_credit_note }, args: { amount: 120.5 } }
+        expect: false
+      - input: { tool: { name: get_invoice }, args: { amount: 900 } }
+        expect: false
+
+  - id: approval.social-post
+    use: approval
+    task: Ask a person to approve publishing a social post when it goes to more than one channel, or when its text mentions a price, that is a $ or € sign followed by a digit.
+    variables: { args: toolArguments }
+    cel: "size(args.channels) > 1 || args.text.matches('[$€][0-9]')"
+    powerfx: 'CountRows(args.channels) > 1 || IsMatch(args.text, "[$€][0-9]", MatchOptions.Contains)'
+    examples:
+      - input: { args: { channels: [linkedin, x], text: "Meet Contoso Stride." } }
+        expect: true
+      - input: { args: { channels: [linkedin], text: "Contoso Stride, now €129." } }
+        expect: true
+      - input: { args: { channels: [linkedin], text: "Meet Contoso Stride, made from ocean plastic." } }
+        expect: false
+
+  - id: approval.budget
+    use: approval
+    task: Ask a person to approve the step when its estimated cost would take the campaign's spending above 80% of its budget.
+    variables: { budget: budget, estimate: estimate }
+    cel: budget.spentUsd + estimate.costUsd > budget.limitUsd * 0.8
+    powerfx: budget.spentUsd + estimate.costUsd > budget.limitUsd * 0.8
+    examples:
+      - input: { budget: { spentUsd: 3.5, limitUsd: 5 }, estimate: { costUsd: 0.6 } }
+        expect: true
+      - input: { budget: { spentUsd: 3, limitUsd: 5 }, estimate: { costUsd: 0.5 } }
+        expect: false
+
+  # Policies: AgentPolicy rules (ADR-0012), evaluated in process on invocations, publishes, tool calls and egress.
+
+  - id: policy.invoke
+    use: policy
+    task: Allow the call when the agent is in the "marketing" namespace and the caller belongs to the group "marketing-editors" or "marketing-admins".
+    variables: { principal: principal, agent: agent }
+    cel: agent.namespace == 'marketing' && principal.groups.exists(g, g in ['marketing-editors', 'marketing-admins'])
+    powerfx: 'agent.namespace = "marketing" && CountIf(principal.groups, Value in ["marketing-editors", "marketing-admins"]) > 0'
+    examples:
+      - input: { principal: { subject: ana, groups: [everyone, marketing-editors] }, agent: { type: writer, namespace: marketing } }
+        expect: true
+      - input: { principal: { subject: ben, groups: [everyone, sales] }, agent: { type: writer, namespace: marketing } }
+        expect: false
+      - input: { principal: { subject: ana, groups: [marketing-admins] }, agent: { type: ledger, namespace: finance } }
+        expect: false
+
+  - id: policy.publish-topic
+    use: policy
+    task: An agent may publish only to topics that start with "com.contoso.marketing." and end with ".v1".
+    variables: { request: request }
+    cel: request.topic.startsWith('com.contoso.marketing.') && request.topic.endsWith('.v1')
+    powerfx: 'StartsWith(request.topic, "com.contoso.marketing.") && EndsWith(request.topic, ".v1")'
+    examples:
+      - input: { request: { action: publish, topic: com.contoso.marketing.article.drafted.v1 } }
+        expect: true
+      - input: { request: { action: publish, topic: com.contoso.marketing.article.drafted.v2 } }
+        expect: false
+      - input: { request: { action: publish, topic: com.contoso.finance.invoice.paid.v1 } }
+        expect: false
+
+  - id: policy.tool-allowlist
+    use: policy
+    task: An agent may call a tool only when the tool's name is in the agent's list of allowed tools.
+    variables: { tool: tool, agent: agent }
+    cel: tool.name in agent.allowedTools
+    powerfx: tool.name in agent.allowedTools
+    examples:
+      - input: { tool: { name: generate_image }, agent: { type: graphic-designer, namespace: marketing, allowedTools: [generate_image, upload_asset] } }
+        expect: true
+      - input: { tool: { name: delete_asset }, agent: { type: graphic-designer, namespace: marketing, allowedTools: [generate_image, upload_asset] } }
+        expect: false
+      - input: { tool: { name: generate_image }, agent: { type: writer, namespace: marketing, allowedTools: [] } }
+        expect: false
+
+  - id: policy.egress
+    use: policy
+    task: Allow outbound requests only to Azure OpenAI endpoints, whose host names end in ".openai.azure.com", and to the host api.contoso.com.
+    variables: { request: request }
+    cel: request.host.endsWith('.openai.azure.com') || request.host == 'api.contoso.com'
+    powerfx: 'EndsWith(request.host, ".openai.azure.com") || request.host = "api.contoso.com"'
+    examples:
+      - input: { request: { action: connect, host: contoso-east.openai.azure.com } }
+        expect: true
+      - input: { request: { action: connect, host: api.contoso.com } }
+        expect: true
+      - input: { request: { action: connect, host: api.contoso.com.attacker.example } }
+        expect: false
+
+  - id: policy.classified-data
+    use: policy
+    task: Data classified "secret" or "restricted" needs a caller with clearance 3 or higher; any other data is open to every caller.
+    variables: { input: campaign, principal: principal }
+    cel: "!(input.classification in ['secret', 'restricted']) || principal.clearance >= 3"
+    powerfx: '!(input.classification in ["secret", "restricted"]) || principal.clearance >= 3'
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, classification: public }, principal: { subject: ana, groups: [], clearance: 1 } }
+        expect: true
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, classification: secret }, principal: { subject: ana, groups: [], clearance: 1 } }
+        expect: false
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, classification: restricted }, principal: { subject: ben, groups: [], clearance: 4 } }
+        expect: true
+
+  - id: policy.business-hours
+    use: policy
+    task: Allow publishing only from Monday to Friday, from 08:00 until before 18:00 in Amsterdam's local time (Europe/Amsterdam).
+    variables: { now: now }
+    cel: now.getDayOfWeek('Europe/Amsterdam') >= 1 && now.getDayOfWeek('Europe/Amsterdam') <= 5 && now.getHours('Europe/Amsterdam') >= 8 && now.getHours('Europe/Amsterdam') < 18
+    powerfx: null
+    note: Power Fx has no named time zones. An evaluation runs in one time zone, which the host sets, so an expression can't ask for Amsterdam's local time.
+    examples:
+      - input: { now: "2026-12-02T10:00:00Z" }
+        expect: true
+      - input: { now: "2026-12-02T17:30:00Z" }
+        expect: false
+      - input: { now: "2026-12-05T10:00:00Z" }
+        expect: false
+      - input: { now: "2026-07-01T06:30:00Z" }
+        expect: true
+
+  # Subscription content filters (§4.3): CEL on the CloudEvents envelope, evaluated for each event and subscription.
+
+  - id: filter.rejected-audit
+    use: filter
+    task: Deliver only audit events, whose type is "com.contoso.marketing.article.audited.v1", in which the auditor rejected the article.
+    variables: { event: event }
+    cel: event.type == 'com.contoso.marketing.article.audited.v1' && !event.data.approved
+    powerfx: 'event.type = "com.contoso.marketing.article.audited.v1" && !event.data.approved'
+    examples:
+      - input: { event: { id: e-1, type: com.contoso.marketing.article.audited.v1, source: auditor, data: { campaignId: c-1, revision: 1, approved: false } } }
+        expect: true
+      - input: { event: { id: e-2, type: com.contoso.marketing.article.audited.v1, source: auditor, data: { campaignId: c-1, revision: 2, approved: true } } }
+        expect: false
+      - input: { event: { id: e-3, type: com.contoso.marketing.article.drafted.v1, source: writer, data: { campaignId: c-1, revision: 1 } } }
+        expect: false
+
+  - id: filter.later-revisions
+    use: filter
+    task: Deliver events whose subject starts with "campaign-" from the second revision on.
+    variables: { event: event }
+    cel: event.subject.startsWith('campaign-') && event.data.revision >= 2
+    powerfx: 'StartsWith(event.subject, "campaign-") && event.data.revision >= 2'
+    examples:
+      - input: { event: { id: e-1, type: t, source: s, subject: campaign-42, data: { revision: 2 } } }
+        expect: true
+      - input: { event: { id: e-2, type: t, source: s, subject: campaign-42, data: { revision: 1 } } }
+        expect: false
+      - input: { event: { id: e-3, type: t, source: s, subject: brand-7, data: { revision: 3 } } }
+        expect: false
+
+  - id: filter.high-priority
+    use: filter
+    task: Deliver only events whose optional priority attribute is "high". Many events have no priority attribute.
+    variables: { event: event }
+    cel: has(event.priority) && event.priority == 'high'
+    powerfx: 'event.priority = "high"'
+    examples:
+      - input: { event: { id: e-1, type: t, source: s, priority: high } }
+        expect: true
+      - input: { event: { id: e-2, type: t, source: s, priority: low } }
+        expect: false
+      - input: { event: { id: e-3, type: t, source: s } }
+        expect: false
+
+  # Values: `input`, `output` and `set` mappings that build what a step passes on.
+
+  - id: value.audit-summary
+    use: value
+    task: 'Describe the audit as text in the form "Campaign <campaign id>: revision <revision> has <number of findings> findings".'
+    variables: { input: campaign, steps: campaignSteps }
+    cel: "'Campaign ' + input.campaignId + ': revision ' + string(steps.audit.revision) + ' has ' + string(size(steps.audit.findings)) + ' findings'"
+    powerfx: '"Campaign " & input.campaignId & ": revision " & steps.audit.revision & " has " & CountRows(steps.audit.findings) & " findings"'
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3 }, steps: { audit: { revision: 2, approved: false, findings: [ { severity: minor, message: m1 }, { severity: minor, message: m2 } ] } } }
+        expect: "Campaign c-1: revision 2 has 2 findings"
+      - input: { input: { campaignId: c-9, brief: b, maxRevisions: 3 }, steps: { audit: { revision: 1, approved: true, findings: [] } } }
+        expect: "Campaign c-9: revision 1 has 0 findings"
+
+  - id: value.finding-messages
+    use: value
+    task: The list of the messages of the latest audit's findings, in order.
+    variables: { steps: campaignSteps }
+    cel: steps.audit.findings.map(f, f.message)
+    powerfx: ForAll(steps.audit.findings, message)
+    examples:
+      - input: { steps: { audit: { revision: 1, approved: false, findings: [ { severity: minor, message: Tighten the intro. }, { severity: blocking, message: Unsubstantiated superlative. } ] } } }
+        expect: [Tighten the intro., Unsubstantiated superlative.]
+      - input: { steps: { audit: { revision: 2, approved: true, findings: [] } } }
+        expect: []
+
+  - id: value.writer-input
+    use: value
+    task: 'Build the writer''s next input, an object with the fields campaignId (the campaign''s id), revision (the audited revision plus one) and findings (the list of the audit''s finding messages).'
+    variables: { input: campaign, steps: campaignSteps }
+    cel: "{'campaignId': input.campaignId, 'revision': steps.audit.revision + 1, 'findings': steps.audit.findings.map(f, f.message)}"
+    powerfx: '{campaignId: input.campaignId, revision: steps.audit.revision + 1, findings: ForAll(steps.audit.findings, message)}'
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3 }, steps: { audit: { revision: 1, approved: false, findings: [ { severity: blocking, message: Unsubstantiated superlative. } ] } } }
+        expect: { campaignId: c-1, revision: 2, findings: [Unsubstantiated superlative.] }
+
+  - id: value.tone
+    use: value
+    task: The campaign's tone if the brief set one, and "friendly" if it didn't.
+    variables: { input: campaign }
+    cel: "has(input.tone) ? input.tone : 'friendly'"
+    powerfx: 'Coalesce(input.tone, "friendly")'
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, tone: playful } }
+        expect: playful
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3 } }
+        expect: friendly
+
+  - id: value.hashtags
+    use: value
+    task: 'Join the campaign''s hashtags into one text, each with a "#" in front, separated by single spaces: for example "#ContosoStride #Running".'
+    variables: { input: campaign }
+    cel: "input.hashtags.map(h, '#' + h).join(' ')"
+    powerfx: 'Concat(input.hashtags, "#" & Value, " ")'
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, hashtags: [ContosoStride, Running] } }
+        expect: "#ContosoStride #Running"
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, hashtags: [] } }
+        expect: ""
+
+  - id: value.model-cost
+    use: value
+    task: The cost in US dollars of a model call, at $2.50 per million input tokens and $10 per million output tokens.
+    variables: { usage: usage }
+    cel: double(usage.inputTokens) * 2.5 / 1000000.0 + double(usage.outputTokens) * 10.0 / 1000000.0
+    powerfx: usage.inputTokens * 2.5 / 1000000 + usage.outputTokens * 10 / 1000000
+    examples:
+      - input: { usage: { inputTokens: 1200, outputTokens: 350 } }
+        expect: 0.0065
+      - input: { usage: { inputTokens: 0, outputTokens: 0 } }
+        expect: 0
+
+  - id: value.latest-revision
+    use: value
+    task: The highest revision number among the drafts. There is always at least one draft.
+    variables: { steps: campaignSteps }
+    cel: math.greatest(steps.drafts.map(d, d.revision))
+    powerfx: Max(steps.drafts, revision)
+    examples:
+      - input: { steps: { drafts: [ { revision: 1, text: a }, { revision: 3, text: c }, { revision: 2, text: b } ] } }
+        expect: 3
+      - input: { steps: { drafts: [ { revision: 1, text: a } ] } }
+        expect: 1
+
+  - id: loop.enabled-channels
+    use: loop
+    task: The names of the campaign's enabled channels, in order; the workflow posts to each.
+    variables: { input: campaign }
+    cel: input.channels.filter(c, c.enabled).map(c, c.name)
+    powerfx: ForAll(Filter(input.channels, enabled), name)
+    examples:
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, channels: [ { name: linkedin, enabled: true }, { name: x, enabled: false }, { name: instagram, enabled: true } ] } }
+        expect: [linkedin, instagram]
+      - input: { input: { campaignId: c-1, brief: b, maxRevisions: 3, channels: [] } }
+        expect: []

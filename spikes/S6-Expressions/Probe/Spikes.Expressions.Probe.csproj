@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Spike S6: compiles and evaluates one generated expression in a process of its own, so that the tests can observe a stack overflow.</Description>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Cel" Aliases="TelusCel" />
+    <PackageReference Include="Cel.NET" />
+    <PackageReference Include="Celly" />
+    <PackageReference Include="Microsoft.PowerFx.Interpreter" />
+    <PackageReference Include="Microsoft.PowerFx.Json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same engines as the tests. -->
+    <Compile Include="../Engines/**/*.cs" Link="Engines/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
