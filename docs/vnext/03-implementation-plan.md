@@ -6,6 +6,7 @@
 
 ## Conventions
 
+- **Branching:** all vNext work merges into the `vNext` integration branch (cut from `main` at `f877baa`); every PR targets `vNext`, not `main`.
 - **Project fields:** every item has **Phase** (`P0`–`P6`, `PX`), **Kind** (`Epic`, `Task`, `Spike`, `ADR`) and **Area** (its primary area); group the board by Phase for a milestone-style view.
 - **On conversion to an issue:** apply the labels listed on the item's `Labels:` line plus `vnext` and its phase label (`phase-0` … `phase-6`, `cross-cutting`; epics also `epic`), set the matching repo milestone (`vNext P0 — Decisions & spikes`, …), and attach it as a sub-issue of its epic.
 - **Area labels:** `area:runtime`, `area:ai`, `area:workflows`, `area:declarative`, `area:k8s`, `area:observability`, `area:interop`, `area:security`, `area:devex`, `area:docs`; plus `spike` and `adr` where relevant.
@@ -35,10 +36,11 @@ Set up the vNext solution so every later task lands in the right place.
 **Scope**
 - New layout: `src/` (Abstractions, Runtime, AI, Workflows, Declarative, Gateway, AgentFramework, Testing, Aspire.Hosting), `samples/`, `deploy/`, `docs/vnext/`; move the current code to `legacy/` (or a long-lived branch).
 - `global.json` (.NET 11 SDK), `Directory.Build.props` (`net11.0`, nullable, warnings as errors, analyzers), Central Package Management, `NuGet.config` with package source mapping and the pinned Orleans nightly feed.
-- GitHub Actions build + test on PRs (actions pinned to SHAs, per repo convention).
+- GitHub Actions build + test on PRs targeting the `vNext` integration branch (actions pinned to SHAs, per repo convention); `vNext` protected like `main` (one approving review).
 
 **Acceptance criteria**
-- [ ] `dotnet build` and `dotnet test` are green in CI
+- [ ] `dotnet build` and `dotnet test` are green in CI for PRs into `vNext`
+- [ ] `vNext` has branch protection equivalent to `main`
 - [ ] `Microsoft.Orleans.Durable` restores from the pinned nightly feed
 - [ ] Legacy code builds in isolation or is archived
 
