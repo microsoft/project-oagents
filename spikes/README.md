@@ -6,3 +6,4 @@ The Phase 0 spikes (P0-03 … P0-09) test the riskiest assumptions before Phase 
 |---|---|---|---|
 | S1 | P0-03 | Can an agent turn run as a durable task, with each model and tool call recorded once, surviving a silo crash and supporting cancellation? | [S1-DurableTurn](S1-DurableTurn/FINDINGS.md) |
 | S2 | P0-04 | Which transport carries topic fan-out: the durable outbox and inbox, or NATS JetStream streams? Measured for throughput, latency, ordering, backpressure, dead letters and crash recovery on three silos | [S2-Messaging](S2-Messaging/FINDINGS.md) |
+| S3 | P0-05 | Can replies stream through durable log drafts to SSE and AG-UI 1.0 clients, resuming after disconnects without loss or duplication, reporting abandoned drafts, and at what cost? | [S3-Streaming](S3-Streaming/FINDINGS.md) |

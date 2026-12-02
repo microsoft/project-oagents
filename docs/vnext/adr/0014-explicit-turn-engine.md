@@ -34,3 +34,5 @@ Spike S1 ([findings](../../../spikes/S1-DurableTurn/FINDINGS.md)) confirmed it o
 - tool calls carry an idempotency key that is the same on every attempt, so an interrupted side effect isn't repeated;
 - journaled types carry Orleans aliases, and model responses are journaled in Oagents-owned records;
 - steps are named local functions until the replay analyzer handles lambdas in loops.
+
+Spike S3 ([findings](../../../spikes/S3-Streaming/FINDINGS.md)) showed that a recorded model step can stream. The step writes the model's fragments to a draft on the conversation log, and commits the reply in its final synchronous code, in the same journal write as its recorded result. Streaming therefore adds no journal writes, and a step that a crash interrupts streams again, in a new draft.
