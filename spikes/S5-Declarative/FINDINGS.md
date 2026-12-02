@@ -47,7 +47,7 @@
 
 Two in-process silos with an in-memory journal, and a scripted model that answers at once; macOS on Apple Silicon, 10 cores, .NET 11. The benchmarks ran twice; each cell shows run 1, then run 2.
 
-**Validating a definition:** translator v2, 584 bytes of YAML and 476 bytes of canonical JSON; the mean of 5,000 runs on one thread.
+**Validating a definition:** translator v2, 584 bytes of YAML and 476 bytes of canonical JSON; the mean of 5,000 runs on one thread. Each stage was measured on its own, then the whole pipeline; on their own, the stages add up to more than the whole.
 
 | Stage | Mean µs |
 |---|--:|
