@@ -1,0 +1,37 @@
+# ADR-0020: Event type names: reverse-DNS prefix and major version
+
+- **Status:** Accepted (settled in the review of [#120](https://github.com/microsoft/project-oagents/pull/120))
+- **Date:** 2026-12-02
+- **Decision log:** D20 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
+- **Backlog:** P1-03 (analyzer), P1-04 (event-type registry), PM-01 (marketing sample, done)
+
+## Context
+
+The CloudEvents specification says that `type` SHOULD be prefixed with a reverse-DNS name, whose domain identifies the organization that defines the event's semantics. Its primer recommends keeping `type` unchanged for compatible payload changes and changing it for incompatible ones, while producers publish the old and the new event for a while. Oagents events cross organizations (A2A agents, the journal tap, agents in other languages), and journals store type names, so renaming them later is a migration.
+
+## Decision
+
+An event type name has three parts:
+
+1. The reverse-DNS name of the organization that defines the event.
+2. A dot-separated name of lowercase words (hyphens allowed within a word) that ends in a past-tense verb.
+3. The major version.
+
+Examples: `com.contoso.marketing.article.drafted.v1`, and for Oagents' own events, `io.oagents.budget.exhausted.v1`.
+
+A compatible payload change keeps the type. A breaking change gets the next major version, which is published alongside the old one for a transition period.
+
+## Consequences
+
+- Names are globally unique and follow the CloudEvents recommendation. Prefix subscriptions can select an organization or a domain (`com.contoso.marketing.*`).
+- Names are longer in code, YAML and dashboards.
+- An analyzer (P1-03) and the event-type registry (P1-04) enforce the convention.
+
+## Alternatives considered
+
+- **Short names** (`claims.submitted.v1`, the previous convention): no organization, so names can collide once events cross organizations.
+- **Unversioned types, with the version only in `dataschema`:** breaking changes would still need a new type, under a new name.
+
+## Confirmation
+
+The marketing sample uses the convention and tests it (PM-01). The analyzer and the registry check every new event type.

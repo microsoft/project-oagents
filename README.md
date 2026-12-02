@@ -4,7 +4,7 @@
 
 Oagents is a .NET framework for distributed, event-driven AI agents built on [Microsoft Orleans](https://github.com/dotnet/orleans): agents are durable virtual actors that react to events, journal everything they do, and run reliably at any scale on Kubernetes.
 
-- **Design:** analysis, design plan and implementation backlog in [`docs/vnext/`](docs/vnext/)
+- **Design:** analysis, design plan, implementation backlog and architecture decision records in [`docs/vnext/`](docs/vnext/)
 - **Tracking:** the [Oagents vNext project](https://github.com/orgs/microsoft/projects/2585)
 - **Branching:** all vNext pull requests target the `vNext` branch
 
@@ -15,7 +15,7 @@ Oagents is a .NET framework for distributed, event-driven AI agents built on [Mi
 | `src/` | vNext libraries (`Oagents.*`) |
 | `tests/` | Test projects |
 | `samples/` | The canonical [marketing sample](samples/marketing), built up stage by stage until it runs on kind and AKS |
-| `docs/vnext/` | Analysis, design plan and implementation backlog |
+| `docs/vnext/` | Analysis, design plan, implementation backlog and [architecture decision records](docs/vnext/adr/README.md) |
 | `legacy/` | The pre-vNext framework and samples, kept for reference while the samples are ported; not built in CI |
 
 ## Building

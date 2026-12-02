@@ -1,0 +1,33 @@
+# ADR-0014: An explicit turn engine on `Microsoft.Extensions.AI` types
+
+- **Status:** Proposed; spike S1 (P0-03) validates it
+- **Date:** 2026-12-02
+- **Decision log:** D14 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
+- **Backlog:** P0-03 (spike S1), P2-02 (turn engine), P2-03 (durable turns)
+
+## Context
+
+`FunctionInvokingChatClient` in `Microsoft.Extensions.AI` runs the loop between the model and the tools inside a single call. Oagents needs more from a turn ([design plan §5.1](../02-design-plan.md#51-chatagent)):
+
+- Each model response and tool result is recorded once in the journal, so a turn that crashes resumes without calling the model again or repeating tool side effects. MAF's Durable Task extension lacks this and re-executes the run ([analysis §3.7](../01-analysis.md#37-the-durable-task-extension-microsoftagent-framework-durable-extension)).
+- Tool approvals wait durably, possibly for days.
+- Budgets are checked between steps.
+- Turns can be cancelled durably, with a reason.
+
+## Decision
+
+Oagents owns the loop: build the context → call the model → check the requested tools against policy → wait for approvals → execute the tools (in parallel where allowed) → append the results → repeat until done or a budget is reached. Each step is a recorded durable-task step. The loop uses M.E.AI types (`IChatClient`, `ChatMessage`, `AIFunction`) and M.E.AI middleware for everything below it.
+
+## Consequences
+
+- Per-step durability, approvals, budgets and per-step telemetry.
+- Oagents maintains the loop (iteration limits, parallel calls, error handling, tool modes) and follows M.E.AI's evolution.
+- `FunctionInvokingChatClient` must not be in an agent's client pipeline, because it would hide the steps.
+
+## Alternatives considered
+
+- **`FunctionInvokingChatClient`:** less code, but steps aren't recorded individually and approvals can't wait durably.
+
+## Confirmation
+
+Spike S1: killing the silo mid-turn resumes the turn on another silo without calling the model again or re-running completed tools (verified by counters), and cancelling a turn journals its reason.

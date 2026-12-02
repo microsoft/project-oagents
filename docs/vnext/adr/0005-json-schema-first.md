@@ -1,0 +1,29 @@
+# ADR-0005: JSON Schema-first payload contracts
+
+- **Status:** Proposed
+- **Date:** 2026-12-02
+- **Decision log:** D5 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
+- **Backlog:** P1-01 (envelope), P1-03 (schema generation), P1-04 (event-type registry), P4-01 (resource schemas), P6-07 (AsyncAPI)
+
+## Context
+
+Event payloads are read by agents in other languages ([design plan §8](../02-design-plan.md#8-cross-language-readiness-design-now-implement-later)), by declarative agents that work on JSON, and by models (structured output, tool schemas). AutoGen chose protobuf first: its portable type names are protobuf descriptor names, which require code generation in every language ([analysis §2.2](../01-analysis.md#22-net-microsoftautogen--the-orleans-gateway-work)). JSON Schema is what model structured output, MCP tool definitions, A2A, OpenAPI and AsyncAPI use, and .NET generates it from types (`JsonSchemaExporter`).
+
+## Decision
+
+Every event type version has a JSON Schema in the event-type registry, referenced from the envelope's `dataschema`. C# records are the authoring surface, and their schemas are generated. JSON is the default content type; protobuf is an optional binary encoding for high-throughput or gRPC consumers.
+
+## Consequences
+
+- Declarative agents and models consume the schemas directly; AsyncAPI documents can be generated (P6-07); other languages validate payloads without code generation.
+- JSON costs size and parsing time on hot paths; protobuf remains available there.
+- Schema generation must handle polymorphism and nullability, which the versioned schema fixtures cover (P1-04).
+- Two encodings to test: the envelope round-trips in JSON and protobuf (P1-01).
+
+## Alternatives considered
+
+- **Protobuf first:** compact and strongly typed, but models, MCP and A2A speak JSON Schema, so every declarative or model-facing use would need a mapping.
+
+## Confirmation
+
+The schema compatibility suite (P1-04) runs in CI. Revisit if a binary encoding becomes the dominant interop need, for example in the worker protocol.

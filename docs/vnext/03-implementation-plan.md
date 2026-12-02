@@ -12,6 +12,7 @@
 - **On conversion to an issue:** apply the labels listed on the item's `Labels:` line plus `vnext` and its phase label (`phase-0` … `phase-6`, `cross-cutting`; epics also `epic`), set the matching repo milestone (`vNext P0 — Decisions & spikes`, …), and attach it as a sub-issue of its epic.
 - **Area labels:** `area:runtime`, `area:ai`, `area:workflows`, `area:declarative`, `area:k8s`, `area:observability`, `area:interop`, `area:security`, `area:devex`, `area:docs`; plus `spike` and `adr` where relevant.
 - **Design references** (`Design: §4.3`) point to sections of `02-design-plan.md`.
+- **Decision records:** architecture decisions are ADRs in [`adr/`](adr/README.md), numbered after their decision IDs (ADR-0020 records D20); cite them as ADR-NNNN.
 - **Definition of done** for every task: code + tests (unit and, where relevant, integration on the in-process test cluster), OTel instrumentation for new runtime paths, docs/samples updated, no new analyzer warnings, and the canonical sample's current stage still green.
 - **Sequencing:** Phase 0 gates everything (D1 go/no-go). Phase 5 (Kubernetes) starts alongside Phase 1 so every feature is exercised on a real cluster in CI.
 

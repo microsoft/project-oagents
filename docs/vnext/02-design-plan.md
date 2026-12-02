@@ -1,8 +1,8 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.5 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12)
+> **Status:** Draft v0.6 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
-> **Not yet:** the detailed implementation plan (work breakdown, ADRs, issues) — that follows once the decisions in §15 are settled.
+> **Companions:** [`03-implementation-plan.md`](03-implementation-plan.md) (backlog) · [`adr/`](adr/README.md) (architecture decision records)
 
 ---
 
@@ -513,40 +513,42 @@ The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManag
 
 ## 15. Decisions to make together
 
+Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after its ID (ADR-0001 records D1). Decided items are **Accepted**, the recommended defaults are **Proposed**, and ADR-0006 follows spike S6.
+
 **Decision log (2026-12-02):**
 
 | ID | Decided |
 |---|---|
-| **D1** | ✅ **Durable-first** — `net11.0` + `Microsoft.Orleans.Durable` behind a thin Oagents seam; Phase-0 spikes are the go/no-go |
-| **D3** | ✅ **Core on `Microsoft.Extensions.AI`** + bidirectional MAF bridge |
-| **D6** | ⏳ **Decide after spike S6** (CEL vs Power Fx) |
-| **D7** | ✅ **In-cluster registry is runtime truth**; CRDs as the Kubernetes authoring surface; policy-gated API for dev and coding agents |
-| **D16** | ✅ **`Oagents.*`** package naming |
-| **D20** | ✅ **Event type names: reverse-DNS prefix + major version** — `com.contoso.marketing.article.drafted.v1`; Oagents' own events `io.oagents.*` (settled in the review of [#120](https://github.com/microsoft/project-oagents/pull/120)) |
-| Others | No objections raised; the recommendations below stand as proposed defaults until revisited |
+| **[D1](adr/0001-durable-first.md)** | ✅ **Durable-first** — `net11.0` + `Microsoft.Orleans.Durable` behind a thin Oagents seam; Phase-0 spikes are the go/no-go |
+| **[D3](adr/0003-mei-core-and-maf-bridge.md)** | ✅ **Core on `Microsoft.Extensions.AI`** + bidirectional MAF bridge |
+| **D6** | ⏳ **Decide after spike S6** (CEL vs Power Fx); ADR-0006 follows |
+| **[D7](adr/0007-definition-registry-and-crds.md)** | ✅ **In-cluster registry is runtime truth**; CRDs as the Kubernetes authoring surface; policy-gated API for dev and coding agents |
+| **[D16](adr/0016-package-naming.md)** | ✅ **`Oagents.*`** package naming |
+| **[D20](adr/0020-event-type-names.md)** | ✅ **Event type names: reverse-DNS prefix + major version** — `com.contoso.marketing.article.drafted.v1`; Oagents' own events `io.oagents.*` (settled in the review of [#120](https://github.com/microsoft/project-oagents/pull/120)) |
+| Others | No objections raised; the recommendations below stand as proposed defaults (Proposed ADRs) until revisited |
 
 | ID | Decision | Options | Recommendation |
 |---|---|---|---|
-| **D1** | Durable substrate and target framework | (a) **Durable-first:** `net11.0` + `Microsoft.Orleans.Durable` (alpha, nightly feed until published) behind a thin seam · (b) **Stable-first:** `net10.0` LTS + stable Orleans 10.4 (`IPersistentState`/`JournaledGrain`, streams) + our own inbox/outbox and workflow engine (or Temporal), migrate later · (c) **Hybrid:** core multi-targets `net10.0;net11.0` on stable primitives; durable features in a `net11.0`-only package | **(a)**, gated by the Phase-0 go/no-go. It is the only option where "durable by default" is cheap and the API is shaped once — and Oagents can be Orleans.Durable's flagship design partner. (b) is the safer bet the landscape research leaned towards, but means building and later discarding a parallel durability stack; (c) doubles transports/state implementations and weakens durable-by-default |
-| **D2** | Release alignment | (a) Oagents previews on `net11.0` in lockstep with Orleans.Durable previews; 1.0 GA on .NET 12 LTS (Nov 2027) once Orleans.Durable is stable · (b) GA on `net11.0` (STS, supported to 2028-11) | **(a)** |
-| **D3** | Relationship with MAF | (a) M.E.AI-only core + bidirectional MAF bridge · (b) build agents on MAF `AIAgent`/`ChatClientAgent` | **(a)** |
-| **D4** | Default event transport | durable outbox/inbox · Orleans persistent streams · per-topic choice | **Per topic, `durable` default**; NATS JetStream as the external `stream` backbone on Kubernetes (Event Hubs on Azure) |
-| **D5** | Payload schema language | JSON Schema-first (+ optional protobuf) · protobuf-first (AutoGen style) | **JSON Schema-first** (what LLMs, MCP, A2A and OpenAPI speak) |
+| **[D1](adr/0001-durable-first.md)** | Durable substrate and target framework | (a) **Durable-first:** `net11.0` + `Microsoft.Orleans.Durable` (alpha, nightly feed until published) behind a thin seam · (b) **Stable-first:** `net10.0` LTS + stable Orleans 10.4 (`IPersistentState`/`JournaledGrain`, streams) + our own inbox/outbox and workflow engine (or Temporal), migrate later · (c) **Hybrid:** core multi-targets `net10.0;net11.0` on stable primitives; durable features in a `net11.0`-only package | **(a)**, gated by the Phase-0 go/no-go. It is the only option where "durable by default" is cheap and the API is shaped once — and Oagents can be Orleans.Durable's flagship design partner. (b) is the safer bet the landscape research leaned towards, but means building and later discarding a parallel durability stack; (c) doubles transports/state implementations and weakens durable-by-default |
+| **[D2](adr/0002-release-alignment.md)** | Release alignment | (a) Oagents previews on `net11.0` in lockstep with Orleans.Durable previews; 1.0 GA on .NET 12 LTS (Nov 2027) once Orleans.Durable is stable · (b) GA on `net11.0` (STS, supported to 2028-11) | **(a)** |
+| **[D3](adr/0003-mei-core-and-maf-bridge.md)** | Relationship with MAF | (a) M.E.AI-only core + bidirectional MAF bridge · (b) build agents on MAF `AIAgent`/`ChatClientAgent` | **(a)** |
+| **[D4](adr/0004-per-topic-transports.md)** | Default event transport | durable outbox/inbox · Orleans persistent streams · per-topic choice | **Per topic, `durable` default**; NATS JetStream as the external `stream` backbone on Kubernetes (Event Hubs on Azure) |
+| **[D5](adr/0005-json-schema-first.md)** | Payload schema language | JSON Schema-first (+ optional protobuf) · protobuf-first (AutoGen style) | **JSON Schema-first** (what LLMs, MCP, A2A and OpenAPI speak) |
 | **D6** | Expression language | CEL · Power Fx (MAF compatible) · JSONata/JMESPath | **CEL** (Kubernetes-aligned, portable across languages) — confirm .NET library maturity in S6 |
-| **D7** | Definition source of truth | CRDs (GitOps) · registry API · both | **Registry is runtime truth; CRDs as the K8s authoring surface; policy-gated API** for dev and coding agents |
-| **D8** | Operator language | .NET (KubeOps) · Go (kubebuilder) | **.NET** for a single stack; revisit if limiting |
-| **D9** | Compatibility with current Oagents | clean break · compat shims | **Clean break** + migration guide |
-| **D10** | Dapr variant | keep · drop | **Drop** |
-| **D11** | Journal storage for on-prem K8s | Redis · S3-compatible · contribute a PostgreSQL provider | **S3-compatible + Redis now; contribute PostgreSQL** |
-| **D12** | Policy engine | built-in CEL `AgentPolicy` · external OPA/Cedar | **Built-in CEL at runtime**; Kyverno/OPA optional for admission |
-| **D13** | v1 pattern scope | everything · focused subset | **Sequential, Concurrent, Router, Handoff, Group chat, Reviewer, Planner/Magentic** |
-| **D14** | Turn engine | explicit Oagents loop · M.E.AI `FunctionInvokingChatClient` | **Explicit loop** (per-step journaling, approvals, budgets) using M.E.AI types |
-| **D15** | Topic ordering | unordered default + opt-in ordered · always ordered | **Unordered default, `ordered: true` opt-in** |
-| **D16** | Naming and packaging | `Oagents.*` · `Microsoft.Oagents.*` · new name | **Your call** |
-| **D17** | Agent identity | (a) runtime-minted short-lived signed tokens with agent + on-behalf-of user claims; SPIFFE/`podCertificate` for pod mTLS · (b) a SPIFFE identity per agent type (SPIRE registrations) · (c) pod identity only | **(a)** — a pod hosts many agents; track the IETF/WIMSE agent-identity drafts |
-| **D18** | Ecosystem stance (kagent, Agent Substrate, agentgateway, agent-sandbox) | integrate · build equivalents | **Integrate:** agentgateway for LLM/MCP/A2A policy, agent-sandbox/Substrate for code execution, A2A interop with kagent (evaluate a kagent Harness). Build only the durable runtime + operator |
-| **D19** | MAF workflow compatibility | (a) none · (b) import MAF YAML only · (c) also execute MAF `Workflow` graphs durably on Orleans (an `IWorkflowExecutionEnvironment` on Durable Tasks — what the durable extension does on Durable Task) | **(b) in Phase 4; evaluate (c) in Phase 6** — keep the workflow engine's model compatible with typed executor graphs |
-| **D20** | Event type names | (a) short: `claims.submitted.v1` · (b) reverse-DNS: `com.contoso.claims.submitted.v1` · (c) unversioned type, version only in `dataschema` | **(b)** — CloudEvents says `type` SHOULD carry a reverse-DNS prefix; names stay unique when events cross organizations (A2A, journal tap, other languages); journals store type names, so the convention is fixed before anything is journaled |
+| **[D7](adr/0007-definition-registry-and-crds.md)** | Definition source of truth | CRDs (GitOps) · registry API · both | **Registry is runtime truth; CRDs as the K8s authoring surface; policy-gated API** for dev and coding agents |
+| **[D8](adr/0008-dotnet-operator.md)** | Operator language | .NET (KubeOps) · Go (kubebuilder) | **.NET** for a single stack; revisit if limiting |
+| **[D9](adr/0009-clean-break.md)** | Compatibility with current Oagents | clean break · compat shims | **Clean break** + migration guide |
+| **[D10](adr/0010-drop-dapr-variant.md)** | Dapr variant | keep · drop | **Drop** |
+| **[D11](adr/0011-journal-storage.md)** | Journal storage for on-prem K8s | Redis · S3-compatible · contribute a PostgreSQL provider | **S3-compatible + Redis now; contribute PostgreSQL** |
+| **[D12](adr/0012-cel-policies.md)** | Policy engine | built-in CEL `AgentPolicy` · external OPA/Cedar | **Built-in CEL at runtime**; Kyverno/OPA optional for admission |
+| **[D13](adr/0013-v1-pattern-scope.md)** | v1 pattern scope | everything · focused subset | **Sequential, Concurrent, Router, Handoff, Group chat, Reviewer, Planner/Magentic** |
+| **[D14](adr/0014-explicit-turn-engine.md)** | Turn engine | explicit Oagents loop · M.E.AI `FunctionInvokingChatClient` | **Explicit loop** (per-step journaling, approvals, budgets) using M.E.AI types |
+| **[D15](adr/0015-topic-ordering.md)** | Topic ordering | unordered default + opt-in ordered · always ordered | **Unordered default, `ordered: true` opt-in** |
+| **[D16](adr/0016-package-naming.md)** | Naming and packaging | `Oagents.*` · `Microsoft.Oagents.*` · new name | **`Oagents.*`** |
+| **[D17](adr/0017-agent-identity.md)** | Agent identity | (a) runtime-minted short-lived signed tokens with agent + on-behalf-of user claims; SPIFFE/`podCertificate` for pod mTLS · (b) a SPIFFE identity per agent type (SPIRE registrations) · (c) pod identity only | **(a)** — a pod hosts many agents; track the IETF/WIMSE agent-identity drafts |
+| **[D18](adr/0018-ecosystem-integration.md)** | Ecosystem stance (kagent, Agent Substrate, agentgateway, agent-sandbox) | integrate · build equivalents | **Integrate:** agentgateway for LLM/MCP/A2A policy, agent-sandbox/Substrate for code execution, A2A interop with kagent (evaluate a kagent Harness). Build only the durable runtime + operator |
+| **[D19](adr/0019-maf-workflow-compatibility.md)** | MAF workflow compatibility | (a) none · (b) import MAF YAML only · (c) also execute MAF `Workflow` graphs durably on Orleans (an `IWorkflowExecutionEnvironment` on Durable Tasks — what the durable extension does on Durable Task) | **(b) in Phase 4; evaluate (c) in Phase 6** — keep the workflow engine's model compatible with typed executor graphs |
+| **[D20](adr/0020-event-type-names.md)** | Event type names | (a) short: `claims.submitted.v1` · (b) reverse-DNS: `com.contoso.claims.submitted.v1` · (c) unversioned type, version only in `dataschema` | **(b)** — CloudEvents says `type` SHOULD carry a reverse-DNS prefix; names stay unique when events cross organizations (A2A, journal tap, other languages); journals store type names, so the convention is fixed before anything is journaled |
 
 ---
 
@@ -572,4 +574,4 @@ The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManag
 
 1. Finish reviewing this plan and the analysis; mark up anything you disagree with.
 2. Remaining decisions default to the recommendations in §15 unless you revisit them; D6 is settled by spike S6.
-3. Next deliverable: `03-implementation-plan.md` — ADR list, work breakdown per phase, issue backlog, and Phase-0 spike definitions (S1–S7) with success criteria.
+3. The backlog lives in [`03-implementation-plan.md`](03-implementation-plan.md), and the decisions are recorded as ADRs in [`adr/`](adr/README.md).
