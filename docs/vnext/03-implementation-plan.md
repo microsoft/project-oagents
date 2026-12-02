@@ -1,20 +1,170 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.1 · **Date:** 2026-12-02
+> **Status:** Draft v0.2 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D19), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
 ## Conventions
 
 - **Branching:** all vNext work merges into the `vNext` integration branch (cut from `main` at `f877baa`); every PR targets `vNext`, not `main`.
-- **Project fields:** every item has **Phase** (`P0`–`P6`, `PX`), **Kind** (`Epic`, `Task`, `Spike`, `ADR`) and **Area** (its primary area); group the board by Phase for a milestone-style view.
+- **Canonical sample:** the marketing sample is the single end-to-end sample used to build and test vNext (epic PM). Every phase's exit criteria include the sample's next stage; the end goal is the sample running locally on kind with one command and deploying to AKS.
+- **Project fields:** every item has **Phase** (`P0`–`P6`, `PX`), **Kind** (`Epic`, `Task`, `Spike`, `ADR`) and **Area** (its primary area); group the board by Phase for a milestone-style view. Canonical-sample items carry the phase they are delivered in (`Phase:` line).
 - **On conversion to an issue:** apply the labels listed on the item's `Labels:` line plus `vnext` and its phase label (`phase-0` … `phase-6`, `cross-cutting`; epics also `epic`), set the matching repo milestone (`vNext P0 — Decisions & spikes`, …), and attach it as a sub-issue of its epic.
 - **Area labels:** `area:runtime`, `area:ai`, `area:workflows`, `area:declarative`, `area:k8s`, `area:observability`, `area:interop`, `area:security`, `area:devex`, `area:docs`; plus `spike` and `adr` where relevant.
 - **Design references** (`Design: §4.3`) point to sections of `02-design-plan.md`.
-- **Definition of done** for every task: code + tests (unit and, where relevant, integration on the in-process test cluster), OTel instrumentation for new runtime paths, docs/samples updated, no new analyzer warnings.
+- **Definition of done** for every task: code + tests (unit and, where relevant, integration on the in-process test cluster), OTel instrumentation for new runtime paths, docs/samples updated, no new analyzer warnings, and the canonical sample's current stage still green.
 - **Sequencing:** Phase 0 gates everything (D1 go/no-go). Phase 5 (Kubernetes) starts alongside Phase 1 so every feature is exercised on a real cluster in CI.
 
 <!-- BACKLOG:START -->
+
+## EPIC PM · Canonical sample — Marketing, end to end
+Labels: cross-cutting
+Phase: PX
+
+The legacy marketing sample — Writer, Auditor, GraphicDesigner and CommunityManager collaborating on a campaign behind a live UI — is the single end-to-end sample used to build and test Oagents vNext. It grows with every phase (each stage below is part of that phase's exit criteria), and its golden scenario runs in CI in a deterministic mode (scripted or replayed model responses, no model keys needed).
+
+**End goal:** when the backlog is complete, the marketing sample runs locally on kind with one command and deploys to AKS with `azd up`.
+
+**Exit criteria**
+- [ ] Golden scenario green in CI on kind (deterministic mode)
+- [ ] One-command local install on kind
+- [ ] `azd up` deploys the sample to AKS, where the golden scenario passes with a real model
+
+### PM-01 · Canonical marketing scenario and end-to-end acceptance harness
+Phase: P0
+Labels: area:devex
+Depends on: P0-01
+Design: §12, §14
+
+Pin down what "the marketing sample works" means before building it.
+
+**Scope**
+- `samples/marketing/SCENARIO.md`: the golden journey (brief → Writer drafts → Auditor reviews → Writer revises, bounded rounds → GraphicDesigner image → CommunityManager social post → UI shows each step) and the additions per stage (approval before publishing, campaign workflow, scheduled follow-ups, runtime-added agent, external agents).
+- Typed v1 event catalog replacing the legacy `EventTypes` enum and dictionary payloads; each agent's responsibilities and subscriptions.
+- Deterministic test mode: scripted model responses (later replayed from journals) and a placeholder image, so CI needs no model keys.
+- `samples/marketing/tests` end-to-end harness with pluggable targets: in-process cluster, Aspire, kind, AKS.
+
+**Acceptance criteria**
+- [ ] Scenario and event catalog reviewed
+- [ ] Harness runs in CI (scenario steps skipped until PM-02 lands)
+- [ ] Stage table maps PM-02 … PM-08 to the phase exits
+
+### PM-02 · Stage 1: marketing sample on the core runtime
+Phase: P1
+Labels: area:devex, area:runtime
+Depends on: PM-01, P1-06, P1-12, P1-13
+Design: §4, §12
+
+The legacy choreography on vNext: typed events, subscriptions, durable delivery and journaled state.
+
+**Scope**
+- Writer, Auditor, GraphicDesigner and CommunityManager as code-defined agents keyed by campaign; topic subscriptions replace "every agent gets every event" and the `NOTFORME` prompt trick.
+- Scripted model responses (no AI layer yet); a UI-bridge agent keeps the existing Next.js front end working (SignalR, as in the legacy sample).
+- An Aspire AppHost runs the backend, the front end and their dependencies.
+
+**Acceptance criteria**
+- [ ] Golden scenario passes in-process in CI and against Aspire locally
+- [ ] Killing the silo mid-scenario loses and duplicates nothing
+
+### PM-03 · Stage 2: real AI agents, streaming and approvals
+Phase: P2
+Labels: area:devex, area:ai
+Depends on: PM-02, P2-03, P2-07, P2-08, P2-09, P2-10, P2-11
+Design: §5, §12
+
+The agents think for real, stream to the UI and ask before publishing.
+
+**Scope**
+- Writer, Auditor and CommunityManager become `ChatAgent`s (Azure OpenAI, OpenAI or Ollama via `ModelProvider`); GraphicDesigner calls an image-generation tool.
+- Brand guidelines through a context provider (replacing the legacy Semantic Kernel memory).
+- Article drafts stream to the UI through the gateway (SSE) instead of SignalR; the social post needs human approval before it is published.
+- Token and cost budgets per campaign, shown on the UI's costs page; replay fixtures recorded from journals for CI.
+
+**Acceptance criteria**
+- [ ] Golden scenario passes with a real model locally and with replay fixtures in CI
+- [ ] A crash mid-turn resumes without repeating model or tool calls
+- [ ] The approval round-trip works from the UI
+
+### PM-04 · Stage 3: campaign workflow and autonomous community manager
+Phase: P3
+Labels: area:devex, area:workflows
+Depends on: PM-03, P3-01, P3-04, P3-05, P3-06
+Design: §6, §12
+
+From choreography to a durable campaign, plus an agent that acts on its own.
+
+**Scope**
+- A campaign is a durable workflow: brief → Writer ↔ Auditor reviewer loop (max rounds) → GraphicDesigner and CommunityManager in parallel → human approval → publish.
+- CommunityManager becomes an autonomous agent per brand: it schedules follow-up posts with durable timers and reacts to simulated engagement events within its budget.
+
+**Acceptance criteria**
+- [ ] A campaign survives restarts mid-run and waits for approval (accelerated time in tests)
+- [ ] Follow-up posts fire on schedule and stop when the budget is exhausted
+
+### PM-05 · Stage 4: declarative sample, extended at runtime by a coding agent
+Phase: P4
+Labels: area:devex, area:declarative
+Depends on: PM-04, P4-04, P4-05, P4-07
+Design: §7, §12
+
+The same sample as versioned data, grown without a redeploy.
+
+**Scope**
+- Agents, event types, model providers and the campaign workflow defined as YAML resources.
+- A coding agent uses the Oagents MCP server to add a new agent (e.g., a Translator for localized posts) and wire it into the campaign without redeploying; versioned rollout and rollback.
+
+**Acceptance criteria**
+- [ ] The YAML variant passes the golden scenario
+- [ ] The runtime-added agent joins new campaigns while running ones stay pinned to their version
+
+### PM-06 · Stage 5a: marketing sample on kind with one command
+Phase: P5
+Labels: area:k8s, area:devex, area:observability
+Depends on: PM-05, P5-01, P5-02, P5-03, P5-08
+Design: §9, §10, §12
+
+The full platform and the sample on a local Kubernetes cluster.
+
+**Scope**
+- One command (`samples/marketing/deploy/kind/up.sh`) creates a kind cluster, installs dependencies with Helm (NATS JetStream, membership store, journal storage, KEDA, OTel Collector, Prometheus/Tempo/Loki/Grafana), builds and loads images, installs the Oagents chart and operator, applies the sample's resources and exposes the UI; a matching teardown script.
+- Grafana dashboards show the sample; a load generator triggers KEDA scale-out.
+- The golden scenario runs in CI on kind (deterministic mode).
+
+**Acceptance criteria**
+- [ ] `up.sh` on a clean machine yields a working UI
+- [ ] Golden scenario green in CI on kind; a pod kill during a campaign loses nothing
+- [ ] Dashboards and scaling are visible during the load test
+
+### PM-07 · Stage 5b: marketing sample deployable to AKS
+Phase: P5
+Labels: area:k8s, area:security
+Depends on: PM-06, P5-04, P5-05, P5-06
+Design: §9
+
+The same sample in Azure with production-grade identity and networking.
+
+**Scope**
+- `azd up` template: Bicep for AKS (workload identity, KEDA add-on), ACR, Azure OpenAI (keyless via workload identity), Blob journal storage, a membership store (Azure Managed Redis or PostgreSQL), Key Vault, and managed Prometheus/Grafana or the in-cluster stack; Helm deployment of the platform and the sample.
+- Egress to Azure OpenAI through agentgateway; network policies as on kind.
+
+**Acceptance criteria**
+- [ ] `azd up` from an empty subscription yields a working sample; `azd down` cleans up
+- [ ] Golden scenario passes on AKS with a real model
+
+### PM-08 · Stage 6: interop — AG-UI front end, A2A and Python agents
+Phase: P6
+Labels: area:devex, area:interop
+Depends on: PM-06, P6-01, P6-02, P6-04, P6-06
+Design: §8, §12
+
+The sample opens up to other UIs, agents and languages.
+
+**Scope**
+- The front end moves to AG-UI 1.0 (interrupts for approvals).
+- An external A2A agent (e.g., a legal reviewer hosted in kagent) joins the audit step; a Python worker agent (e.g., engagement sentiment) takes part; publishing goes through an MCP tool (a mock social network).
+
+**Acceptance criteria**
+- [ ] Golden scenario passes on kind with the external and Python agents
 
 ## EPIC P0 · Phase 0 — Decisions & spikes
 Labels: phase-0
@@ -25,6 +175,7 @@ Validate the durable-first foundation (D1: `net11.0` + `Microsoft.Orleans.Durabl
 - [ ] Go/no-go on Orleans.Durable recorded (fallback D1-b documented)
 - [ ] Performance baseline published
 - [ ] ADRs accepted for all decisions D1–D19
+- [ ] Canonical marketing scenario and acceptance harness agreed (PM-01)
 
 ### P0-01 · Restructure the repository and build infrastructure for vNext
 Labels: area:devex
@@ -186,7 +337,7 @@ Labels: phase-1
 Event-driven, durable agent runtime on Orleans with no LLM dependency: identity, envelope, routing, journaled state, effectively-once messaging, schedules, telemetry and a test kit.
 
 **Exit criteria**
-- [ ] Marketing sample ported to vNext
+- [ ] Marketing sample stage 1 (PM-02) passes the golden scenario on the core runtime
 - [ ] Chaos test (silo kills under load) loses and duplicates no events
 
 ### P1-01 · Oagents.Abstractions: identity, topics and the event envelope
@@ -380,19 +531,6 @@ One command to run a local cluster.
 **Acceptance criteria**
 - [ ] Running the AppHost starts a working local cluster
 
-### P1-14 · Port the marketing sample (choreography)
-Labels: area:devex
-Depends on: P1-06, P1-13
-Design: §12
-
-Today's choreography sample on the vNext runtime.
-
-**Scope**
-- Writer, Auditor, GraphicDesigner and CommunityManager with typed events, subscriptions and the durable transport (temporary fake/simple model calls until Phase 2).
-
-**Acceptance criteria**
-- [ ] Runs locally via Aspire; README updated
-
 ### P1-15 · Chaos test: no lost or duplicated events under silo kills
 Labels: area:runtime, area:k8s
 Depends on: P1-06, P0-06
@@ -412,7 +550,7 @@ Labels: phase-2
 `ChatAgent` on `Microsoft.Extensions.AI` with durable, cancellable, streaming turns, tools, MCP, approvals, memory and budgets — plus the MAF bridge.
 
 **Exit criteria**
-- [ ] Support-center sample ported
+- [ ] Marketing sample stage 2 (PM-03): real AI agents, streaming and approvals
 - [ ] Crash-resume and cancellation of turns verified
 - [ ] MAF durable-extension agent scenarios pass with stronger guarantees
 
@@ -569,17 +707,6 @@ Design: §5.2
 - [ ] A MAF `ChatClientAgent` runs durably in Oagents
 - [ ] A MAF workflow calls an Oagents agent
 
-### P2-13 · Port the support-center sample (router, handoff, HITL)
-Labels: area:devex
-Depends on: P2-11
-Design: §12
-
-**Scope**
-- Dispatcher as router pattern, specialist agents, approvals for sensitive actions, streaming UI.
-
-**Acceptance criteria**
-- [ ] Runs locally via Aspire; README updated
-
 ### P2-14 · Acceptance tests: MAF durable-extension agent scenarios
 Labels: area:ai
 Depends on: P2-06, P2-07, P2-10, P0-09
@@ -597,7 +724,7 @@ Labels: phase-3
 Durable workflows (code and graph), the orchestration pattern library, human tasks and the autonomous agent loop.
 
 **Exit criteria**
-- [ ] gh-flow autonomous dev team with approvals runs on vNext
+- [ ] Marketing sample stage 3 (PM-04): campaign workflow and autonomous community manager
 - [ ] MAF durable-extension workflow scenarios pass
 
 ### P3-01 · Durable workflow engine (code-first)
@@ -678,17 +805,6 @@ Design: §6.1
 **Acceptance criteria**
 - [ ] A failed step triggers compensations; sample included
 
-### P3-08 · Port the gh-flow sample (autonomous dev team)
-Labels: area:devex
-Depends on: P3-04, P3-05, P3-06
-Design: §12
-
-**Scope**
-- Product manager, dev lead, developer and reviewer agents with approvals and GitHub tools (via MCP).
-
-**Acceptance criteria**
-- [ ] Runs locally via Aspire; README updated
-
 ### P3-09 · Acceptance tests: MAF durable-extension workflow scenarios
 Labels: area:workflows
 Depends on: P3-02
@@ -706,7 +822,7 @@ Labels: phase-4
 Agents and workflows as versioned data: schemas, registry, admission, rollout, the generic declarative agent, the interpreter, and tooling for coding agents.
 
 **Exit criteria**
-- [ ] A coding agent generates, validates and registers a working multi-agent workflow at runtime
+- [ ] Marketing sample stage 4 (PM-05): fully declarative and extended at runtime by a coding agent
 
 ### P4-01 · Resource models and JSON Schemas for all kinds
 Labels: area:declarative
@@ -808,24 +924,13 @@ Design: §10 (DevUI)
 **Acceptance criteria**
 - [ ] Usable against local and Kubernetes clusters
 
-### P4-10 · Sample: a coding agent builds and registers a workflow at runtime
-Labels: area:devex, area:declarative
-Depends on: P4-07, P4-05
-Design: §7.3
-
-**Scope**
-- From a business-process description, a coding agent generates event types, agents and a workflow, validates them, tests in shadow mode and registers them.
-
-**Acceptance criteria**
-- [ ] Reproducible walkthrough in the docs
-
 ## EPIC P5 · Phase 5 — Kubernetes platform
 Labels: phase-5
 
 Kubernetes-native operation: Helm, operator and CRDs, KEDA autoscaling, network security, identity, gateway and sandbox integration, and the observability stack. Starts alongside Phase 1.
 
 **Exit criteria**
-- [ ] Production-like install on AKS/EKS/kind with autoscaling, policies and dashboards
+- [ ] Marketing sample runs on kind (PM-06) and deploys to AKS (PM-07) with autoscaling, policies and dashboards
 
 ### P5-01 · Container images and Helm chart
 Labels: area:k8s
@@ -932,7 +1037,7 @@ Labels: phase-6
 Open the runtime to other agents, UIs and languages: A2A, OpenAI Responses, AG-UI, MCP exposure, kagent, the worker protocol and a Python prototype.
 
 **Exit criteria**
-- [ ] An external A2A agent (e.g., from kagent) and a Python worker participate in a durable workflow
+- [ ] An external A2A agent (e.g., from kagent) and a Python worker take part in the marketing campaign (PM-08)
 
 ### P6-01 · A2A 1.0 server and client
 Labels: area:interop
@@ -1073,5 +1178,19 @@ Design: §12
 
 **Acceptance criteria**
 - [ ] `dotnet new oagents-app` runs locally out of the box
+
+### PX-05 · Port the support-center and gh-flow samples (optional)
+Labels: area:devex
+Depends on: PM-04
+Design: §12
+
+Optional, after the canonical sample reaches stage 3: the other legacy samples showcase additional patterns.
+
+**Scope**
+- Support center: router (the legacy Dispatcher), specialist agents with handoff, approvals for sensitive actions.
+- gh-flow: product manager, dev lead, developer and reviewer agents with GitHub tools via MCP.
+
+**Acceptance criteria**
+- [ ] Each runs locally via Aspire with its own README
 
 <!-- BACKLOG:END -->
