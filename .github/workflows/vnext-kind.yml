@@ -1,0 +1,72 @@
+name: vNext kind (spike S4)
+
+# Spike S4's Kubernetes scenarios: a kind cluster, KEDA, Prometheus and the silos, then rolling updates, scale-in,
+# crashes, autoscaling and streaming failover under load. It takes about 40 minutes, so it runs only when the spike or
+# what it builds on changes, and on demand.
+on:
+  pull_request:
+    branches:
+      - vNext
+    paths:
+      - spikes/S4-Kubernetes/**
+      - spikes/S3-Streaming/Conversation/**
+      - spikes/S3-Streaming/Gateway/**
+      - spikes/S3-Streaming/Hosting/**
+      - Directory.Packages.props
+      - .github/workflows/vnext-kind.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    name: Kubernetes scenarios on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      KUBECONFIG: ${{ github.workspace }}/spikes/S4-Kubernetes/.kubeconfig
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Install kind
+        run: |
+          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum --check
+          sudo install kind /usr/local/bin/kind
+
+      - name: Create the cluster and deploy
+        run: spikes/S4-Kubernetes/scripts/up.sh
+
+      - name: Run the scenarios
+        run: dotnet test --project spikes/S4-Kubernetes/Tests --configuration Release --output Detailed
+        env:
+          OAGENTS_S4_KIND: "1"
+          OAGENTS_S4_OUT: ${{ runner.temp }}/s4-results.md
+
+      - name: Summarize
+        if: always()
+        run: cat "$RUNNER_TEMP/s4-results.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get nodes -o wide
+          kubectl get pods -A -o wide
+          kubectl -n oagents get events --sort-by=.lastTimestamp | tail -50
+          for pod in $(kubectl -n oagents get pods -l app.kubernetes.io/name=oagents-silo -o name); do
+            echo "::group::$pod"
+            kubectl -n oagents logs "$pod" --tail=200
+            echo "::endgroup::"
+          done

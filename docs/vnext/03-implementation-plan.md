@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.5 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02)
+> **Status:** Draft v0.7 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
@@ -132,6 +132,7 @@ The full platform and the sample on a local Kubernetes cluster.
 - One command (`samples/marketing/deploy/kind/up.sh`) creates a kind cluster, installs dependencies with Helm (NATS JetStream, membership store, journal storage, KEDA, OTel Collector, Prometheus/Tempo/Loki/Grafana), builds and loads images, installs the Oagents chart and operator, applies the sample's resources and exposes the UI; a matching teardown script.
 - Grafana dashboards show the sample; a load generator triggers KEDA scale-out.
 - The golden scenario runs in CI on kind (deterministic mode).
+- Starts from spike S4's kind configuration, scripts and CI workflow (`spikes/S4-Kubernetes`).
 
 **Acceptance criteria**
 - [ ] `up.sh` on a clean machine yields a working UI
@@ -329,7 +330,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2 and S3; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`) and the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`).
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3 and S4 (S2's rows on Redis on kind); update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`) and the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -435,7 +436,8 @@ The default, effectively-once transport.
 **Scope**
 - Publish → resolve subscribers → stage outbox messages (delivery ID = event ID + subscriber); inbox dedup; dead letters (API + metrics) with redrive; `DeliverAt` scheduled delivery.
 - Handler-failure containment (ADR-0004, spike S2): the dispatcher never lets an exception reach the inbox. It completes the delivery and sends the agent a delayed copy with an attempt header in the same journal write, then dead-letters the message alone after the last attempt; per-handler retry policy (attempts, backoff of at least 1 s); permanent failures dead-lettered at once.
-- Backpressure as an alarm: `MaxCapacity` sized for bursts, metrics and an alert on backpressure retries, inbox depth exported for KEDA.
+- Backpressure as an alarm: `MaxCapacity` sized for bursts, metrics and an alert on backpressure retries, inbox depth and message age exported for alerts. Spike S4 found inbox depth a poor scaling signal (P5-03).
+- A deliberate deduplication window. The inbox keeps a record of every message it processed, about 100 bytes each in the JSON journal, for one to two `DeduplicationWindow`s: 7 to 14 days by default. Every snapshot rewrites them all, so a busy agent's state grows with its traffic (spike S4). Set the window just above `OutboxRetryTimeout`, which it must exceed, and measure a busy agent's state.
 - Payload-once fan-out through an outbox message source for large fan-outs; measure its journal cost against S2's 16 KB per event at ten subscribers.
 - Opt-in ordered topics per ADR-0015: sequence numbers per publisher and subscriber in a header, a journaled reorder buffer, a gap timeout that dead-letters the missing sequence number, a bound on held messages, metrics for held messages and gap age.
 
@@ -551,7 +553,7 @@ Design: §14
 Continuous proof of the durability guarantee.
 
 **Scope**
-- Automated load test that kills silos while agents exchange events; verifies per-agent effectively-once effects and zero loss.
+- Automated load test that kills silos while agents exchange events; verifies per-agent effectively-once effects and zero loss. Spike S4's scenarios are the starting point: rolling update, scale-in, a process killed with SIGKILL, and a frozen node checked again after it thaws, with tallies that prove exactly-once (count and sequence sum per sender and receiver).
 
 **Acceptance criteria**
 - [ ] Runs nightly in CI on kind with zero loss or duplication
@@ -711,6 +713,10 @@ Design: §3, §9.3
 - ASP.NET Core gateway: send / publish / ask endpoints, SSE streams, approvals API; OIDC/JWT authentication; Orleans client or co-hosted mode.
 - SSE keep-alives to clients as comment lines, so proxies and ingresses keep idle streams open; ASP.NET Core's SSE formatter writes no comments (spike S3).
 - Dead silos: in co-hosted mode, membership also breaks a dead silo's reads; in client mode only the silence limit does (spike S3).
+- Spike S4 verified both on kind:
+  - A conversation's silo killed mid-reply: the client, connected to another pod, received the replacement 6.5 s later on the same connection.
+  - Through a proxy that closes responses idle for 10 s, comment keep-alives every 4 s held a stream open; without them it was cut at 10 s.
+- Draining silos fail in-flight calls with `SiloUnavailableException`. The gateway retries idempotent calls, or answers 503 with `Retry-After`; a client needs timeouts too, because Kubernetes routes to a frozen node's pods until the node is marked NotReady, 41–46 s in spike S4.
 
 **Acceptance criteria**
 - [ ] Authenticated end-to-end chat with streaming and an approval round-trip
@@ -960,6 +966,13 @@ Design: §9.1
 
 **Scope**
 - Images for silos and gateway; chart with silo pools, downward-API configuration, rollout settings, PDBs, probes; values for membership, journal storage and streams.
+- Starts from spike S4's manifests (`spikes/S4-Kubernetes/deploy`):
+  - images built with `dotnet publish -t:PublishContainer`, non-root, read-only root filesystem;
+  - no service-account token;
+  - readiness while the silo is active and not stopping, liveness on the process;
+  - `preStop` sleep, a 150 s grace period over a 120 s shutdown timeout, and a memory limit but no CPU limit.
+- Values for failure detection (`ProbeTimeout`, `MaxProbeTimeout`), whose defaults P5-09 chooses.
+- Values for the journal compaction threshold and, for Redis, `maxmemory` with `noeviction`. Redis holds every journal in memory, and with the provider's default threshold (128 MB per journal) spike S4's Redis was OOM-killed in a loop.
 
 **Acceptance criteria**
 - [ ] `helm install` brings up a working cluster on kind and AKS
@@ -981,10 +994,14 @@ Depends on: P5-01, P1-11
 Design: §9.2
 
 **Scope**
-- `ScaledObject`s per pool on inbox depth, runnable executions, active turns and broker lag; conservative scale-in policy.
+- `ScaledObject`s per pool on saturation signals (CPU, memory or activations per silo, turns in flight against their limit, model-call queue wait) and broker lag; conservative scale-in policy (one pod a minute, as spike S4 ran it).
+- Inbox depth and age as alerts, not as the main trigger: in spike S4 the silos KEDA added on inbox depth took none of the backlog, because activations stay on their silos and each agent drains at its own pace.
+- Measure on AKS, with CPU-bound and IO-bound agents, whether the activation rebalancer, or a placement other than the local-preferring default, lets added silos take load. In spike S4 the default placement put a fan-out's 20 subscribers on one silo.
+- Queries over OTLP-pushed gauges use `last_over_time` over three export intervals, so a dead pod's last value doesn't count.
 
 **Acceptance criteria**
 - [ ] Load test shows scale-out and safe scale-in without message loss
+- [ ] Added silos take part of the load in the scaling test
 
 ### P5-04 · Network security: NetworkPolicies, Orleans TLS, mesh guidance
 Labels: area:k8s, area:security
@@ -993,6 +1010,8 @@ Design: §9.3
 
 **Scope**
 - Default-deny NetworkPolicies (silo ports restricted to silo pods, egress via gateway); Orleans TLS between silos; documented mesh port exclusions.
+
+- Spike S4's policies (silo and gateway ports, and Redis, from silos only) and its probe test are the starting point; kind's CNI enforces them.
 
 **Acceptance criteria**
 - [ ] Policies verified in CI; silo traffic encrypted
@@ -1036,7 +1055,7 @@ Depends on: P1-11
 Design: §10
 
 **Scope**
-- Collector configuration (k8s attributes, tail sampling, redaction); Prometheus, Tempo and Loki wiring; Grafana dashboards (overview, agents, LLM usage & cost, tools & MCP, workflows & HITL, messaging & backpressure, Orleans, journal); `PrometheusRule` alerts.
+- Collector configuration (k8s attributes, tail sampling, redaction); Prometheus, Tempo and Loki wiring. Metrics go to Prometheus's OTLP receiver, as spike S4 ran them, with the pod and namespace promoted to labels; Grafana dashboards (overview, agents, LLM usage & cost, tools & MCP, workflows & HITL, messaging & backpressure, Orleans, journal); `PrometheusRule` alerts.
 
 **Acceptance criteria**
 - [ ] Dashboards and alerts shipped in the chart and populated in a demo cluster
@@ -1048,6 +1067,9 @@ Design: §9.1, §16
 
 **Scope**
 - Runbooks for rolling upgrades, blue/green (distinct `ClusterId`), scale-in and storage failover; chaos scenarios in CI on kind.
+- Spike S4's scenarios and its kind workflow are the starting point, including a node that freezes and thaws, and a pod killed mid-reply.
+- Choose the failure-detection defaults under load on AKS. Orleans' defaults declare a frozen node dead after about a minute; `ProbeTimeout` 2 s with `MaxProbeTimeout` 4 s took 12 s on kind. Watch for false positives under load. Add a runbook for nodes that stop answering.
+- First trace the tail that spike S4 left open: with detection at 12 s, some deliveries from publishers on healthy silos still took about 30 s, Orleans' default response timeout.
 
 **Acceptance criteria**
 - [ ] Rolling upgrade under load passes in CI with no loss

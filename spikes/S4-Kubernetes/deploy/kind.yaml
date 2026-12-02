@@ -1,0 +1,31 @@
+# A local cluster for spike S4: one control-plane node, one node for infrastructure (Redis, Prometheus, the
+# OpenTelemetry Collector) and three nodes for silos, so a silo node can fail without taking storage with it.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # The silos' HTTP API (NodePort), which the tests drive.
+      - containerPort: 30080
+        hostPort: 30080
+        listenAddress: 127.0.0.1
+      # A proxy with a short idle timeout in front of the silos (NodePort), for the SSE keep-alive scenario.
+      - containerPort: 30081
+        hostPort: 30081
+        listenAddress: 127.0.0.1
+      # Prometheus (NodePort), which the tests query.
+      - containerPort: 30090
+        hostPort: 30090
+        listenAddress: 127.0.0.1
+  - role: worker
+    labels:
+      oagents.io/pool: infra
+  - role: worker
+    labels:
+      oagents.io/pool: silos
+  - role: worker
+    labels:
+      oagents.io/pool: silos
+  - role: worker
+    labels:
+      oagents.io/pool: silos
