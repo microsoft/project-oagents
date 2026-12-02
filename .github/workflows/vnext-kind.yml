@@ -1,7 +1,7 @@
 name: vNext kind (spike S4)
 
 # Spike S4's Kubernetes scenarios: a kind cluster, KEDA, Prometheus and the silos, then rolling updates, scale-in,
-# crashes, autoscaling and streaming failover under load. It takes about 40 minutes, so it runs only when the spike or
+# crashes, autoscaling and streaming failover under load. It takes about 20 minutes, so it runs only when the spike or
 # what it builds on changes, and on demand.
 on:
   pull_request:
