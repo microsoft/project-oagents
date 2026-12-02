@@ -1,6 +1,6 @@
 # Legacy Oagents (pre-vNext)
 
-This folder holds the original Oagents framework and samples, kept on the `vNext` branch for reference while the samples are ported to the new runtime (see backlog items P1-14, P2-13 and P3-08 in [`docs/vnext/03-implementation-plan.md`](../docs/vnext/03-implementation-plan.md)). The same code remains on `main`.
+This folder holds the original Oagents framework and samples, kept on the `vNext` branch for reference while the samples are ported to the new runtime: the marketing sample becomes the canonical end-to-end sample (epic PM in [`docs/vnext/03-implementation-plan.md`](../docs/vnext/03-implementation-plan.md)); the support-center and gh-flow samples are optional later ports (PX-05). The same code remains on `main`.
 
 It is **archived**: it is not part of `Oagents.slnx` and is not built in CI. Its GitHub Actions workflows are kept, inactive, in [`.github/workflows/`](.github/workflows/).
 
