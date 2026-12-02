@@ -22,7 +22,7 @@ A third run, with the silos' logs, confirmed it from both sides:
 
 The same would happen with a silo that is alive but stalled, such as by a long GC pause or thread-pool starvation, or with a network partition that drops packets instead of refusing connections.
 
-Even with detection at 12 s, a tail of deliveries arrived about 30 s late, in all three tuned runs: 30.3 s, 30.7 s and 30.3 s. In the third, about 210 events from each publisher on a healthy silo reached every subscriber alike up to 30.3 s late, while the frozen publisher's were at most 3 s late. The spike didn't trace the cause; 30 s is the default response timeout.
+Even with detection at 12 s, a tail of deliveries arrived about 30 s late, in all three tuned runs: 30.3 s, 30.7 s and 30.3 s. In the third, about 210 events from each publisher on a healthy silo reached every subscriber alike up to 30.3 s late, while the frozen publisher's were at most 3 s late. The spike didn't trace the cause. 30 s is the default of both the response timeout and Durable Tasks' `RunnableExecutionWakeupDelay`.
 
 **Expected:** a receiver that doesn't answer delays only the messages addressed to it. For example:
 - limit the attempts in flight per receiver, or per target silo, as well as per grain;

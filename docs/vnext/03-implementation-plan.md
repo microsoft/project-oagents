@@ -1069,7 +1069,7 @@ Design: §9.1, §16
 - Runbooks for rolling upgrades, blue/green (distinct `ClusterId`), scale-in and storage failover; chaos scenarios in CI on kind.
 - Spike S4's scenarios and its kind workflow are the starting point, including a node that freezes and thaws, and a pod killed mid-reply.
 - Choose the failure-detection defaults under load on AKS. Orleans' defaults declare a frozen node dead after about a minute; `ProbeTimeout` 2 s with `MaxProbeTimeout` 4 s took 12 s on kind. Watch for false positives under load. Add a runbook for nodes that stop answering.
-- First trace the tail that spike S4 left open: with detection at 12 s, some deliveries from publishers on healthy silos still took about 30 s, Orleans' default response timeout.
+- First trace the tail that spike S4 left open: with detection at 12 s, some deliveries from publishers on healthy silos still took about 30 s, the default of both Orleans' response timeout and Durable Tasks' `RunnableExecutionWakeupDelay`.
 
 **Acceptance criteria**
 - [ ] Rolling upgrade under load passes in CI with no loss
