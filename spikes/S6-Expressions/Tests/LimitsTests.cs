@@ -219,7 +219,11 @@ public sealed class LimitsTests(ITestOutputHelper output)
         { "powerfx", 10_000_000 },
     };
 
-    /// <summary>What happens to deeply nested expressions; <c>crashed</c> means the process died, which would take a silo with it.</summary>
+    /// <summary>
+    /// What happens to deeply nested expressions; <c>crashed</c> means the process died, which would take a silo with it.
+    /// How deep a recursion goes before the stack overflows depends on the platform, so a run near the limit lists both
+    /// outcomes: TELUS' 100,000-deep conditional overflows on macOS (arm64) and not on Linux (x64).
+    /// </summary>
     private static readonly Dictionary<string, string> ExpectedNesting = new()
     {
         ["celly"] = "parens 10000: rejected; parens 100000: rejected; not 10000: evaluated; not 100000: evaluated; plus 10000: rejected; plus 100000: rejected; "
@@ -227,7 +231,7 @@ public sealed class LimitsTests(ITestOutputHelper output)
         ["cel-net"] = "parens 10000: rejected; parens 100000: rejected; not 10000: evaluated; not 100000: rejected; plus 10000: evaluated; plus 100000: rejected; "
             + "and 10000: evaluated; and 100000: rejected; conditional 10000: rejected; conditional 100000: rejected; list 10000: rejected; list 100000: rejected",
         ["cel-telus"] = "parens 10000: crashed; parens 100000: crashed; not 10000: evaluated; not 100000: evaluated; plus 10000: evaluated; plus 100000: crashed; "
-            + "and 10000: evaluated; and 100000: evaluated; conditional 10000: evaluated; conditional 100000: crashed; list 10000: crashed; list 100000: crashed",
+            + "and 10000: evaluated; and 100000: evaluated; conditional 10000: evaluated; conditional 100000: crashed or evaluated; list 10000: crashed; list 100000: crashed",
         ["powerfx"] = "parens 10000: rejected; parens 100000: rejected; not 10000: rejected; not 100000: rejected; plus 10000: rejected; plus 100000: rejected; "
             + "and 10000: rejected; and 100000: rejected; conditional 10000: rejected; conditional 100000: rejected; list 10000: rejected; list 100000: rejected",
         ["powerfx, 10000000 characters"] = "parens 10000: rejected; parens 100000: rejected; not 10000: rejected; not 100000: rejected; plus 10000: evaluated; plus 100000: crashed; "
@@ -267,7 +271,12 @@ public sealed class LimitsTests(ITestOutputHelper output)
         }
 
         var key = powerFxMaximumLength is { } max ? $"{engineId}, {max} characters" : engineId;
-        Assert.Equal(ExpectedNesting[key], string.Join("; ", results.Select(r => $"{r.Shape} {r.Depth}: {r.Outcome}")));
+        var expected = ExpectedNesting[key].Split("; ").Select(e => e.Split(": ")).ToDictionary(e => e[0], e => e[1].Split(" or "));
+        Assert.Equal(expected.Keys, results.Select(r => $"{r.Shape} {r.Depth}"));
+        foreach (var result in results)
+        {
+            Assert.True(expected[$"{result.Shape} {result.Depth}"].Contains(result.Outcome), $"{result.Shape} {result.Depth}: {result.Line}; expected {string.Join(" or ", expected[$"{result.Shape} {result.Depth}"])}");
+        }
     }
 
     /// <summary>Runs the probe with the runtime the tests run on, and classifies what happened.</summary>
