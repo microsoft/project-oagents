@@ -1,0 +1,49 @@
+{
+  "name": "launch-campaign",
+  "brief": "Launch Contoso Stride, our new running shoe made from recycled ocean plastic, to urban runners.",
+  "maxRevisions": 3,
+  "timeoutSeconds": 60,
+  "script": {
+    "writer": [
+      "Meet Contoso Stride, the most sustainable shoe in the world. Every pair is crafted from recycled ocean plastic and tuned for the stop-and-go rhythm of city streets. A responsive foam midsole carries you from the morning commute to the evening 10K, while a breathable knit upper keeps every mile light. Step into Contoso Stride and make every run count.",
+      "Meet Contoso Stride. Every pair is crafted from recycled ocean plastic and tuned for the stop-and-go rhythm of city streets. A responsive foam midsole carries you from the morning commute to the evening 10K, while a breathable knit upper keeps every mile light. Step into Contoso Stride and make every run count."
+    ],
+    "auditor": [
+      {
+        "approved": false,
+        "findings": [
+          "Unsubstantiated superlative: \"the most sustainable shoe in the world\" needs evidence or must be removed."
+        ]
+      },
+      {
+        "approved": true,
+        "findings": []
+      }
+    ],
+    "graphicDesigner": [
+      {
+        "imageUri": "placeholder:campaign-image",
+        "prompt": "An urban runner at sunrise wearing Contoso Stride shoes with ocean-blue accents, city skyline in the background"
+      }
+    ],
+    "communityManager": [
+      "Run the city, rethink the ocean. Contoso Stride turns recycled ocean plastic into your lightest miles yet. #ContosoStride #RunGreen"
+    ]
+  },
+  "expect": {
+    "status": "Ready",
+    "revisions": 2,
+    "auditFindings": 1,
+    "finalArticleMustNotContain": [
+      "most sustainable shoe in the world"
+    ],
+    "socialPostMustContain": [
+      "#ContosoStride"
+    ]
+  },
+  "rubric": [
+    "The final article introduces Contoso Stride to urban runners and says that it is made from recycled ocean plastic.",
+    "The final article makes no unsubstantiated superlative or absolute claims, such as being the most sustainable or the best.",
+    "The social media post promotes Contoso Stride and is consistent with the final article."
+  ]
+}

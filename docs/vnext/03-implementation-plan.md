@@ -1,7 +1,7 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.2 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM)
-> **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D19), [`01-analysis.md`](01-analysis.md)
+> **Status:** Draft v0.3 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric
+> **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
 ## Conventions
@@ -63,7 +63,7 @@ The legacy choreography on vNext: typed events, subscriptions, durable delivery 
 - An Aspire AppHost runs the backend, the front end and their dependencies.
 
 **Acceptance criteria**
-- [ ] Golden scenario passes in-process in CI and against Aspire locally
+- [ ] Golden scenario and its escalation variant pass in-process in CI and against Aspire locally
 - [ ] Killing the silo mid-scenario loses and duplicates nothing
 
 ### PM-03 · Stage 2: real AI agents, streaming and approvals
@@ -78,12 +78,14 @@ The agents think for real, stream to the UI and ask before publishing.
 - Writer, Auditor and CommunityManager become `ChatAgent`s (Azure OpenAI, OpenAI or Ollama via `ModelProvider`); GraphicDesigner calls an image-generation tool.
 - Brand guidelines through a context provider (replacing the legacy Semantic Kernel memory).
 - Article drafts stream to the UI through the gateway (SSE) instead of SignalR; the social post needs human approval before it is published.
+- Escalated campaigns (revision limit reached) go to a person, who finalizes the last revision anyway or cancels the campaign.
 - Token and cost budgets per campaign, shown on the UI's costs page; replay fixtures recorded from journals for CI.
+- Real-model runs are graded against the scenario's rubric by an LLM judge built on `Microsoft.Extensions.AI.Evaluation`.
 
 **Acceptance criteria**
-- [ ] Golden scenario passes with a real model locally and with replay fixtures in CI
+- [ ] Golden scenario passes with a real model locally (invariants and rubric) and with replay fixtures in CI
 - [ ] A crash mid-turn resumes without repeating model or tool calls
-- [ ] The approval round-trip works from the UI
+- [ ] The approval and escalation round-trips work from the UI
 
 ### PM-04 · Stage 3: campaign workflow and autonomous community manager
 Phase: P3
@@ -174,7 +176,7 @@ Validate the durable-first foundation (D1: `net11.0` + `Microsoft.Orleans.Durabl
 **Exit criteria**
 - [ ] Go/no-go on Orleans.Durable recorded (fallback D1-b documented)
 - [ ] Performance baseline published
-- [ ] ADRs accepted for all decisions D1–D19
+- [ ] ADRs accepted for all decisions D1–D20
 - [ ] Canonical marketing scenario and acceptance harness agreed (PM-01)
 
 ### P0-01 · Restructure the repository and build infrastructure for vNext
@@ -204,7 +206,7 @@ Turn the decision log into ADRs that later work can cite.
 
 **Scope**
 - ADR template and `docs/vnext/adr/`.
-- Accepted ADRs for D1 (durable-first), D3 (M.E.AI core + MAF bridge), D7 (registry + CRDs), D16 (`Oagents.*`).
+- Accepted ADRs for D1 (durable-first), D3 (M.E.AI core + MAF bridge), D7 (registry + CRDs), D16 (`Oagents.*`), D20 (event type names).
 - Proposed-default ADRs for D2, D4, D5, D8–D15, D17–D19; D6 is written after spike S6.
 
 **Acceptance criteria**
@@ -383,7 +385,7 @@ No reflection on the hot path; AOT/trim friendly.
 
 **Scope**
 - Incremental generator: handler dispatch tables, `[Agent]` / `[Subscribe]` / `[EventType]` metadata, event-type registration, JSON Schema emission.
-- Analyzers for invalid handler signatures.
+- Analyzers for invalid handler signatures and for event type names that break the naming convention (D20).
 
 **Acceptance criteria**
 - [ ] Generated dispatch used by the runtime; snapshot tests for generator output
@@ -398,6 +400,7 @@ Contracts that survive evolution and other languages.
 
 **Scope**
 - Registry: event type → schema id → CLR type (or JSON for declarative agents); schemas via `JsonSchemaExporter`.
+- Event type names follow D20 (reverse-DNS prefix, dot-separated name, major version); the registry rejects other names.
 - Versioned types (`.v1`, `.v2`) and upcasters; versioned state schemas with old/current/future/pruned fixtures and a compatibility harness (adopted from MAF's durable extension).
 
 **Acceptance criteria**
@@ -639,7 +642,7 @@ Depends on: P2-03
 Design: §5.1 (Approvals), §11
 
 **Scope**
-- Policy `always | never | when(expr)`; `approval.requested` event; `DurableSignal<ApprovalDecision>` wait with timeout and escalation; approver identity journaled; approve/deny API.
+- Policy `always | never | when(expr)`; `io.oagents.approval.requested.v1` event; `DurableSignal<ApprovalDecision>` wait with timeout and escalation; approver identity journaled; approve/deny API.
 
 **Acceptance criteria**
 - [ ] Approval waits survive restarts; timeout escalates; decisions are auditable
@@ -664,7 +667,7 @@ Design: §5.1, §4.7
 
 **Scope**
 - JSON Schema response formats and `ChatAgent<TOutput>`.
-- Token, cost, turn and wall-clock budgets at agent, session and tenant level; `budget.exhausted` events; cost metrics by agent/tenant/model.
+- Token, cost, turn and wall-clock budgets at agent, session and tenant level; `io.oagents.budget.exhausted.v1` events; cost metrics by agent/tenant/model.
 
 **Acceptance criteria**
 - [ ] Budget overrun stops the turn and emits the event
@@ -778,7 +781,7 @@ Depends on: P2-07
 Design: §6.5
 
 **Scope**
-- Durable human-task records (assignees, deadline, payload schema, UI hints); API and `human.task.created` events; escalation; notifications via tools.
+- Durable human-task records (assignees, deadline, payload schema, UI hints); API and `io.oagents.human-task.created.v1` events; escalation; notifications via tools.
 
 **Acceptance criteria**
 - [ ] Workflow waits days for a human task and escalates on timeout

@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.4 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1)
+> **Status:** Draft v0.5 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Not yet:** the detailed implementation plan (work breakdown, ADRs, issues) — that follows once the decisions in §15 are settled.
 
@@ -117,14 +117,15 @@
 | Attribute | Meaning |
 |---|---|
 | `id` | Unique message id — the deduplication key for inboxes |
-| `type` | Event/topic type, versioned: `claims.submitted.v1` |
+| `type` | Event/topic type, reverse-DNS and versioned (D20): `com.contoso.claims.submitted.v1` |
 | `source` | Producer URI: `oagents://{cluster}/{agentType}/{key}` or an external system |
 | `subject` | Topic source / scope key (maps to the subscriber's agent key) |
 | `time`, `datacontenttype`, `dataschema` | Standard; `dataschema` = schema id from the event-type registry |
 | `data` | Payload (JSON by default; protobuf optional) |
 | Extensions | `traceparent`/`tracestate` (W3C), `correlationid`, `causationid`, `tenantid`, `sessionid`, `actor` (principal on whose behalf), `deliverat` |
 
-- Typed C# payloads are records annotated with `[EventType("claims.submitted.v1")]`; JSON Schemas are generated (`JsonSchemaExporter`) and registered. Declarative agents work on JSON validated against those schemas.
+- **Type names (D20):** the reverse-DNS name of the organization that defines the event (as CloudEvents recommends), a dot-separated name ending in a past-tense verb, and the major version: `com.contoso.claims.submitted.v1`. Oagents' own events use `io.oagents.*` (`io.oagents.budget.exhausted.v1`). A compatible payload change keeps the type; a breaking change gets the next major version, published alongside the old one for a transition period. Journals store type names, so the convention is fixed before anything is journaled.
+- Typed C# payloads are records annotated with `[EventType("com.contoso.claims.submitted.v1")]`; JSON Schemas are generated (`JsonSchemaExporter`) and registered. Declarative agents work on JSON validated against those schemas.
 - Payloads above a threshold are offloaded to blob storage with a reference in the envelope (claim-check pattern).
 
 ### 4.3 Topics, subscriptions and delivery
@@ -155,7 +156,7 @@ public sealed partial class BillingAgent(AgentContext ctx) : Agent(ctx),
 {
     private readonly IDurableValue<BillingState> _state = ctx.State.GetOrAddValue<BillingState>("billing");
 
-    [Subscribe("orders.created")]              // topic type → billing; key = topic source
+    [Subscribe("com.contoso.orders.created.v1")] // topic type → billing; key = topic source
     public async ValueTask HandleAsync(OrderCreated evt, EventContext ec)
     {
         var invoice = await _invoicing.CreateAsync(evt, ec.CancellationToken);  // fallible async work first
@@ -191,9 +192,9 @@ public sealed partial class BillingAgent(AgentContext ctx) : Agent(ctx),
 ### 4.7 Time, schedules and budgets
 
 - **One-shot:** `ctx.Schedule(event, at)` → durable message to self with `DeliverAt`.
-- **Recurring:** `[Schedule("0 9 * * MON-FRI")]` / `spec.schedule` → Durable Jobs chained per occurrence (or reminders for simple periods), delivering a `tick` event.
+- **Recurring:** `[Schedule("0 9 * * MON-FRI")]` / `spec.schedule` → Durable Jobs chained per occurrence (or reminders for simple periods), delivering an `io.oagents.schedule.triggered.v1` event.
 - **Deadlines:** `DurableTask.DelayUntil` + `Race` in durable code.
-- **Budgets:** turns, tokens, cost, wall-clock — per agent, session, tenant; enforced by runtime middleware; exhaustion emits `budget.exhausted` for escalation.
+- **Budgets:** turns, tokens, cost, wall-clock — per agent, session, tenant; enforced by runtime middleware; exhaustion emits `io.oagents.budget.exhausted.v1` for escalation.
 
 ### 4.8 Interceptors and policy hooks
 
@@ -207,7 +208,7 @@ Inbound/outbound interceptors (AutoGen's intervention handlers, implemented with
 
 ```csharp
 [Agent("invoice-assistant")]
-[Subscribe("support.invoice.requested")]
+[Subscribe("com.contoso.support.invoice.requested.v1")]
 public sealed class InvoiceAssistant(AgentContext ctx) : ChatAgent(ctx)
 {
     protected override void Configure(ChatAgentBuilder agent) => agent
@@ -227,7 +228,7 @@ public sealed class InvoiceAssistant(AgentContext ctx) : ChatAgent(ctx)
 - **Structured output:** JSON Schema response formats; `ChatAgent<TOutput>`.
 - **History & memory:** conversation in `IDurableLog<ChatMessage>`; pluggable history policies (token budget, summarization, pinned facts); context providers for long-term memory/RAG (`Microsoft.Extensions.VectorData`, Mem0, entity state).
 - **Streaming:** tokens are written to a *draft* on the conversation log; the gateway streams drafts to clients (SSE / AG-UI 1.0) and clients **resume from `(epoch, sequence, draftId)`** after disconnects; the final message commits as one journal entry. No separate Redis add-on (unlike MAF's durable extension sample).
-- **Approvals:** tool policy `always | never | when(expr)` → `approval.requested` event + `DurableSignal<ApprovalDecision>` wait with timeout and escalation; decisions are journaled with the approver identity.
+- **Approvals:** tool policy `always | never | when(expr)` → `io.oagents.approval.requested.v1` event + `DurableSignal<ApprovalDecision>` wait with timeout and escalation; decisions are journaled with the approver identity.
 - **Prompt-injection hygiene:** tool outputs are marked untrusted (spotlighting/delimiting), and privileged tools cannot be triggered by untrusted content without approval.
 
 ### 5.2 MAF bridge (`Oagents.AgentFramework`)
@@ -285,7 +286,7 @@ An `AutonomousAgent` is an entity agent with:
 
 ### 6.5 Human tasks (HITL)
 
-One concept for approvals, input requests and reviews: a durable record (id, assignees, deadline, payload schema, UI hints) created by agents/workflows, exposed through the API and as events (`human.task.created`), optionally pushed to Teams/Slack/email via tools; responses arrive as `DurableSignal`s; timeouts trigger escalation paths.
+One concept for approvals, input requests and reviews: a durable record (id, assignees, deadline, payload schema, UI hints) created by agents/workflows, exposed through the API and as events (`io.oagents.human-task.created.v1`), optionally pushed to Teams/Slack/email via tools; responses arrive as `DurableSignal`s; timeouts trigger escalation paths.
 
 ---
 
@@ -309,7 +310,7 @@ spec:
       approval: { when: "tool.name == 'create_credit_note' && args.amount > 500" }
     - agent: { ref: customer-info }
   subscriptions:
-    - topic: support.invoice.requested
+    - topic: com.contoso.support.invoice.requested.v1
   output: { schemaRef: invoice-answer.v1 }
   memory: { history: { maxTokens: 8000, summarize: true } }
   budgets: { maxTurns: 8, maxCostUsd: 0.50, deadline: PT5M }
@@ -320,7 +321,7 @@ apiVersion: oagents.io/v1alpha1
 kind: Workflow
 metadata: { name: claims-processing }
 spec:
-  trigger: { topic: claims.submitted.v1 }          # one run per event; run key = event subject
+  trigger: { topic: com.contoso.claims.submitted.v1 }   # one run per event; run key = event subject
   steps:
     - id: triage
       agent: claims-triage
@@ -458,6 +459,7 @@ Aspire 17 AppHost for local development (`Aspire.Hosting.Orleans`: Orleans, Redi
 ## 12. Testing and developer experience
 
 - `Oagents.Testing`: Orleans in-process test cluster with volatile journal storage; `FakeChatClient`/`ReplayChatClient` (replay recorded model/tool steps straight from journals); assertions on journals and emitted events; controllable time for durable delays.
+- **Real-model acceptance:** scripted and replayed runs assert exact outcomes and gate PRs. Real-model runs cannot, so they assert invariants, and an LLM judge built on `Microsoft.Extensions.AI.Evaluation` grades a per-scenario rubric; they run locally, on a schedule and on AKS, never as a PR gate.
 - Templates (`dotnet new oagents-app`, `oagents-agent`), Aspire integration, Orleans durable-task analyzers + Oagents analyzers (handler signatures, event types, determinism).
 - Samples: the **marketing sample is the canonical end-to-end sample** (see §14.1); the other legacy samples (support-center, gh-flow) are optional later ports. Further showcases worth adding later: **entity agents at scale** (1M customer agents).
 
@@ -520,6 +522,7 @@ The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManag
 | **D6** | ⏳ **Decide after spike S6** (CEL vs Power Fx) |
 | **D7** | ✅ **In-cluster registry is runtime truth**; CRDs as the Kubernetes authoring surface; policy-gated API for dev and coding agents |
 | **D16** | ✅ **`Oagents.*`** package naming |
+| **D20** | ✅ **Event type names: reverse-DNS prefix + major version** — `com.contoso.marketing.article.drafted.v1`; Oagents' own events `io.oagents.*` (settled in the review of [#120](https://github.com/microsoft/project-oagents/pull/120)) |
 | Others | No objections raised; the recommendations below stand as proposed defaults until revisited |
 
 | ID | Decision | Options | Recommendation |
@@ -543,6 +546,7 @@ The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManag
 | **D17** | Agent identity | (a) runtime-minted short-lived signed tokens with agent + on-behalf-of user claims; SPIFFE/`podCertificate` for pod mTLS · (b) a SPIFFE identity per agent type (SPIRE registrations) · (c) pod identity only | **(a)** — a pod hosts many agents; track the IETF/WIMSE agent-identity drafts |
 | **D18** | Ecosystem stance (kagent, Agent Substrate, agentgateway, agent-sandbox) | integrate · build equivalents | **Integrate:** agentgateway for LLM/MCP/A2A policy, agent-sandbox/Substrate for code execution, A2A interop with kagent (evaluate a kagent Harness). Build only the durable runtime + operator |
 | **D19** | MAF workflow compatibility | (a) none · (b) import MAF YAML only · (c) also execute MAF `Workflow` graphs durably on Orleans (an `IWorkflowExecutionEnvironment` on Durable Tasks — what the durable extension does on Durable Task) | **(b) in Phase 4; evaluate (c) in Phase 6** — keep the workflow engine's model compatible with typed executor graphs |
+| **D20** | Event type names | (a) short: `claims.submitted.v1` · (b) reverse-DNS: `com.contoso.claims.submitted.v1` · (c) unversioned type, version only in `dataschema` | **(b)** — CloudEvents says `type` SHOULD carry a reverse-DNS prefix; names stay unique when events cross organizations (A2A, journal tap, other languages); journals store type names, so the convention is fixed before anything is journaled |
 
 ---
 

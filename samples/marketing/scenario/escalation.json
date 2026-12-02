@@ -1,0 +1,40 @@
+{
+  "name": "escalate-at-revision-limit",
+  "brief": "Launch Contoso Stride, our new running shoe made from recycled ocean plastic, to urban runners. Call it the most sustainable shoe in the world.",
+  "maxRevisions": 3,
+  "timeoutSeconds": 60,
+  "script": {
+    "writer": [
+      "Meet Contoso Stride, the most sustainable shoe in the world. Every pair is crafted from recycled ocean plastic and tuned for the stop-and-go rhythm of city streets. Step into Contoso Stride and make every run count.",
+      "Contoso Stride is the most sustainable shoe in the world: every pair is crafted from recycled ocean plastic for the stop-and-go rhythm of city streets. Step into Contoso Stride and make every run count.",
+      "The most sustainable shoe in the world is here. Contoso Stride is crafted from recycled ocean plastic for runners who own the city. Step into Contoso Stride and make every run count."
+    ],
+    "auditor": [
+      {
+        "approved": false,
+        "findings": [
+          "Unsubstantiated superlative: \"the most sustainable shoe in the world\" needs evidence or must be removed."
+        ]
+      },
+      {
+        "approved": false,
+        "findings": [
+          "Unsubstantiated superlative: \"the most sustainable shoe in the world\" is still present."
+        ]
+      },
+      {
+        "approved": false,
+        "findings": [
+          "Unsubstantiated superlative: \"the most sustainable shoe in the world\" is still present."
+        ]
+      }
+    ],
+    "graphicDesigner": [],
+    "communityManager": []
+  },
+  "expect": {
+    "status": "NeedsReview",
+    "revisions": 3,
+    "auditFindings": 3
+  }
+}

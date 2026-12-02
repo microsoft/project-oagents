@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Event catalog and campaign view of the canonical Oagents marketing sample.</Description>
+  </PropertyGroup>
+
+</Project>
