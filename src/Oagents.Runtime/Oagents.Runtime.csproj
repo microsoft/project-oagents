@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The Oagents runtime on Microsoft Orleans: agents as durable virtual actors with journaled state, topic routing and effectively-once messaging.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.Durable" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.Abstractions\Oagents.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

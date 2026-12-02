@@ -1,19 +1,30 @@
-> ⚠️ This project is still an experimentation phase and is not intended to be used in production yet.
+> ⚠️ **`vNext` branch — under construction.** Oagents is being rebuilt as a distributed, event-sourced runtime for autonomous AI agents on Orleans and Kubernetes. It is not ready for use yet. The previous framework and samples live in [`legacy/`](legacy/) (and on `main`).
 
-# AI Agents Framework
+# Oagents
 
-An opinionated .NET framework, that is built on top of Semantic Kernel and Orleans, which helps creating and hosting event-driven AI Agents.
+Oagents is a .NET framework for distributed, event-driven AI agents built on [Microsoft Orleans](https://github.com/dotnet/orleans): agents are durable virtual actors that react to events, journal everything they do, and run reliably at any scale on Kubernetes.
 
-At the moment the library resides in `src/` only, but we plan to publish them as a Nuget Package in the future.
+- **Design:** analysis, design plan and implementation backlog in [`docs/vnext/`](docs/vnext/)
+- **Tracking:** the [Oagents vNext project](https://github.com/orgs/microsoft/projects/2585)
+- **Branching:** all vNext pull requests target the `vNext` branch
 
-## Examples
+## Repository layout
 
-We have created a few examples to help you get started with the framework and to explore its capabilities.
+| Path | Contents |
+|---|---|
+| `src/` | vNext libraries (`Oagents.*`) |
+| `tests/` | Test projects |
+| `docs/vnext/` | Analysis, design plan and implementation backlog |
+| `legacy/` | The pre-vNext framework and samples, kept for reference while the samples are ported; not built in CI |
 
-- [GitHub Dev Team Sample](samples/gh-flow/README.md): Build an AI Developer Team using event-driven agents, that help you automate the requirements engineering, planning, and coding process on GitHub.
-- [Marketing Team Sample](samples/marketing/README.md): Create a marketing campaign using a content writer, graphic designer and social media manager.
+## Building
 
-- [Support center sample](samples/support-center/README.md): Model a call center team, each member is an expert in it's own domain and one is orchestrating the asks of the user based on the intent.
+Requires the .NET 11 SDK (pinned in [`global.json`](global.json)). Orleans, including the alpha `Microsoft.Orleans.Durable` package, comes from the Orleans nightly feed configured in [`NuGet.config`](NuGet.config); the exact build is pinned in [`Directory.Packages.props`](Directory.Packages.props).
+
+```bash
+dotnet build Oagents.slnx
+dotnet test --solution Oagents.slnx
+```
 
 ## Contributing
 

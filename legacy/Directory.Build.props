@@ -1,0 +1,7 @@
+<Project>
+  <!--
+    Isolates the pre-vNext code from the repository-wide vNext build settings.
+    MSBuild stops at the first Directory.Build.props it finds walking up the tree,
+    so the root props (net11.0, warnings as errors, package metadata) do not apply here.
+  -->
+</Project>

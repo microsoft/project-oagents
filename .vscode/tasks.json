@@ -6,7 +6,7 @@
 			"grpcPort": 50001,
 			"httpPort": 3500,
 			"appPort": 5244,
-			"componentsPath": "samples/gh-flow/components",
+			"componentsPath": "legacy/samples/gh-flow/components",
 			"label": "dapr-debug",
 			"type": "dapr"
 		},

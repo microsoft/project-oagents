@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Durable workflows for Oagents: code-first and graph workflows, orchestration patterns, human tasks and autonomous agent loops.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.AI\Oagents.AI.csproj" />
+  </ItemGroup>
+
+</Project>

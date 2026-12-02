@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>.NET Aspire hosting integration for Oagents: run silos, the gateway and their dependencies from an AppHost.</Description>
+  </PropertyGroup>
+
+</Project>

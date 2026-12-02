@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Bridge between Oagents and Microsoft Agent Framework: host MAF agents durably in Oagents and expose Oagents agents as MAF agents.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.AI\Oagents.AI.csproj" />
+  </ItemGroup>
+
+</Project>
