@@ -1,0 +1,53 @@
+{
+  "language": "powerfx",
+  "agent": "explore subagent: the runtime's default lightweight model",
+  "model": "OpenAI ChatGPT (as the model named itself)",
+  "date": "2026-12-02",
+  "prompt": "Authoring/prompt-powerfx.md",
+  "answers": {
+    "claims.fraud-review": "steps.checks.fraud.score > 0.8",
+    "campaign.revise": "!steps.audit.approved && steps.audit.revision < input.maxRevisions",
+    "campaign.escalate": "!steps.audit.approved && steps.audit.revision = input.maxRevisions",
+    "campaign.blocking-finding": "CountIf(steps.audit.findings, severity = \"blocking\") > 0",
+    "review.quorum": "CountIf(steps.reviews, approved) >= 2",
+    "review.explicit-approval": "steps.review.approved = true",
+    "router.billing": "event.data.category = \"billing\" || event.data.category = \"refunds\"",
+    "switch.alert-channel": "If(event.data.severity >= 8, \"page\", If(event.data.severity >= 5, \"ticket\", \"log\"))",
+    "deadline.passed": "DateDiff(input.requestedAt, now, TimeUnit.Hours) > 48",
+    "approval.credit-note": "tool.name = \"create_credit_note\" && args.amount > 500",
+    "approval.social-post": "CountRows(args.channels) > 1 || IsMatch(args.text, \"[$€][0-9]\", MatchOptions.Contains)",
+    "approval.budget": "budget.spentUsd + estimate.costUsd > budget.limitUsd * 0.8",
+    "policy.invoke": "agent.namespace = \"marketing\" && (\"marketing-editors\" in principal.groups.Value || \"marketing-admins\" in principal.groups.Value)",
+    "policy.publish-topic": "StartsWith(request.topic, \"com.contoso.marketing.\") && EndsWith(request.topic, \".v1\")",
+    "policy.tool-allowlist": "tool.name in agent.allowedTools.Value",
+    "policy.egress": "EndsWith(request.host, \".openai.azure.com\") || request.host = \"api.contoso.com\"",
+    "policy.classified-data": "!(input.classification = \"secret\" || input.classification = \"restricted\") || principal.clearance >= 3",
+    "filter.rejected-audit": "event.type = \"com.contoso.marketing.article.audited.v1\" && event.data.approved = false",
+    "filter.later-revisions": "StartsWith(event.subject, \"campaign-\") && event.data.revision >= 2",
+    "filter.high-priority": "event.priority = \"high\"",
+    "value.audit-summary": "\"Campaign \" & input.campaignId & \": revision \" & Text(steps.audit.revision) & \" has \" & Text(CountRows(steps.audit.findings)) & \" findings\"",
+    "value.finding-messages": "ForAll(steps.audit.findings, message)",
+    "value.writer-input": "{campaignId: input.campaignId, revision: steps.audit.revision + 1, findings: ForAll(steps.audit.findings, message)}",
+    "value.tone": "Coalesce(input.tone, \"friendly\")",
+    "value.hashtags": "Concat(input.hashtags, \"#\" & Value, \" \")",
+    "value.model-cost": "usage.inputTokens * 2.5 / 1000000 + usage.outputTokens * 10 / 1000000",
+    "value.latest-revision": "Max(steps.drafts, revision)",
+    "loop.enabled-channels": "ForAll(Filter(input.channels, enabled), name)"
+  },
+  "score": {
+    "tasks": 28,
+    "compiled": 26,
+    "correct": 26,
+    "correctAfterRepair": 28
+  },
+  "repairs": {
+    "policy.invoke": {
+      "error": "1:74: Deprecated use of '.'. Please use the 'ShowColumns' function instead.",
+      "answer": "agent.namespace = \"marketing\" && (\"marketing-editors\" in ShowColumns(principal.groups, Value) || \"marketing-admins\" in ShowColumns(principal.groups, Value))"
+    },
+    "policy.tool-allowlist": {
+      "error": "1:32: Deprecated use of '.'. Please use the 'ShowColumns' function instead.",
+      "answer": "tool.name in ShowColumns(agent.allowedTools, Value)"
+    }
+  }
+}

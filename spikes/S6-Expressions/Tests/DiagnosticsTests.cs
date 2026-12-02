@@ -111,7 +111,7 @@ public sealed class DiagnosticsTests(ITestOutputHelper output)
         Assert.Contains("aproved", AllEngines.PowerFx.Compile(misspelled.PowerFx, @case.Declarations).Errors[0].Message);
     }
 
-    /// <summary>The table in FINDINGS.md: written to the test output, and to <c>$OAGENTS_S6_OUT/diagnostics.md</c> when set.</summary>
+    /// <summary>The table in FINDINGS.md: written to the test output, and appended to the file <c>OAGENTS_S6_OUT</c> names, if set.</summary>
     [Fact]
     public void WriteTheTableOfMessages()
     {
@@ -130,10 +130,9 @@ public sealed class DiagnosticsTests(ITestOutputHelper output)
         }
 
         output.WriteLine(table.ToString());
-        if (Environment.GetEnvironmentVariable("OAGENTS_S6_OUT") is { Length: > 0 } folder)
+        if (Environment.GetEnvironmentVariable("OAGENTS_S6_OUT") is { Length: > 0 } path)
         {
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "diagnostics.md"), table.ToString());
+            File.AppendAllText(path, $"### Mistakes and messages\n\n{table}\n");
         }
     }
 

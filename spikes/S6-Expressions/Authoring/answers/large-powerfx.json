@@ -1,0 +1,43 @@
+{
+  "language": "powerfx",
+  "agent": "general-purpose subagent: the runtime's default high-capability model",
+  "model": "Anthropic Claude (exact model version not known to me) (as the model named itself)",
+  "date": "2026-12-02",
+  "prompt": "Authoring/prompt-powerfx.md",
+  "answers": {
+    "claims.fraud-review": "steps.checks.fraud.score > 0.8",
+    "campaign.revise": "!IsBlank(steps.audit.approved) && !steps.audit.approved && steps.audit.revision < input.maxRevisions",
+    "campaign.escalate": "!IsBlank(steps.audit.approved) && !steps.audit.approved && steps.audit.revision >= input.maxRevisions",
+    "campaign.blocking-finding": "CountIf(steps.audit.findings, severity = \"blocking\") > 0",
+    "review.quorum": "CountIf(steps.reviews, approved) >= 2",
+    "review.explicit-approval": "Coalesce(steps.review.approved, false)",
+    "router.billing": "event.data.category = \"billing\" || event.data.category = \"refunds\"",
+    "switch.alert-channel": "If(event.data.severity >= 8, \"page\", event.data.severity >= 5, \"ticket\", \"log\")",
+    "deadline.passed": "!IsBlank(input.requestedAt) && DateAdd(input.requestedAt, 48, TimeUnit.Hours) < now",
+    "approval.credit-note": "tool.name = \"create_credit_note\" && args.amount > 500",
+    "approval.social-post": "CountRows(args.channels) > 1 || IsMatch(args.text, \"[$€]\\d\", MatchOptions.Contains)",
+    "approval.budget": "budget.spentUsd + estimate.costUsd > 0.8 * budget.limitUsd",
+    "policy.invoke": "agent.namespace = \"marketing\" && CountIf(principal.groups, Value = \"marketing-editors\" || Value = \"marketing-admins\") > 0",
+    "policy.publish-topic": "Left(request.topic, 22) = \"com.contoso.marketing.\" && Right(request.topic, 3) = \".v1\"",
+    "policy.tool-allowlist": "CountIf(agent.allowedTools, Value = tool.name) > 0",
+    "policy.egress": "EndsWith(request.host, \".openai.azure.com\") || Lower(request.host) = \"api.contoso.com\"",
+    "policy.classified-data": "If(input.classification in [\"secret\", \"restricted\"], Coalesce(principal.clearance, 0) >= 3, true)",
+    "filter.rejected-audit": "event.type = \"com.contoso.marketing.article.audited.v1\" && !IsBlank(event.data.approved) && !event.data.approved",
+    "filter.later-revisions": "Left(event.subject, 9) = \"campaign-\" && event.data.revision >= 2",
+    "filter.high-priority": "event.priority = \"high\"",
+    "value.audit-summary": "$\"Campaign {input.campaignId}: revision {steps.audit.revision} has {CountRows(steps.audit.findings)} findings\"",
+    "value.finding-messages": "ForAll(steps.audit.findings, message)",
+    "value.writer-input": "{campaignId: input.campaignId, revision: steps.audit.revision + 1, findings: ForAll(steps.audit.findings, message)}",
+    "value.tone": "Coalesce(input.tone, \"friendly\")",
+    "value.hashtags": "Concat(input.hashtags, \"#\" & Value, \" \")",
+    "value.model-cost": "(usage.inputTokens * 2.5 + usage.outputTokens * 10) / 1000000",
+    "value.latest-revision": "Max(steps.drafts, revision)",
+    "loop.enabled-channels": "ForAll(Filter(input.channels, enabled), name)"
+  },
+  "score": {
+    "tasks": 28,
+    "compiled": 28,
+    "correct": 28,
+    "correctAfterRepair": 28
+  }
+}

@@ -308,15 +308,9 @@ public sealed class LimitsTests(ITestOutputHelper output)
     {
         get
         {
-            var folder = new DirectoryInfo(AppContext.BaseDirectory);
-            while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "Spikes.Expressions.csproj")))
-            {
-                folder = folder.Parent;
-            }
-
             var configuration = typeof(LimitsTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
             var framework = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)).Name;
-            var probe = Path.Combine(folder!.FullName, "Probe", "bin", configuration, framework, "Spikes.Expressions.Probe.dll");
+            var probe = Path.Combine(SpikeFolder.Path, "Probe", "bin", configuration, framework, "Spikes.Expressions.Probe.dll");
             return File.Exists(probe) ? probe : throw new FileNotFoundException("Build the probe first.", probe);
         }
     }
