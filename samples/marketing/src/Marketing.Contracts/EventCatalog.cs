@@ -25,23 +25,29 @@ public static class MarketingAgents
 /// <summary>One event type: its CloudEvents type, payload, producer and consumers.</summary>
 public sealed record EventDescriptor(string Type, Type PayloadType, string Producer, IReadOnlyList<string> Consumers);
 
-/// <summary>The event catalog. Events travel on topic (type, source = campaign id).</summary>
+/// <summary>
+/// The event catalog. Event types follow the Oagents naming convention (design plan, decision D20): the reverse-DNS name of the
+/// organization that defines the event, a dot-separated name ending in a past-tense verb, and the major version.
+/// Events travel on topic (type, source = campaign id).
+/// </summary>
 public static class EventCatalog
 {
-    /// <summary>The v1 catalog: the events of the golden scenario.</summary>
+    /// <summary>The v1 catalog: the events of the golden scenario and its escalation variant.</summary>
     public static IReadOnlyList<EventDescriptor> V1 { get; } =
     [
-        new("marketing.campaign.requested.v1", typeof(CampaignRequested), MarketingAgents.User,
+        new("com.contoso.marketing.campaign.requested.v1", typeof(CampaignRequested), MarketingAgents.User,
             [MarketingAgents.Writer, MarketingAgents.CampaignBoard]),
-        new("marketing.article.drafted.v1", typeof(ArticleDrafted), MarketingAgents.Writer,
+        new("com.contoso.marketing.article.drafted.v1", typeof(ArticleDrafted), MarketingAgents.Writer,
             [MarketingAgents.Auditor, MarketingAgents.CampaignBoard]),
-        new("marketing.article.audited.v1", typeof(ArticleAudited), MarketingAgents.Auditor,
+        new("com.contoso.marketing.article.audited.v1", typeof(ArticleAudited), MarketingAgents.Auditor,
             [MarketingAgents.Writer, MarketingAgents.CampaignBoard]),
-        new("marketing.article.finalized.v1", typeof(ArticleFinalized), MarketingAgents.Writer,
+        new("com.contoso.marketing.article.finalized.v1", typeof(ArticleFinalized), MarketingAgents.Writer,
             [MarketingAgents.GraphicDesigner, MarketingAgents.CommunityManager, MarketingAgents.CampaignBoard]),
-        new("marketing.image.created.v1", typeof(ImageCreated), MarketingAgents.GraphicDesigner,
+        new("com.contoso.marketing.article.escalated.v1", typeof(ArticleEscalated), MarketingAgents.Writer,
             [MarketingAgents.CampaignBoard]),
-        new("marketing.social-post.drafted.v1", typeof(SocialPostDrafted), MarketingAgents.CommunityManager,
+        new("com.contoso.marketing.image.created.v1", typeof(ImageCreated), MarketingAgents.GraphicDesigner,
+            [MarketingAgents.CampaignBoard]),
+        new("com.contoso.marketing.social-post.drafted.v1", typeof(SocialPostDrafted), MarketingAgents.CommunityManager,
             [MarketingAgents.CampaignBoard]),
     ];
 }

@@ -12,6 +12,9 @@ public enum CampaignStatus
     /// <summary>The audit of the current revision has findings.</summary>
     Revising,
 
+    /// <summary>The writer escalated: the auditor still rejected the last allowed revision, and a person has to decide.</summary>
+    NeedsReview,
+
     /// <summary>The article is final; the image or the post is still missing.</summary>
     Finalized,
 
@@ -35,6 +38,7 @@ public sealed record CampaignView(
     CampaignStatus Status,
     ArticleView? Article,
     IReadOnlyList<AuditView> Audits,
+    bool Escalated,
     string? ImageUri,
     string? SocialPost)
 {
@@ -42,7 +46,7 @@ public sealed record CampaignView(
     public static CampaignView Start(CampaignRequested requested)
     {
         ArgumentNullException.ThrowIfNull(requested);
-        return new(requested.CampaignId, requested.Brief, CampaignStatus.Drafting, null, [], null, null);
+        return new(requested.CampaignId, requested.Brief, CampaignStatus.Drafting, null, [], false, null, null);
     }
 
     /// <summary>Returns the view after <paramref name="marketingEvent"/>; unknown event types leave it unchanged.</summary>
@@ -57,14 +61,14 @@ public sealed record CampaignView(
 
         var next = marketingEvent switch
         {
-            ArticleDrafted drafted when Article is { } current && (current.Final || drafted.Revision < current.Revision) => this,
-            ArticleDrafted drafted => this with { Article = new ArticleView(drafted.Revision, drafted.Text, Final: false) },
+            ArticleDrafted drafted => WithDraft(drafted.Revision, drafted.Text),
             ArticleAudited audited => this with
             {
                 Audits = [.. Audits.Where(a => a.Revision != audited.Revision)
                     .Append(new AuditView(audited.Revision, audited.Approved, audited.Findings))
                     .OrderBy(a => a.Revision)],
             },
+            ArticleEscalated escalated => WithDraft(escalated.Revision, escalated.Text) with { Escalated = true },
             ArticleFinalized finalized => this with { Article = new ArticleView(finalized.Revision, finalized.Text, Final: true) },
             ImageCreated image => this with { ImageUri = image.ImageUri },
             SocialPostDrafted post => this with { SocialPost = post.Text },
@@ -74,10 +78,17 @@ public sealed record CampaignView(
         return next with { Status = next.DeriveStatus() };
     }
 
+    // A final article, or a newer revision than the one being delivered, wins over a late or redelivered draft.
+    private CampaignView WithDraft(int revision, string text) =>
+        Article is { } current && (current.Final || revision < current.Revision)
+            ? this
+            : this with { Article = new ArticleView(revision, text, Final: false) };
+
     private CampaignStatus DeriveStatus() => Article switch
     {
         { Final: true } when ImageUri is not null && SocialPost is not null => CampaignStatus.Ready,
         { Final: true } => CampaignStatus.Finalized,
+        _ when Escalated => CampaignStatus.NeedsReview,
         { } article when Audits.Any(a => a.Revision == article.Revision && !a.Approved) => CampaignStatus.Revising,
         _ => CampaignStatus.Drafting,
     };

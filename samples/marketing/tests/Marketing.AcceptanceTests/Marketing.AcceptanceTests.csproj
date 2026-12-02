@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\scenario\golden.json" Link="scenario\golden.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\scenario\*.json" Link="scenario\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\SCENARIO.md" Link="scenario\SCENARIO.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -16,8 +16,14 @@ public sealed record ArticleDrafted(string CampaignId, int Revision, string Text
 /// <summary>The auditor reviewed a revision. An approved revision has no findings.</summary>
 public sealed record ArticleAudited(string CampaignId, int Revision, bool Approved, IReadOnlyList<string> Findings) : IMarketingEvent;
 
-/// <summary>The writer settled on a revision: the approved one, or the last allowed one together with its open findings.</summary>
-public sealed record ArticleFinalized(string CampaignId, int Revision, string Text, IReadOnlyList<string> OpenFindings) : IMarketingEvent;
+/// <summary>The writer finalized a revision: the one the auditor approved, or (from stage 2) one a person accepted after an escalation.</summary>
+public sealed record ArticleFinalized(string CampaignId, int Revision, string Text) : IMarketingEvent;
+
+/// <summary>
+/// The auditor still rejected the last revision the writer may produce, so the writer hands the campaign to a person:
+/// no image or post is made. From stage 2, the person finalizes the revision anyway or cancels the campaign.
+/// </summary>
+public sealed record ArticleEscalated(string CampaignId, int Revision, string Text, IReadOnlyList<string> Findings) : IMarketingEvent;
 
 /// <summary>The graphic designer created the campaign image from the final article.</summary>
 public sealed record ImageCreated(string CampaignId, string ImageUri, string Prompt) : IMarketingEvent;

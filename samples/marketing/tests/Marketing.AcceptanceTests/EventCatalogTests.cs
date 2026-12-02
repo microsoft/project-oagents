@@ -54,9 +54,9 @@ public sealed partial class EventCatalogTests
     }
 
     [Fact]
-    public void GoldenScenarioUsesEveryTypeAndItsEventsRoundTripThroughJson()
+    public void ScenariosUseEveryTypeAndTheirEventsRoundTripThroughJson()
     {
-        var events = GoldenScenario.Load().ExpectedEvents("campaign-1");
+        var events = MarketingScenario.AllNames.SelectMany(name => MarketingScenario.Load(name).ExpectedEvents("campaign-1")).ToList();
         Assert.Equal(
             EventCatalog.V1.Select(descriptor => descriptor.PayloadType.Name).Order(),
             events.Select(marketingEvent => marketingEvent.GetType().Name).Distinct().Order());
@@ -69,6 +69,7 @@ public sealed partial class EventCatalogTests
         });
     }
 
-    [GeneratedRegex(@"^marketing(\.[a-z]+(-[a-z]+)*){2}\.v[1-9][0-9]*$")]
+    // Decision D20: reverse-DNS name of the defining organization, dot-separated name, major version.
+    [GeneratedRegex(@"^com\.contoso\.marketing(\.[a-z]+(-[a-z]+)*){2}\.v[1-9][0-9]*$")]
     private static partial Regex TypeConvention();
 }

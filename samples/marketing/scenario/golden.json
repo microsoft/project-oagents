@@ -31,6 +31,7 @@
     ]
   },
   "expect": {
+    "status": "Ready",
     "revisions": 2,
     "auditFindings": 1,
     "finalArticleMustNotContain": [
@@ -39,5 +40,10 @@
     "socialPostMustContain": [
       "#ContosoStride"
     ]
-  }
+  },
+  "rubric": [
+    "The final article introduces Contoso Stride to urban runners and says that it is made from recycled ocean plastic.",
+    "The final article makes no unsubstantiated superlative or absolute claims, such as being the most sustainable or the best.",
+    "The social media post promotes Contoso Stride and is consistent with the final article."
+  ]
 }

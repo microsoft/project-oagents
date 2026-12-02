@@ -6,8 +6,8 @@ The canonical end-to-end sample of Oagents vNext. A team of agents turns a campa
 
 | Path | Contents |
 |---|---|
-| [`SCENARIO.md`](SCENARIO.md) | The golden scenario, event catalog, campaign view, deterministic mode and stage plan |
-| [`scenario/golden.json`](scenario/golden.json) | The golden scenario's brief, scripted agent responses and expected outcome |
+| [`SCENARIO.md`](SCENARIO.md) | The golden scenario and its variants, event catalog, campaign view, deterministic mode, stage plan and decisions |
+| [`scenario/`](scenario) | The scenarios' briefs, scripted agent responses, expected outcomes and real-model rubric: `golden.json` and `escalation.json` |
 | [`src/Marketing.Contracts`](src/Marketing.Contracts) | Event contracts, the v1 event catalog and `CampaignView` |
 | [`tests/Marketing.AcceptanceTests`](tests/Marketing.AcceptanceTests) | The acceptance harness, with pluggable targets |
 
@@ -17,4 +17,4 @@ The canonical end-to-end sample of Oagents vNext. A team of agents turns a campa
 dotnet test --project samples/marketing/tests/Marketing.AcceptanceTests
 ```
 
-The definition tests (scenario script, event catalog and campaign view) always run. The end-to-end scenario tests run against the target named by `MARKETING_TARGET`: `InProcess` (the default), `Aspire`, `Kind` or `Aks`. `Kind` and `Aks` also read `MARKETING_BASE_URL`. Until the selected target exists, the scenario tests are reported as skipped, together with the stage that adds the target. See [SCENARIO.md](SCENARIO.md#acceptance-harness) for details.
+The definition tests (scenario files, event catalog and campaign view) always run. The end-to-end tests (the golden scenario and its escalation and durability variants) run against the target named by `MARKETING_TARGET`: `InProcess` (the default), `Aspire`, `Kind` or `Aks`. `Kind` and `Aks` also read `MARKETING_BASE_URL`. Until the selected target exists, the scenario tests are reported as skipped, together with the stage that adds the target. See [SCENARIO.md](SCENARIO.md#acceptance-harness) for details.
