@@ -21,6 +21,11 @@
     <PackageVersion Include="Microsoft.Orleans.Durable.Redis" Version="$(OrleansAlphaVersion)" />
   </ItemGroup>
 
+  <ItemGroup Label="Build">
+    <!-- Declares each library's public API in PublicAPI.*.txt, so that changes to it show up in review. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Observability">
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
@@ -48,5 +53,9 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <!-- The CNCF CloudEvents SDK: the envelope's conformance tests check Oagents' JSON and protobuf formats against its formatters. -->
+    <PackageVersion Include="CloudNative.CloudEvents" Version="2.9.0" />
+    <PackageVersion Include="CloudNative.CloudEvents.SystemTextJson" Version="2.9.0" />
+    <PackageVersion Include="CloudNative.CloudEvents.Protobuf" Version="2.9.0" />
   </ItemGroup>
 </Project>

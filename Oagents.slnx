@@ -43,6 +43,7 @@
     <Project Path="src/Oagents.Workflows/Oagents.Workflows.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Oagents.Abstractions.Tests/Oagents.Abstractions.Tests.csproj" />
     <Project Path="tests/Oagents.Runtime.Tests/Oagents.Runtime.Tests.csproj" />
   </Folder>
 </Solution>
