@@ -1,6 +1,6 @@
 # ADR-0004: Per-topic transports, durable messaging by default
 
-- **Status:** Accepted, amended by spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md))
+- **Status:** Accepted, amended by spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md)) and by P1-06
 - **Date:** 2026-12-02
 - **Decision log:** D4 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-04 (spike S2), P1-06 (durable transport), P1-07 (stream and ephemeral transports)
@@ -25,7 +25,7 @@ Each topic chooses its transport:
 
 The `durable` transport comes with four runtime rules, from spike S2:
 
-- **Handler failures are contained.** An exception never reaches the inbox, where it would fail the activation and dead-letter every message that was due with it. The dispatcher completes the delivery and, in the same journal write, sends the agent a delayed copy that counts the attempt; after the last attempt it dead-letters that message alone. Permanent failures are dead-lettered at once.
+- **Handler failures are contained.** An exception never reaches the inbox, where it would fail the activation and dead-letter every message that was due with it. The dispatcher completes the delivery and, in the same journal write, sends the agent a delayed copy that counts the attempt; after the last attempt it dead-letters that message alone. Permanent failures are dead-lettered at once. *Amended by P1-06:* a handler that changed state before it threw, or a turn that failed to commit, can only be discarded by restarting the agent, so that one exception reaches the inbox, and the dispatcher contains the failure when the delivery runs again, without handling the event again. And a value that the journal can't write throws where the handler sets it, since the journal's own write would fail outside any handler.
 - **Backpressure is an alarm, not flow control.** Inboxes are sized for bursts, backpressure retries raise an alert, and KEDA scales on inbox depth before inboxes fill. Each retry costs at least a second.
 - **Large fan-outs journal their payload once**, through an outbox message source, or use a `stream` topic.
 - **Handlers tolerate reordering** ([ADR-0015](0015-topic-ordering.md)).

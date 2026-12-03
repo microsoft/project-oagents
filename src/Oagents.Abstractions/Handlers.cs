@@ -8,6 +8,12 @@ namespace Oagents;
 /// local values, then stages its state changes and its outgoing events through the <see cref="EventContext"/>. The runtime
 /// commits the delivery, the state and the outgoing events together, in one journal write, once the handler returns.
 /// </para>
+/// <para>
+/// A handler that throws commits nothing, and its event is retried later, as the agent's retry policy says, while the agent
+/// handles its other events; once the attempts run out, the event is dead-lettered. Throw
+/// <see cref="PermanentFailureException"/> for an event that can never be handled, to dead-letter it at once.
+/// <see cref="EventContext.Attempt"/> counts the attempts.
+/// </para>
 /// <para>An agent handles one message at a time, so handlers need no locks.</para>
 /// </remarks>
 public interface IHandle<in TEvent>
@@ -52,6 +58,12 @@ public abstract class EventContext
 
     /// <summary>Gets the token that cancels the handler, such as when the agent's silo shuts down.</summary>
     public abstract CancellationToken CancellationToken { get; }
+
+    /// <summary>
+    /// Gets which attempt at handling the event this is: 1 at first, and one more each time the runtime retries the event
+    /// after its handler threw.
+    /// </summary>
+    public abstract int Attempt { get; }
 
     /// <summary>Stages an event to publish on its topic: the payload type's event type, and a source.</summary>
     /// <typeparam name="TEvent">The payload type: a type registered with an event type name, never <see cref="AgentEvent"/>.</typeparam>

@@ -1,3 +1,4 @@
+using Oagents.Runtime;
 using Orleans.Durable.Journaling;
 
 namespace Oagents;
@@ -11,25 +12,64 @@ namespace Oagents;
 /// reserved for the runtime.
 /// </para>
 /// <para>
-/// Change state only in an event handler, after its asynchronous work: the runtime commits the change with the event's
-/// delivery. Every type the state holds needs JSON metadata in the journal's format, such as from a source-generated
+/// Change state only in an event handler, after its asynchronous work and anything else that can throw: the runtime commits
+/// the change with the event's delivery. A handler that throws before it changes state is retried in place, while the agent
+/// goes on with its other events; one that throws after it is rolled back by restarting the agent, which costs a recovery
+/// from the journal and fails the calls that reach the agent meanwhile. A change made before an await can be committed
+/// meanwhile, by the journal write of a delivery that arrives while the handler waits. The runtime sees changes only to the
+/// state this class gives: keep an agent's state here, since a change to durable state that an agent takes from its
+/// services, such as a keyed <see cref="IDurableDictionary{TKey, TValue}"/>, commits even if the handler then throws. Nor
+/// does it see a change made in place, to an object that a value or collection holds, which the journal's next snapshot
+/// writes: set or replace what the state holds to change it.
+/// </para>
+/// <para>
+/// Every type the state holds needs JSON metadata in the journal's format, such as from a source-generated
 /// <see cref="System.Text.Json.Serialization.JsonSerializerContext"/>. The JSON journal escapes every non-ASCII character,
 /// so text in other scripts takes up to three times its UTF-8 size there (spike S5); events don't, since the journal stores
-/// them as bytes.
+/// them as bytes. Setting a value writes it as the journal will, so that a value the journal can't write, such as a NaN
+/// that JSON can't represent, throws where it's set, rather than failing the journal's write and with it every event in its
+/// batch: the extra write costs as much as the journal's own, once for each set.
 /// </para>
 /// </remarks>
 public sealed class AgentState
 {
     private readonly IDurableStateManager _manager;
+    private readonly JournalValues? _values;
 
-    internal AgentState(IDurableStateManager manager) => _manager = manager;
+    internal AgentState(IDurableStateManager manager, JournalValues? values = null)
+    {
+        _manager = manager;
+        _values = values;
+    }
+
+    /// <summary>Gets the changes made to the agent's state, which tell whether a handler that failed changed any.</summary>
+    internal StateChanges Changes { get; } = new();
 
     /// <summary>Gets, or adds, a journaled value.</summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The value.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableValue<T> GetOrAddValue<T>(string name) => _manager.GetOrAddValue<T>(Check(name));
+    /// <remarks>Watch the value through <see cref="WatchAsync{T}(IDurableValue{T}, CancellationToken)"/>: Orleans' own <c>WatchAsync</c> throws <see cref="NotSupportedException"/> for it.</remarks>
+    public IDurableValue<T> GetOrAddValue<T>(string name) =>
+        new TrackedValue<T>(_manager.GetOrAddValue<T>(Check(name)), Changes, _values?.CheckOf<T>());
+
+    /// <summary>Watches a value's committed changes.</summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="value">A value from <see cref="GetOrAddValue{T}(string)"/>.</param>
+    /// <param name="cancellationToken">Ends the watch.</param>
+    /// <returns>The value as it's committed now, and then after each committed change.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="value"/> is neither from this class nor Orleans' own.</exception>
+    /// <remarks>
+    /// The values that <see cref="GetOrAddValue{T}(string)"/> gives count their changes, so that the runtime can contain a
+    /// handler's failure, and Orleans' own <c>WatchAsync</c> watches only the values that Orleans makes.
+    /// </remarks>
+    public IAsyncEnumerable<ValueChange<T>> WatchAsync<T>(IDurableValue<T> value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return (value is TrackedValue<T> tracked ? tracked.Inner : value).WatchAsync(cancellationToken);
+    }
 
     /// <summary>Gets, or adds, a journaled dictionary.</summary>
     /// <typeparam name="TKey">The keys' type.</typeparam>
@@ -38,35 +78,35 @@ public sealed class AgentState
     /// <returns>The dictionary.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
     public IDurableDictionary<TKey, TValue> GetOrAddDictionary<TKey, TValue>(string name)
-        where TKey : notnull => _manager.GetOrAddDictionary<TKey, TValue>(Check(name));
+        where TKey : notnull => new TrackedDictionary<TKey, TValue>(_manager.GetOrAddDictionary<TKey, TValue>(Check(name)), Changes);
 
     /// <summary>Gets, or adds, a journaled list.</summary>
     /// <typeparam name="T">The items' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The list.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableList<T> GetOrAddList<T>(string name) => _manager.GetOrAddList<T>(Check(name));
+    public IDurableList<T> GetOrAddList<T>(string name) => new TrackedList<T>(_manager.GetOrAddList<T>(Check(name)), Changes);
 
     /// <summary>Gets, or adds, a journaled queue.</summary>
     /// <typeparam name="T">The items' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The queue.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableQueue<T> GetOrAddQueue<T>(string name) => _manager.GetOrAddQueue<T>(Check(name));
+    public IDurableQueue<T> GetOrAddQueue<T>(string name) => new TrackedQueue<T>(_manager.GetOrAddQueue<T>(Check(name)), Changes);
 
     /// <summary>Gets, or adds, a journaled set.</summary>
     /// <typeparam name="T">The items' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The set.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableSet<T> GetOrAddSet<T>(string name) => _manager.GetOrAddSet<T>(Check(name));
+    public IDurableSet<T> GetOrAddSet<T>(string name) => new TrackedSet<T>(_manager.GetOrAddSet<T>(Check(name)), Changes);
 
     /// <summary>Gets, or adds, a journaled log, which only grows: an append-only history, such as a conversation.</summary>
     /// <typeparam name="T">The entries' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The log.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableLog<T> GetOrAddLog<T>(string name) => _manager.GetOrAddLog<T>(Check(name));
+    public IDurableLog<T> GetOrAddLog<T>(string name) => new TrackedLog<T>(_manager.GetOrAddLog<T>(Check(name)), Changes);
 
     private static string Check(string name)
     {

@@ -7,6 +7,11 @@ namespace Oagents;
 /// event, and the event is then delivered even if the caller goes away. An event's <see cref="AgentEvent.Id"/>, with its
 /// <see cref="AgentEvent.Source"/>, is its identity, so publishing or sending the same event again delivers it once.
 /// </para>
+/// <para>
+/// The runtime retries a delivery with the same event while an agent's inbox is full, and a few times when it fails for a
+/// moment, as while the agent's silo goes away. A call that still fails throws; to retry it, publish or send the same event
+/// again, in its envelope, since a payload gets an envelope with a new id at each call.
+/// </para>
 /// <para>Asking is a direct call: it isn't journaled, and the agent answers it at most once.</para>
 /// </remarks>
 public interface IAgentClient

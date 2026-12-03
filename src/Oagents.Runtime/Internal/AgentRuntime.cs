@@ -3,12 +3,18 @@ using Oagents.Hosting;
 
 namespace Oagents.Runtime;
 
-/// <summary>What every agent and client in a process shares: the registered event types, subscriptions, ids and clock.</summary>
+/// <summary>
+/// What every agent and client in a process shares: the registered event types, subscriptions, ids, clock, retry policies
+/// and metrics.
+/// </summary>
 internal sealed class AgentRuntime
 {
-    public AgentRuntime(IOptions<OagentsOptions> options, IAgentIdResolver resolver, TimeProvider time, RoutingTables routing)
+    private readonly OagentsOptions _options;
+
+    public AgentRuntime(IOptions<OagentsOptions> options, IAgentIdResolver resolver, TimeProvider time, RoutingTables routing, OagentsInstruments instruments)
     {
         var value = options.Value;
+        _options = value;
         try
         {
             ClientSource = $"{AgentId.SourceScheme}://{value.ClusterName}/client";
@@ -27,6 +33,7 @@ internal sealed class AgentRuntime
         Routing = routing;
         Resolver = resolver;
         Time = time;
+        Instruments = instruments;
     }
 
     public string ClusterName { get; }
@@ -42,6 +49,11 @@ internal sealed class AgentRuntime
     public IAgentIdResolver Resolver { get; }
 
     public TimeProvider Time { get; }
+
+    public OagentsInstruments Instruments { get; }
+
+    /// <summary>The policy for an agent type's handler of an event type.</summary>
+    public RetryPolicy RetryPolicyFor(string agentType, string eventType) => _options.RetryPolicyFor(agentType, eventType);
 
     /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
     public AgentEvent CreateEvent<T>(T payload, string source, string? subject)

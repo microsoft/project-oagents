@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Oagents.Runtime.Tests.Hosting;
 using Orleans.Durable.Journaling;
@@ -55,6 +56,7 @@ public sealed record ScheduledRun([property: Id(0)] string Note, [property: Id(1
 [JsonSerializable(typeof(LedgerEntry))]
 [JsonSerializable(typeof(ScheduledRun))]
 [JsonSerializable(typeof(decimal))]
+[JsonSerializable(typeof(double))]
 [JsonSerializable(typeof(string))]
 public sealed partial class TestJsonContext : JsonSerializerContext;
 
@@ -101,6 +103,37 @@ public interface IRelayProbe : IGrainWithStringKey
 public interface IGatedProbe : IGrainWithStringKey
 {
     Task<string[]> GetSeenAsync();
+}
+
+public interface IFlakyProbe : IGrainWithStringKey
+{
+    Task<string[]> GetHandledAsync();
+
+    Task<int> GetChangesAsync();
+
+    Task<string[]> GetPartwayAsync();
+}
+
+public interface IJammedProbe : IGrainWithStringKey
+{
+    Task<string[]> GetSeenAsync();
+}
+
+public interface IConflictingProbe : IGrainWithStringKey
+{
+    Task<string[]> GetSentAsync();
+}
+
+public interface IPatientProbe : IGrainWithStringKey
+{
+    Task<string[]> GetHandledAsync();
+}
+
+public interface ICounterProbe : IGrainWithStringKey
+{
+    Task<int> GetCountAsync();
+
+    Task<int> WatchCountAsync();
 }
 
 /// <summary>Invoices each order: publishes the invoice to the customer's ledger, and sends a copy to the customer's auditor.</summary>
@@ -339,5 +372,216 @@ public sealed class StarterAgent(AgentContext context, TestHooks hooks) : Agent(
             await Task.Delay(TimeSpan.FromSeconds(1), context.CancellationToken);
             throw new InvalidOperationException("The first attempt at x fails after it staged an event and awaited.");
         }
+    }
+}
+
+/// <summary>
+/// Fails as the note it handles says: <c>fail-until-{n}</c> throws until attempt n, <c>always</c> (and <c>always-{name}</c>)
+/// at every attempt, and <c>permanent</c> with a permanent failure; <c>stage-twice</c> stages two different events with one
+/// identity, and lets the refusal escape; <c>partway</c> adds items to a list from a sequence that fails after the first,
+/// for good. With <c>dirty-</c> before them, it changes state before it throws, which the commit rule advises against. It
+/// handles any other note at once, and records each note it handles, with the attempt.
+/// </summary>
+[Agent("flaky")]
+public sealed class FlakyAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Reminded>, IHandle<Audited>, IFlakyProbe
+{
+    private const string Dirty = "dirty-";
+    private const string FailUntil = "fail-until-";
+
+    private readonly IDurableList<string> _handled = context.State.GetOrAddList<string>("handled");
+    private readonly IDurableValue<int> _changes = context.State.GetOrAddValue<int>("changes");
+    private readonly IDurableList<string> _partway = context.State.GetOrAddList<string>("partway");
+    private readonly IDurableValue<double> _score = context.State.GetOrAddValue<double>("score");
+
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        hooks.Attempt("flaky-activation", Context.Id.Key);
+        return base.OnActivateAsync(cancellationToken);
+    }
+
+    public async ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        var note = reminder.Note;
+        hooks.FlakyAttempts.Enqueue((note, context.Attempt, Context.Time.GetUtcNow()));
+
+        // The asynchronous work comes first.
+        await Task.Yield();
+        if (note == "partway")
+        {
+            _partway.AddRange(FailAfterTheFirst());
+        }
+
+        if (note == "unwritable")
+        {
+            _score.Value = double.NaN;
+        }
+
+        if (note == "stage-twice")
+        {
+            var auditor = new AgentId("audit", Context.Id.Key);
+            context.Send(auditor, Twin("first"));
+            context.Send(auditor, Twin("second"));
+        }
+
+        if (!hooks.Healed.ContainsKey(note))
+        {
+            if (note == "permanent")
+            {
+                throw new PermanentFailureException($"{note} can never be handled.");
+            }
+
+            var plan = note.StartsWith(Dirty, StringComparison.Ordinal) ? note[Dirty.Length..] : note;
+            if (plan.StartsWith("always", StringComparison.Ordinal) || (plan.StartsWith(FailUntil, StringComparison.Ordinal) && context.Attempt < int.Parse(plan[FailUntil.Length..], CultureInfo.InvariantCulture)))
+            {
+                if (plan != note)
+                {
+                    _changes.Value++;
+                }
+
+                throw new InvalidOperationException($"Attempt {context.Attempt} at {note} fails.");
+            }
+        }
+
+        _handled.Add($"{note} {context.Attempt}");
+    }
+
+    public ValueTask HandleAsync(Audited audit, EventContext context) => throw new InvalidOperationException($"The flaky agent can't audit {audit.Id}.");
+
+    public Task<string[]> GetHandledAsync() => Task.FromResult(_handled.ToArray());
+
+    public Task<int> GetChangesAsync() => Task.FromResult(_changes.Value);
+
+    public Task<string[]> GetPartwayAsync() => Task.FromResult(_partway.ToArray());
+
+    private static IEnumerable<string> FailAfterTheFirst()
+    {
+        yield return "first";
+        throw new PermanentFailureException("The second item can never be had.");
+    }
+
+    private AgentEvent Twin(string note) => new()
+    {
+        Id = "twin",
+        Source = Context.Source,
+        Type = EventTypes.Reminded,
+        DataContentType = AgentEvent.JsonContentType,
+        Data = System.Text.Encoding.UTF8.GetBytes($"{{\"Note\":\"{note}\"}}"),
+    };
+}
+
+/// <summary>Forwards each reminder to the jammed agent with its key.</summary>
+[Agent("forwarder")]
+public sealed class ForwarderAgent(AgentContext context) : Agent(context), IHandle<Reminded>
+{
+    public ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        context.Send(new AgentId("jammed", Context.Id.Key), new Reminded(reminder.Note));
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>Records each reminder once the test unjams it: until then, its first handler holds its inbox.</summary>
+[Agent("jammed")]
+public sealed class JammedAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Reminded>, IJammedProbe
+{
+    private readonly IDurableList<string> _seen = context.State.GetOrAddList<string>("seen");
+
+    public async ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        await hooks.Unjammed.Task.WaitAsync(context.CancellationToken);
+        _seen.Add(reminder.Note);
+    }
+
+    public Task<string[]> GetSeenAsync() => Task.FromResult(_seen.ToArray());
+}
+
+/// <summary>
+/// Sends the gated agent an event with the same id from every turn, with the turn's note in it: a different event each time,
+/// which conflicts with the one before while that isn't delivered.
+/// </summary>
+[Agent("conflicting")]
+public sealed class ConflictingAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Reminded>, IConflictingProbe
+{
+    private readonly IDurableList<string> _sent = context.State.GetOrAddList<string>("sent");
+
+    public ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        hooks.Attempt("conflicting", reminder.Note);
+        context.Send(new AgentId("gated", Context.Id.Key), new AgentEvent
+        {
+            Id = "fixed",
+            Source = Context.Source,
+            Type = EventTypes.Reminded,
+            DataContentType = AgentEvent.JsonContentType,
+            Data = System.Text.Encoding.UTF8.GetBytes($"{{\"Note\":\"{reminder.Note}\"}}"),
+        });
+        _sent.Add(reminder.Note);
+        return ValueTask.CompletedTask;
+    }
+
+    public Task<string[]> GetSentAsync() => Task.FromResult(_sent.ToArray());
+}
+
+/// <summary>
+/// Waits at the first run of each note until it's cancelled, as when its silo stops, and records each run's attempt. Its
+/// policy allows one attempt, so a cancellation taken for a failure would dead-letter the event. The note <c>ignore</c> goes
+/// on regardless, and sends an event.
+/// </summary>
+[Agent("patient")]
+public sealed class PatientAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Reminded>, IPatientProbe
+{
+    private readonly IDurableList<string> _handled = context.State.GetOrAddList<string>("handled");
+
+    public async ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        if (hooks.Attempt("patient", reminder.Note) == 1)
+        {
+            hooks.PatientWaiting.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
+            }
+            catch (OperationCanceledException cancelled)
+            {
+                if (reminder.Note != "ignore")
+                {
+                    // As libraries can: the cancellation comes as another exception.
+                    throw new InvalidOperationException("The wait was cancelled.", cancelled);
+                }
+
+                context.Send(new AgentId("audit", Context.Id.Key), new Audited(reminder.Note));
+            }
+        }
+
+        _handled.Add($"{reminder.Note} {context.Attempt}");
+    }
+
+    public Task<string[]> GetHandledAsync() => Task.FromResult(_handled.ToArray());
+}
+
+/// <summary>Counts the reminders it handles.</summary>
+[Agent("counter")]
+public sealed class CounterAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Reminded>, ICounterProbe
+{
+    private readonly IDurableValue<int> _count = context.State.GetOrAddValue<int>("count");
+
+    public ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        _count.Value++;
+        hooks.Count();
+        return ValueTask.CompletedTask;
+    }
+
+    public Task<int> GetCountAsync() => Task.FromResult(_count.Value);
+
+    // The watch begins with the value as it's committed.
+    public async Task<int> WatchCountAsync()
+    {
+        await foreach (var change in Context.State.WatchAsync(_count))
+        {
+            return change.Value;
+        }
+
+        return -1;
     }
 }

@@ -37,13 +37,26 @@ public sealed record JournalEntry(int Write, string State, JsonElement Change)
 
 public static class Eventually
 {
-    /// <summary>Reads until the value is done or the time is up, and returns the last value read, for the test to assert.</summary>
+    /// <summary>
+    /// Reads until the value is done or the time is up, and returns the last value read, for the test to assert. A read that
+    /// fails, as while an agent restarts, is read again, until the time is up.
+    /// </summary>
     public static async Task<T> ReadAsync<T>(Func<Task<T>> read, Func<T, bool> done, TimeSpan? timeout = null)
     {
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(15));
         while (true)
         {
-            var value = await read();
+            T value;
+            try
+            {
+                value = await read();
+            }
+            catch (Exception) when (DateTime.UtcNow <= deadline && !TestContext.Current.CancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+                continue;
+            }
+
             if (done(value) || DateTime.UtcNow > deadline)
             {
                 return value;

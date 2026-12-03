@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Oagents.Runtime;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Journaling.Json;
+using Orleans.Durable.Messaging.Configuration;
 using Orleans.Hosting;
 
 namespace Oagents.Hosting;
@@ -16,16 +17,34 @@ public static class OagentsHostingExtensions
     /// <param name="configure">Configures the runtime: the same event types and subscriptions as the cluster's clients.</param>
     /// <returns>The silo builder.</returns>
     /// <remarks>
+    /// <para>
     /// The silo also needs journal storage, and a Durable Jobs store for scheduled events and redeliveries: Orleans adds them,
     /// such as with <c>AddVolatileJournalStorage</c> and <c>UseInMemoryDurableJobs</c> for tests. The JSON journal needs
     /// metadata for every type that agents keep in their state, such as from a source-generated
     /// <see cref="JsonSerializerContext"/> registered with <c>UseJsonJournalFormat</c>.
+    /// </para>
+    /// <para>
+    /// It sets two of durable messaging's options for agents. An inbox holds 10,000 events, rather than 1,000, so a burst
+    /// fills it less often: a sender whose delivery it turns away waits a second or more to retry. And an inbox remembers the
+    /// events it handled, to recognize a repeated delivery, for an hour longer than a sender's outbox retries
+    /// (<see cref="DurableMessagingOptions.OutboxRetryTimeout"/>): 7 hours, rather than 7 days, since it keeps a record of
+    /// every event in its state for one to two of those windows. Configure <see cref="DurableMessagingOptions"/> after this
+    /// to change them; a longer <see cref="DurableMessagingOptions.OutboxRetryTimeout"/> needs a longer
+    /// <see cref="DurableMessagingOptions.DeduplicationWindow"/> too.
+    /// </para>
     /// </remarks>
     public static ISiloBuilder AddOagents(this ISiloBuilder builder, Action<OagentsOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.AddJournaling();
         builder.AddMessaging();
+        builder.Services.Configure<DurableMessagingOptions>(static options =>
+        {
+            options.MaxCapacity = 10_000;
+            options.DeduplicationWindow = options.OutboxRetryTimeout + TimeSpan.FromHours(1);
+        });
+        builder.Services.TryAddSingleton<ContainedFailures>();
+        builder.Services.TryAddSingleton<JournalValues>();
 
         // The state manager journals its own directory and retirement tracker, whose metadata otherwise only Durable Jobs'
         // JSON context brings (spike S5, upstream issue 1).
@@ -35,7 +54,10 @@ public static class OagentsHostingExtensions
         return builder;
     }
 
-    /// <summary>Lets the client publish and send events to agents through <see cref="IAgentClient"/>.</summary>
+    /// <summary>
+    /// Lets the client publish and send events to agents through <see cref="IAgentClient"/>, and handle their dead letters
+    /// through <see cref="IDeadLetters"/>.
+    /// </summary>
     /// <param name="builder">The client builder.</param>
     /// <param name="configure">Configures the runtime: the same event types and subscriptions as the cluster's silos.</param>
     /// <returns>The client builder.</returns>
@@ -60,8 +82,10 @@ public static class OagentsHostingExtensions
         services.TryAddSingleton<RoutingTables>();
         services.TryAddSingleton<ISubscriptions>(static services => services.GetRequiredService<RoutingTables>());
         services.AddHostedService<RoutingTableFollower>();
+        services.TryAddSingleton<OagentsInstruments>();
         services.TryAddSingleton<AgentRuntime>();
         services.TryAddSingleton<IAgentClient, AgentClient>();
+        services.TryAddSingleton<IDeadLetters, DeadLetters>();
     }
 }
 
