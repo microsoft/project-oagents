@@ -19,4 +19,9 @@
     <ProjectReference Include="..\Oagents.Abstractions\Oagents.Abstractions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The tests read each process's routing table, to measure how fast the registry's changes reach it. -->
+    <InternalsVisibleTo Include="Oagents.Runtime.Tests" />
+  </ItemGroup>
+
 </Project>

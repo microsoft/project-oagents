@@ -15,10 +15,8 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     public ValueTask PublishAsync(AgentEvent @event, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        var subject = @event.Subject ?? throw new ArgumentException(
-            $"Event '{@event.Id}' has no subject: a published event's subject is its topic source.", nameof(@event));
-        var receivers = runtime.Subscriptions.Resolve(@event.Type, subject).ToArray();
-        return receivers.Length switch
+        var receivers = runtime.Routing.Current.Resolve(@event.Type, @event.Subject, @event.TenantId);
+        return receivers.Count switch
         {
             0 => ValueTask.CompletedTask,
             1 => DeliverAsync(receivers[0], @event, cancellationToken),

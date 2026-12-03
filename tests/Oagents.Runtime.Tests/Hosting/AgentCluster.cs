@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Oagents.Hosting;
@@ -39,16 +40,45 @@ public sealed class AgentCluster : IAsyncDisposable
 
     public IAgentIdResolver Resolver => Client.ServiceProvider.GetRequiredService<IAgentIdResolver>();
 
-    public static async Task<AgentCluster> StartAsync(CancellationToken cancellationToken, IDeclarativeAgentTypes? declarativeTypes = null)
+    public static async Task<AgentCluster> StartAsync(CancellationToken cancellationToken, IDeclarativeAgentTypes? declarativeTypes = null, short silos = 1)
     {
         var journals = new JournalRecorder(new VolatileJournalStorageProvider());
         var hooks = new TestHooks();
         var clusterId = $"oagents-{Guid.NewGuid():N}";
-        var builder = new InProcessTestClusterBuilder(1);
+        var builder = new InProcessTestClusterBuilder(silos);
         builder.ConfigureSilo((_, silo) =>
         {
             silo.Configure<ClusterOptions>(options => (options.ClusterId, options.ServiceId) = (clusterId, clusterId));
             silo.AddOagents(Configure);
+            silo.AddIncomingGrainCallFilter(async context =>
+            {
+                if (context.InterfaceMethod?.DeclaringType != typeof(ISubscriptionRegistry))
+                {
+                    await context.Invoke();
+                    return;
+                }
+
+                hooks.RegistryCalls.AddOrUpdate(context.InterfaceMethod.Name, 1, static (_, count) => count + 1);
+                if (context.InterfaceMethod.Name != nameof(ISubscriptionRegistry.WaitForChangeAsync))
+                {
+                    await context.Invoke();
+                    return;
+                }
+
+                var version = (long)context.Request.GetArgument(1)!;
+                var started = Stopwatch.GetTimestamp();
+                hooks.RegistryWaitsRunning.AddOrUpdate(version, 1, static (_, count) => count + 1);
+                try
+                {
+                    await context.Invoke();
+                }
+                finally
+                {
+                    hooks.RegistryWaitsRunning.AddOrUpdate(version, 0, static (_, count) => count - 1);
+                }
+
+                hooks.RegistryWaits.Enqueue(((TimeSpan)context.Request.GetArgument(2)!, Stopwatch.GetElapsedTime(started)));
+            });
             silo.UseInMemoryDurableJobs();
             silo.UseJsonJournalFormat(TestJsonContext.Default);
 
@@ -86,6 +116,10 @@ public sealed class AgentCluster : IAsyncDisposable
             .Subscribe(EventTypes.InvoiceIssued, "ledger");
     }
 
+    /// <summary>The routing tables of every process: each silo's, then the client's.</summary>
+    internal IReadOnlyList<RoutingTables> RoutingTables =>
+        [.. Cluster.Silos.Select(silo => silo.ServiceProvider.GetRequiredService<RoutingTables>()), Client.ServiceProvider.GetRequiredService<RoutingTables>()];
+
     /// <summary>The journal writes of an agent's grain, in order.</summary>
     public IReadOnlyList<string> JournalOf(AgentId agent) => Journals.WritesOf(JournalId.FromGrainId(Resolver.GetGrainId(agent)));
 
@@ -97,15 +131,18 @@ public sealed class JournalRecorder(VolatileJournalStorageProvider inner) : IJou
 {
     private readonly ConcurrentDictionary<JournalId, ConcurrentQueue<string>> _writes = new();
 
+    /// <summary>Journals whose next append fails, as it would while the store is unavailable.</summary>
+    public ConcurrentDictionary<JournalId, bool> FailNextAppend { get; } = new();
+
     public IReadOnlyList<string> WritesOf(JournalId journal) => _writes.TryGetValue(journal, out var writes) ? [.. writes] : [];
 
     public IJournalStorage CreateStorage(JournalId journalId) =>
-        new Storage(inner.CreateStorage(journalId), _writes.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()));
+        new Storage(inner.CreateStorage(journalId), _writes.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()), () => FailNextAppend.TryRemove(journalId, out _));
 
     public IAsyncEnumerable<JournalCatalogEntry> ListAsync(JournalCatalogListOptions? options = null, CancellationToken cancellationToken = default) =>
         inner.ListAsync(options, cancellationToken);
 
-    private sealed class Storage(IJournalStorage inner, ConcurrentQueue<string> writes) : IJournalStorage
+    private sealed class Storage(IJournalStorage inner, ConcurrentQueue<string> writes, Func<bool> failNext) : IJournalStorage
     {
         public bool IsCompactionRequested => inner.IsCompactionRequested;
 
@@ -113,6 +150,11 @@ public sealed class JournalRecorder(VolatileJournalStorageProvider inner) : IJou
 
         public async ValueTask AppendAsync(ReadOnlySequence<byte> value, CancellationToken cancellationToken)
         {
+            if (failNext())
+            {
+                throw new IOException("The journal store is unavailable.");
+            }
+
             await inner.AppendAsync(value, cancellationToken);
             writes.Enqueue(System.Text.Encoding.UTF8.GetString(value.ToArray()));
         }
@@ -148,6 +190,15 @@ public sealed class TestHooks
 
     /// <summary>Set when the starter agent's first attempt has staged an event and awaits.</summary>
     public TaskCompletionSource StarterWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The calls each method of the subscription registry received, on every silo.</summary>
+    public ConcurrentDictionary<string, int> RegistryCalls { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The waits for a change running at the subscription registry, by the version that each waits to pass.</summary>
+    public ConcurrentDictionary<long, int> RegistryWaitsRunning { get; } = new();
+
+    /// <summary>The waits for a change that the subscription registry ended: the longest each asked for, and how long it took.</summary>
+    public ConcurrentQueue<(TimeSpan MaxWait, TimeSpan Took)> RegistryWaits { get; } = new();
 
     /// <summary>When the slow agent's handlers start and end.</summary>
     public ConcurrentQueue<string> Timeline { get; } = new();

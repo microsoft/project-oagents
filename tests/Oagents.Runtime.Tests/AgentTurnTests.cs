@@ -78,7 +78,8 @@ public sealed class AgentTurnTests(AgentClusterFixture fixture) : IClassFixture<
         var before = DateTimeOffset.UtcNow;
         await Cluster.Agents.SendAsync(new AgentId("billing", "initech"), order, CancellationToken);
 
-        var entry = Assert.Single(await Eventually.ReadAsync(() => Ledger("initech").GetEntriesAsync(), entries => entries.Length > 0));
+        // The order is the tenant's, so its invoice reaches the tenant's ledger for the customer.
+        var entry = Assert.Single(await Eventually.ReadAsync(() => Ledger("contoso/initech").GetEntriesAsync(), entries => entries.Length > 0));
         Assert.Equal("oagents://test/billing/initech", entry.Source);
         Assert.Equal(EventTypes.InvoiceIssued, entry.Type);
         Assert.Equal("initech", entry.Subject);
@@ -231,8 +232,8 @@ public sealed class AgentTurnTests(AgentClusterFixture fixture) : IClassFixture<
     [Fact]
     public async Task TheClientChecksWhatItPublishesAndWhereItSends()
     {
-        var unsubjected = new AgentEvent { Id = "e", Source = "/s", Type = EventTypes.InvoiceIssued };
-        await Assert.ThrowsAsync<ArgumentException>(() => Cluster.Agents.PublishAsync(unsubjected, CancellationToken).AsTask());
+        // An event without a subject doesn't match subscriptions that key agents by subject: it reaches no one, and throws nothing.
+        await Cluster.Agents.PublishAsync(new AgentEvent { Id = "e", Source = "/s", Type = EventTypes.InvoiceIssued }, CancellationToken);
         await Assert.ThrowsAsync<ArgumentException>(() => Cluster.Agents.SendAsync(new AgentId("nobody", "x"), new Reminded("x"), CancellationToken).AsTask());
         await Assert.ThrowsAsync<InvalidOperationException>(() => Cluster.Agents.SendAsync(new AgentId("audit", "x"), new Unregistered(), CancellationToken).AsTask());
     }

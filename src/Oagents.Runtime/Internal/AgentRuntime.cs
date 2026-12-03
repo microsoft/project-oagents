@@ -6,7 +6,7 @@ namespace Oagents.Runtime;
 /// <summary>What every agent and client in a process shares: the registered event types, subscriptions, ids and clock.</summary>
 internal sealed class AgentRuntime
 {
-    public AgentRuntime(IOptions<OagentsOptions> options, IAgentIdResolver resolver, TimeProvider time)
+    public AgentRuntime(IOptions<OagentsOptions> options, IAgentIdResolver resolver, TimeProvider time, RoutingTables routing)
     {
         var value = options.Value;
         try
@@ -24,7 +24,7 @@ internal sealed class AgentRuntime
 
         ClusterName = value.ClusterName;
         EventTypes = new EventTypeMap(value.EventTypes);
-        Subscriptions = new SubscriptionTable(value.Subscriptions);
+        Routing = routing;
         Resolver = resolver;
         Time = time;
     }
@@ -36,7 +36,8 @@ internal sealed class AgentRuntime
 
     public EventTypeMap EventTypes { get; }
 
-    public SubscriptionTable Subscriptions { get; }
+    /// <summary>The process's routing table, which publishing reads, and calls no grain.</summary>
+    public RoutingTables Routing { get; }
 
     public IAgentIdResolver Resolver { get; }
 
