@@ -1,15 +1,15 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.9 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05)
+> **Status:** Draft v0.10 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
-> This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
+> This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is an issue on the project, kept outside this repository, whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys.
 
 ## Conventions
 
 - **Branching:** all vNext work merges into the `vNext` integration branch (cut from `main` at `f877baa`); every PR targets `vNext`, not `main`.
 - **Canonical sample:** the marketing sample is the single end-to-end sample used to build and test vNext (epic PM). Every phase's exit criteria include the sample's next stage; the end goal is the sample running locally on kind with one command and deploying to AKS.
 - **Project fields:** every item has **Phase** (`P0`–`P6`, `PX`), **Kind** (`Epic`, `Task`, `Spike`, `ADR`) and **Area** (its primary area); group the board by Phase for a milestone-style view. Canonical-sample items carry the phase they are delivered in (`Phase:` line).
-- **On conversion to an issue:** apply the labels listed on the item's `Labels:` line plus `vnext` and its phase label (`phase-0` … `phase-6`, `cross-cutting`; epics also `epic`), set the matching repo milestone (`vNext P0 — Decisions & spikes`, …), and attach it as a sub-issue of its epic.
+- **Issues:** each item's issue carries the labels on its `Labels:` line plus `vnext` and its phase label (`phase-0` … `phase-6`, `cross-cutting`; epics also `epic`) and the matching milestone (`vNext P0 — Decisions & spikes`, …), and is a sub-issue of its epic.
 - **Area labels:** `area:runtime`, `area:ai`, `area:workflows`, `area:declarative`, `area:k8s`, `area:observability`, `area:interop`, `area:security`, `area:devex`, `area:docs`; plus `spike` and `adr` where relevant.
 - **Design references** (`Design: §4.3`) point to sections of `02-design-plan.md`.
 - **Decision records:** architecture decisions are ADRs in [`adr/`](adr/README.md), numbered after their decision IDs (ADR-0020 records D20); cite them as ADR-NNNN.
@@ -333,7 +333,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3, S4 (S2's rows on Redis on kind), S5 and S6; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`), the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`) and the two drafted by spike S5 (`spikes/S5-Declarative/UPSTREAM.md`); and on the expression engines and MAF, the twelve drafted by spike S6 for Celly, Power Fx, Agent Framework and Cel.NET (`spikes/S6-Expressions/UPSTREAM.md`).
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3, S4 (S2's rows on Redis on kind), S5 and S6; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`), the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`) and the two drafted by spike S5 (`spikes/S5-Declarative/UPSTREAM.md`); and on the expression engines and MAF, the twelve drafted by spike S6 for Celly, Power Fx, Agent Framework and Cel.NET (`spikes/S6-Expressions/UPSTREAM.md`); and the five drafted by spike S7, three for `dotnet/orleans` and two for the samples of MAF's Durable Task extension (`spikes/S7-MafParity/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -622,10 +622,13 @@ Productize spike S1.
 **Scope**
 - Each turn runs as a durable task (root id = inbound message id); model responses and tool results recorded once; resume after crash; durable cancellation with a reason; export replay fixtures from journals.
 - Every tool call carries an idempotency key derived from its step (`{agent grain}/{step task ID}/{run incarnation}`), and model responses are journaled in Oagents-owned, aliased records (spike S1).
+- A turn's cancellation reaches the turns it waits for on other grains, and so does a workflow's; a cancelled turn records its end in a shielded step (spike S7).
+- Turn rules (spike S7): a turn records its user message first; a turn that ends gives each unanswered tool call a result; a parked turn lets other turns of its session run, and each model call sees the ended turns, whole, then its own. Decide here whether to keep that or serialize turns per session. Keep the agent's grain non-reentrant: a model step then excludes other turns' model steps, so a session streams one reply at a time, which the resume token relies on.
 
 **Acceptance criteria**
 - [ ] Killing a silo mid-turn repeats no model or tool calls
 - [ ] Cancelling a turn terminates it cleanly
+- [ ] A turn after a cancelled or failed one, and a turn while another is parked, send the model a valid conversation
 
 ### P2-04 · Function tools and agent-as-tool
 Labels: area:ai
@@ -658,9 +661,13 @@ Design: §5.1 (Tools)
 
 **Scope**
 - MCP Tasks extension and `Orleans.Durable.Http` (idempotency keys, webhooks): the turn parks durably until the tool completes; timeouts.
+- Durable tools (spike S7): a tool kind whose calls are part of the turn's durable execution. What a call starts, signals and waits for is recorded, so a replay repeats none of it; what it starts is named after the model's call; it reads changing state and sends signals in recorded steps, because code between durable operations runs again on replay (Orleans' analyzers flag reads outside them). A signal goes through a call that returns the target's answer: a durable execution's own send to another grain can't see a rejection. MCP Tasks and `Orleans.Durable.Http` tools are durable tools, and so is a tool that starts or answers a workflow.
+- Tools that observe a durable task call an ordinary grain method: durable code, a step included, can't poll a task.
 
 **Acceptance criteria**
 - [ ] A tool that completes hours later resumes the turn, including across silo restarts
+- [ ] A crash inside a durable tool starts nothing twice, and a crash after its send, once the target has moved on, sends to what the first run read
+- [ ] Cancelling a parked turn ends only its wait; detached work carries on
 
 ### P2-07 · Tool approvals (human-in-the-loop)
 Labels: area:ai, area:security
@@ -669,9 +676,13 @@ Design: §5.1 (Approvals), §11
 
 **Scope**
 - Policy `always | never | when(expr)`; `io.oagents.approval.requested.v1` event; `DurableSignal<ApprovalDecision>` wait with timeout and escalation; approver identity journaled; approve/deny API.
+- Each request waits for its own occurrence of the signal (`For(requestId)`), raced against a durable deadline. The signal stays open after the deadline while the task runs on, so the API closes a request at its deadline and rejects decisions for closed requests; an escalation waits for a new occurrence; duplicates and conflicts are reported. A decision recorded before the deadline can still lose the race, because a signal's wait is recorded only when the execution resumes, so when the deadline wins, the request closes in a step that honours a decision the API took (spike S7).
 
 **Acceptance criteria**
 - [ ] Approval waits survive restarts; timeout escalates; decisions are auditable
+- [ ] A repeated or conflicting decision answers no other request, and a late one is rejected
+- [ ] A decision the API accepted before the deadline is honoured, even when the deadline wins the race
+- [ ] A deadline fires after its silo crashed, with nobody calling
 
 ### P2-08 · Conversation history, compaction and retention
 Labels: area:ai
@@ -711,6 +722,7 @@ Productize spike S3.
 - Resumable read API consumed by the gateway: the `epoch:sequence[:draftId:position]` resume token; keep-alives on idle reads; a resilient reader that reads again when a read fails, ends unsealed or stays silent, and leaves dead reads to finish in the background (an Orleans enumeration whose silo died hangs until the response timeout; upstream issue 2).
 - Idempotent submission: the user message's ID is the turn's ID, and the log, not the task ID, guards against a second turn (Durable Tasks forgets a result after `ResultRetentionPeriod`).
 - Abandoned drafts reported with their reason and message: model failure, cancellation, lost activation.
+- One reply streams per session at a time: the agent's grain isn't reentrant, so the token's single draft position suffices while turns overlap (spike S7).
 - Metrics: fragments streamed vs delivered with the commit, re-reads by reason, time to detect a dead read. The keep-alive interval and the silence limit are settings.
 
 **Acceptance criteria**
@@ -755,9 +767,16 @@ Design: §5.2
 
 **Scope**
 - Single agent, chaining, concurrency, conditionals, HITL, long-running tools, reliable streaming, custom history, history retention — each with crash and cancellation variants.
+- Spike S7 reproduced the HITL, long-running tool and reliable streaming scenarios on its prototype, and its gap list (`spikes/S7-MafParity/FINDINGS.md`) becomes tests here, on the productized engine.
 
 **Acceptance criteria**
 - [ ] All scenarios green in CI
+- [ ] Spike S7's gap list passes:
+  - a crash after a tool call, before the model's answer, repeats neither the model call nor the tool;
+  - a crash inside a durable tool starts nothing twice, and a crash after its send sends to what the first run read;
+  - a long-running tool parks its turn across a crash, the agent answers other messages meanwhile, and cancelling the parked turn ends only its wait, leaving the session's next turn working;
+  - a repeated or conflicting approval answers no other request, a late one is rejected, one the API accepted before the deadline stands even when the deadline wins the race, and a deadline fires after a crash with nobody calling;
+  - a crash mid-stream reports the lost draft and streams the replacement, cancellation reports its reason, a late reader gets the committed reply, and a session streams one reply at a time
 
 ## EPIC P3 · Phase 3 — Workflows & autonomy
 Labels: phase-3
@@ -775,6 +794,7 @@ Design: §6.2
 
 **Scope**
 - `Workflow<TIn,TOut>` on durable tasks; run grains keyed by run id; `Agent<T>(…).AskAsync`; combinators; `GetVersion`; outputs and progress via the run's durable log; `invoke_workflow` spans.
+- A run's status comes from an ordinary grain method, which reads the task through `IDurableTaskManager` with a zero poll timeout: durable code can't poll a task, and a poll of a pending task waits up to 5 s by default. Cancelling a run reaches the agent turns it waits for (spike S7).
 
 **Acceptance criteria**
 - [ ] Fan-out/fan-in, timers and crash-resume tests pass
@@ -821,6 +841,7 @@ Design: §6.5
 
 **Scope**
 - Durable human-task records (assignees, deadline, payload schema, UI hints); API and `io.oagents.human-task.created.v1` events; escalation; notifications via tools.
+- Each task waits for its own occurrence of a signal, so a response can't answer another task. The API closes a task at its deadline and rejects late responses, because the signal stays open while the workflow runs on; when the deadline wins, the task closes in a step that honours a response the API took, because a response recorded before the deadline can lose the race; repeated and conflicting responses are reported (spike S7).
 
 **Acceptance criteria**
 - [ ] Workflow waits days for a human task and escalates on timeout
@@ -857,6 +878,7 @@ Design: §5.2
 
 **Acceptance criteria**
 - [ ] All scenarios green in CI
+- [ ] Spike S7's HITL gap list passes on the workflow engine: a repeated response answers no other round, a response the API took before the deadline stands, a review deadline fires after a crash with nobody calling, cancelling a run stops the agent turn it waits for, and progress is read from journaled events
 
 ## EPIC P4 · Phase 4 — Declarative & dynamic agents
 Labels: phase-4

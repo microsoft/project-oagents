@@ -28,6 +28,9 @@
     <Project Path="spikes/S6-Expressions/Probe/Spikes.Expressions.Probe.csproj" />
     <Project Path="spikes/S6-Expressions/Spikes.Expressions.csproj" />
   </Folder>
+  <Folder Name="/spikes/S7-MafParity/">
+    <Project Path="spikes/S7-MafParity/Spikes.MafParity.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
     <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />
