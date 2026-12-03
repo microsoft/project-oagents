@@ -12,7 +12,23 @@ public static class EventTypes
     public const string InvoiceIssued = "com.contoso.billing.invoice-issued.v1";
     public const string Reminded = "com.contoso.billing.customer-reminded.v1";
     public const string Audited = "com.contoso.billing.order-audited.v1";
+
+    /// <summary>An ordered topic's events.</summary>
+    public const string StepTaken = "com.contoso.ordering.step-taken.v1";
+
+    /// <summary>An unordered topic's events, otherwise like <see cref="StepTaken"/>.</summary>
+    public const string TickCounted = "com.contoso.ordering.tick-counted.v1";
+
+    /// <summary>Events that many agents subscribe to, for a fan-out.</summary>
+    public const string TextShared = "com.contoso.fanout.text-shared.v1";
+
+    /// <summary>Events that one agent subscribes to.</summary>
+    public const string TextNoted = "com.contoso.fanout.text-noted.v1";
 }
+
+public sealed record Step(int Number);
+
+public sealed record Tick(int Number);
 
 public sealed record OrderPlaced(string OrderId, string CustomerId, decimal Amount);
 
@@ -53,6 +69,8 @@ public sealed record ScheduledRun([property: Id(0)] string Note, [property: Id(1
 [JsonSerializable(typeof(InvoiceIssued))]
 [JsonSerializable(typeof(Reminded))]
 [JsonSerializable(typeof(Audited))]
+[JsonSerializable(typeof(Step))]
+[JsonSerializable(typeof(Tick))]
 [JsonSerializable(typeof(LedgerEntry))]
 [JsonSerializable(typeof(ScheduledRun))]
 [JsonSerializable(typeof(decimal))]
@@ -117,6 +135,16 @@ public interface IFlakyProbe : IGrainWithStringKey
 public interface IJammedProbe : IGrainWithStringKey
 {
     Task<string[]> GetSeenAsync();
+}
+
+public interface IRecorderProbe : IGrainWithStringKey
+{
+    Task<string[]> GetHandledAsync();
+}
+
+public interface IListenerProbe : IGrainWithStringKey
+{
+    Task<int> GetHeardAsync();
 }
 
 public interface IConflictingProbe : IGrainWithStringKey
@@ -497,7 +525,8 @@ public sealed class JammedAgent(AgentContext context, TestHooks hooks) : Agent(c
 
 /// <summary>
 /// Sends the gated agent an event with the same id from every turn, with the turn's note in it: a different event each time,
-/// which conflicts with the one before while that isn't delivered.
+/// which conflicts with the one before while that isn't delivered. A note that starts with <c>catch-</c> catches the
+/// refusal; one that starts with <c>self-</c> schedules the event for the agent itself, an hour later, instead.
 /// </summary>
 [Agent("conflicting")]
 public sealed class ConflictingAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Reminded>, IConflictingProbe
@@ -507,14 +536,35 @@ public sealed class ConflictingAgent(AgentContext context, TestHooks hooks) : Ag
     public ValueTask HandleAsync(Reminded reminder, EventContext context)
     {
         hooks.Attempt("conflicting", reminder.Note);
-        context.Send(new AgentId("gated", Context.Id.Key), new AgentEvent
+        var @event = new AgentEvent
         {
             Id = "fixed",
             Source = Context.Source,
             Type = EventTypes.Reminded,
             DataContentType = AgentEvent.JsonContentType,
             Data = System.Text.Encoding.UTF8.GetBytes($"{{\"Note\":\"{reminder.Note}\"}}"),
-        });
+        };
+        if (reminder.Note.StartsWith("self-", StringComparison.Ordinal))
+        {
+            Context.Schedule(@event with { Id = "fixed-self" }, Context.Time.GetUtcNow().AddHours(1));
+        }
+        else if (reminder.Note.StartsWith("catch-", StringComparison.Ordinal))
+        {
+            try
+            {
+                context.Send(new AgentId("gated", Context.Id.Key), @event);
+            }
+            catch (InvalidOperationException)
+            {
+                _sent.Add($"refused {reminder.Note}");
+                return ValueTask.CompletedTask;
+            }
+        }
+        else
+        {
+            context.Send(new AgentId("gated", Context.Id.Key), @event);
+        }
+
         _sent.Add(reminder.Note);
         return ValueTask.CompletedTask;
     }
@@ -584,4 +634,115 @@ public sealed class CounterAgent(AgentContext context, TestHooks hooks) : Agent(
 
         return -1;
     }
+}
+
+/// <summary>
+/// Sends a recorder numbered events from one turn, in order: a note <c>{kind} {first} {last} {recorder}</c>, where the kind
+/// is <c>step</c>, for the ordered topic, <c>tick</c>, for an unordered one, or <c>later-step</c>, for steps due 3 seconds
+/// later.
+/// </summary>
+[Agent("sequencer")]
+public sealed class SequencerAgent(AgentContext context) : Agent(context), IHandle<Reminded>
+{
+    public ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        var parts = reminder.Note.Split(' ');
+        var recorder = new AgentId("recorder", parts[3]);
+        for (var number = int.Parse(parts[1], CultureInfo.InvariantCulture); number <= int.Parse(parts[2], CultureInfo.InvariantCulture); number++)
+        {
+            switch (parts[0])
+            {
+                case "step":
+                    context.Send(recorder, new Step(number));
+                    break;
+                case "later-step":
+                    var step = AgentEvent.Create(Guid.NewGuid().ToString(), EventTypes.StepTaken, Context.Source, new Step(number), TestJsonContext.Default.Step);
+                    context.Send(recorder, step with { DeliverAt = Context.Time.GetUtcNow().AddSeconds(3) });
+                    break;
+                default:
+                    context.Send(recorder, new Tick(number));
+                    break;
+            }
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Records the steps and ticks it handles, in the order it handles them. A step that the hooks name fails as many attempts
+/// as they say, before it changes anything, or for good if they say -1.
+/// </summary>
+[Agent("recorder")]
+public sealed class RecorderAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<Step>, IHandle<Tick>, IRecorderProbe
+{
+    private readonly IDurableList<string> _handled = context.State.GetOrAddList<string>("handled");
+
+    public ValueTask HandleAsync(Step step, EventContext context)
+    {
+        if (hooks.FailingSteps.TryGetValue($"{Context.Id.Key} {step.Number}", out var failures) && (failures < 0 || context.Attempt <= failures))
+        {
+            throw failures < 0
+                ? new PermanentFailureException($"Step {step.Number} can never be taken.")
+                : new InvalidOperationException($"Step {step.Number} fails at attempt {context.Attempt}.");
+        }
+
+        _handled.Add($"step {step.Number}");
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask HandleAsync(Tick tick, EventContext context)
+    {
+        // Tick 0 holds the recorder until the test unjams it.
+        if (tick.Number == 0)
+        {
+            hooks.RecorderJammed.TrySetResult();
+            await hooks.Unjammed.Task.WaitAsync(context.CancellationToken);
+        }
+
+        _handled.Add($"tick {tick.Number}");
+    }
+
+    public Task<string[]> GetHandledAsync() => Task.FromResult(_handled.ToArray());
+}
+
+/// <summary>
+/// Publishes events from one turn: a note <c>{type} {count} {size}</c> publishes that many events of the type, each with that
+/// many bytes of data.
+/// </summary>
+[Agent("broadcaster")]
+public sealed class BroadcasterAgent(AgentContext context) : Agent(context), IHandle<Reminded>
+{
+    public ValueTask HandleAsync(Reminded reminder, EventContext context)
+    {
+        var parts = reminder.Note.Split(' ');
+        var data = new byte[int.Parse(parts[2], CultureInfo.InvariantCulture)];
+        Random.Shared.NextBytes(data);
+        for (var count = int.Parse(parts[1], CultureInfo.InvariantCulture); count > 0; count--)
+        {
+            context.Publish(new AgentEvent
+            {
+                Id = Guid.NewGuid().ToString(),
+                Source = Context.Source,
+                Type = parts[0],
+                DataContentType = "application/octet-stream",
+                Data = data,
+            });
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>Counts the events it hears, outside its state, so that its journal holds only what the runtime writes.</summary>
+[Agent("listener")]
+public sealed class ListenerAgent(AgentContext context, TestHooks hooks) : Agent(context), IHandle<AgentEvent>, IListenerProbe
+{
+    public ValueTask HandleAsync(AgentEvent @event, EventContext context)
+    {
+        hooks.Attempt("listener", Context.Id.Key);
+        return ValueTask.CompletedTask;
+    }
+
+    public Task<int> GetHeardAsync() => Task.FromResult(hooks.AttemptsOf("listener", Context.Id.Key));
 }

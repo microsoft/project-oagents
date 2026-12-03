@@ -200,27 +200,50 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
     }
 
     [Fact]
-    public async Task ATurnThatFailsToCommitIsRolledBackAndDeadLettered()
+    public async Task ADifferentEventWithTheIdentityOfOneNotDeliveredYetIsRefusedWhereItsStaged()
     {
         // The gated agent doesn't activate until the test opens its gate, so the first event stays in the sender's outbox.
         var conflicting = new AgentId("conflicting", "c-1");
         await Cluster.Agents.SendAsync(conflicting, new Reminded("a"), CancellationToken);
         Assert.Equal(["a"], await Eventually.ReadAsync(() => Conflicting("c-1").GetSentAsync(), sent => sent.Length > 0));
 
-        // The next turn sends a different event with the same identity, which the outbox refuses as the turn commits.
+        // The next turn sends a different event with the same identity, which the agent refuses where the handler stages it:
+        // retrying can't change that, so the event is dead-lettered at once, and nothing restarts the agent.
         await Cluster.Agents.SendAsync(conflicting, new Reminded("b"), CancellationToken);
-        var letter = Assert.Single(await Eventually.ReadAsync(
-            () => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30)));
-        Assert.Equal(2, letter.Attempts);
-        Assert.Contains("couldn't send event 'fixed'", letter.Reason, StringComparison.Ordinal);
-        Assert.Equal(2, Cluster.Hooks.AttemptsOf("conflicting", "b"));
-        Assert.Equal(["a"], await Conflicting("c-1").GetSentAsync());
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0));
+        Assert.Equal(1, letter.Attempts);
+        Assert.Contains("can never handle event", letter.Reason, StringComparison.Ordinal);
+        Assert.Contains("sent a different event 'fixed'", letter.Reason, StringComparison.Ordinal);
+        Assert.Equal(1, Cluster.Hooks.AttemptsOf("conflicting", "b"));
+
+        // A handler can catch the refusal, and go on.
+        await Cluster.Agents.SendAsync(conflicting, new Reminded("catch-c"), CancellationToken);
+        Assert.Equal(["a", "refused catch-c"], await Eventually.ReadAsync(() => Conflicting("c-1").GetSentAsync(), sent => sent.Length > 1));
+        Assert.Single(await DeadLetters.GetAsync(conflicting, CancellationToken));
 
         // Once the gated agent opens, the first event reaches it alone.
         Cluster.Hooks.Gate.TrySetResult();
         Assert.Equal([$"{EventTypes.Reminded} fixed"], await Eventually.ReadAsync(() => Gated("c-1").GetSeenAsync(), seen => seen.Length > 0));
         await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken);
         Assert.Single(await Gated("c-1").GetSeenAsync());
+    }
+
+    [Fact]
+    public async Task ATurnThatFailsToCommitIsRolledBackAndDeadLettered()
+    {
+        // The agent schedules itself an event for an hour later, which its own inbox holds until then.
+        var conflicting = new AgentId("conflicting", "c-2");
+        await Cluster.Agents.SendAsync(conflicting, new Reminded("self-a"), CancellationToken);
+        Assert.Equal(["self-a"], await Eventually.ReadAsync(() => Conflicting("c-2").GetSentAsync(), sent => sent.Length > 0));
+
+        // The next turn schedules a different event with the same identity, which its inbox refuses as the turn commits.
+        await Cluster.Agents.SendAsync(conflicting, new Reminded("self-b"), CancellationToken);
+        var letter = Assert.Single(await Eventually.ReadAsync(
+            () => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30)));
+        Assert.Equal(2, letter.Attempts);
+        Assert.Contains("couldn't send itself event 'fixed-self'", letter.Reason, StringComparison.Ordinal);
+        Assert.Equal(2, Cluster.Hooks.AttemptsOf("conflicting", "self-b"));
+        Assert.Equal(["self-a"], await Conflicting("c-2").GetSentAsync());
     }
 
     private (string Note, int Attempt, DateTimeOffset At)[] AttemptsAt(string note) =>

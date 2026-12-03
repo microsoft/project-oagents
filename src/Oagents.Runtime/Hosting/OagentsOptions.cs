@@ -4,8 +4,8 @@ using Oagents.Runtime;
 namespace Oagents.Hosting;
 
 /// <summary>
-/// How the Oagents runtime is set up: the cluster's name, the event types and subscriptions that code declares, and how
-/// failed handlers are retried.
+/// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions and ordered topics that code
+/// declares, and how failed handlers are retried.
 /// </summary>
 /// <remarks>Silos and clients share the event types and subscriptions, so configure them the same way in both.</remarks>
 public sealed class OagentsOptions
@@ -13,7 +13,9 @@ public sealed class OagentsOptions
     private readonly List<EventType> _eventTypes = [];
     private readonly List<Subscription> _subscriptions = [];
     private readonly Dictionary<(string AgentType, string? EventType), RetryPolicy> _retryPolicies = [];
+    private readonly HashSet<string> _orderedTopics = new(StringComparer.Ordinal);
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
+    private OrderingPolicy _ordering = OrderingPolicy.Default;
 
     /// <summary>
     /// Gets or sets the cluster's name, in the source of every event its agents publish: <c>oagents://{cluster}/{type}/{key}</c>.
@@ -33,6 +35,16 @@ public sealed class OagentsOptions
     {
         get => _retryPolicy;
         set => _retryPolicy = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>
+    /// Gets or sets how agents keep the events of ordered topics in order: how long they wait for a missing event, and how
+    /// many later ones they hold meanwhile. <see cref="OrderingPolicy.Default"/> by default.
+    /// </summary>
+    public OrderingPolicy Ordering
+    {
+        get => _ordering;
+        set => _ordering = value ?? throw new ArgumentNullException(nameof(value));
     }
 
     /// <summary>Registers a payload type with its event type name, so that agents and clients can send it and handle it.</summary>
@@ -79,6 +91,38 @@ public sealed class OagentsOptions
         return this;
     }
 
+    /// <summary>
+    /// Orders an event type's events: each agent handles the events of ordered topics that one agent publishes or sends it in
+    /// the order the sender staged them (ADR-0015).
+    /// </summary>
+    /// <param name="eventType">The event type name.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
+    /// <remarks>
+    /// <para>
+    /// Topics are unordered by default: durable messaging delivers events in any order, so handlers that don't need an order
+    /// shouldn't pay for one. An ordered topic costs a receiver that gets an event early a second journal write for it, and
+    /// holds each sender's later events back while an earlier one waits for a retry (<see cref="Ordering"/>).
+    /// </para>
+    /// <para>
+    /// An agent's events of all ordered topics for one receiver share a sequence, so they keep their order across topics. The
+    /// order is the sender's: events from different senders, from clients, events an agent sends itself, and events with a
+    /// <see cref="AgentEvent.DeliverAt"/>, which are handled at their time, aren't ordered. Each agent keeps its place in each
+    /// sequence it sends or receives, for as long as its state.
+    /// </para>
+    /// <para>
+    /// Send each event of an ordered topic once. The same event sent again, once its receiver has it, takes the next number,
+    /// which the receiver's inbox drops as a repeated delivery: the receiver then waits for that number until its gap times
+    /// out, and records it as missing.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddOrderedTopic(string eventType)
+    {
+        CheckEventType(eventType);
+        _orderedTopics.Add(eventType);
+        return this;
+    }
+
     /// <summary>Sets how the runtime retries the events of every handler of an agent type.</summary>
     /// <param name="agentType">The agent type.</param>
     /// <param name="policy">The policy.</param>
@@ -97,6 +141,9 @@ public sealed class OagentsOptions
         CheckEventType(eventType);
         return SetRetryPolicyFor(agentType, eventType, policy);
     }
+
+    /// <summary>Whether an event type's events are ordered.</summary>
+    internal bool IsOrdered(string eventType) => _orderedTopics.Contains(eventType);
 
     /// <summary>The policy for an agent type's handler of an event type: the handler's, the agent type's, or the default.</summary>
     internal RetryPolicy RetryPolicyFor(string agentType, string eventType) =>

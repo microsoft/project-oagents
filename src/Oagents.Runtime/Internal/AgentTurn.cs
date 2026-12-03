@@ -10,11 +10,12 @@ namespace Oagents.Runtime;
 /// would commit even if the handler then threw.
 /// </para>
 /// <para>
-/// What the turn alone can check, it checks where the handler stages the event, which can catch the exception: an agent
-/// sending itself the event it's handling, and two different events with one identity. Retrying can't change either, so a
-/// handler that lets the exception escape dead-letters its event. A different event with the identity of one the agent sent
-/// before, which isn't delivered yet, throws when the turn commits: the runtime then restarts the agent to discard the
-/// turn, and dead-letters the event.
+/// The turn checks each event where the handler stages it, which can catch the exception: an agent sending itself the event
+/// it's handling; two different events with one identity in the turn; and a different event with the identity of one the
+/// agent sent another agent before, which isn't delivered yet (<see cref="SentEvents"/>). Retrying can't change any of
+/// them, so a handler that lets the exception escape dead-letters its event. A different event with the identity of one the
+/// agent sent itself before, which it hasn't handled yet, throws when the turn commits, where the agent's own inbox sees
+/// it: the runtime then restarts the agent to discard the turn, and retries the event.
 /// </para>
 /// </remarks>
 internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext delivery, AgentEvent @event, int attempt, CancellationToken cancellationToken)
@@ -22,6 +23,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
 {
     private readonly List<Staged> _staged = [];
     private readonly Dictionary<MessageId, Staged> _byIdentity = [];
+    private readonly Dictionary<string, Staged> _byEvent = new(StringComparer.Ordinal);
 
     public override AgentId Agent => agent.Id;
 
@@ -58,11 +60,27 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         Send(agent.Id, outgoing with { DeliverAt = at });
     }
 
-    /// <summary>Stages the turn's events in the outbox, after the handler returned: the inbox's next journal write commits them.</summary>
-    public void Commit(IOutbox outbox)
+    /// <summary>
+    /// Stages the turn's events, after the handler returned: those for the agent itself in its own inbox, and the others with
+    /// the agent's sent events, for the outbox. The inbox's next journal write commits them.
+    /// </summary>
+    public void Commit(IOutbox outbox, SentEvents sent)
     {
+        List<OutgoingDelivery> outgoing = [];
         foreach (var staged in _staged)
         {
+            if (!staged.ToSelf)
+            {
+                outgoing.Add(new OutgoingDelivery(
+                    staged.Message.Envelope.MessageId,
+                    staged.EventKey,
+                    staged.Receiver,
+                    staged.Message.Envelope.Payload,
+                    staged.Event.DeliverAt,
+                    Ordered: staged.Event.DeliverAt is null && agent.Runtime.IsOrdered(staged.Event.Type)));
+                continue;
+            }
+
             try
             {
                 outbox.Send(staged.Message);
@@ -70,9 +88,19 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
             catch (InvalidOperationException exception)
             {
                 throw new InvalidOperationException(
-                    $"Agent '{agent.Id}' couldn't send event '{staged.Event.Id}' from '{staged.Event.Source}' to '{staged.Receiver}', as when a different event with that identity, which the agent sent before, isn't delivered yet: give each event an id of its own. {exception.Message}",
+                    $"Agent '{agent.Id}' couldn't send itself event '{staged.Event.Id}' from '{staged.Event.Source}', as when a different event with that identity, which it sent itself before, isn't handled yet: give each event an id of its own. {exception.Message}",
                     exception);
             }
+        }
+
+        // The checks where the handler staged them leave a conflict only with a redrive that ran while the handler waited.
+        try
+        {
+            sent.Send(outbox, outgoing);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new InvalidOperationException($"Agent '{agent.Id}' couldn't send the events it staged: give each event an id of its own. {exception.Message}", exception);
         }
     }
 
@@ -90,7 +118,8 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
 
     private Staged Message(AgentId receiver, AgentEvent outgoing)
     {
-        var message = EventEnvelopes.ToOutboxMessage(outgoing, receiver, agent.Runtime.Resolver.GetGrainId(receiver));
+        var grain = agent.Runtime.Resolver.GetGrainId(receiver);
+        var message = EventEnvelopes.ToOutboxMessage(outgoing, receiver, grain);
 
         // The delivery's identity names the receiver, so this is the agent sending itself the event it's handling.
         if (message.Envelope.MessageId == delivery.Message.Envelope.MessageId)
@@ -99,25 +128,33 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
                 $"Agent '{agent.Id}' is handling event '{outgoing.Id}' from '{outgoing.Source}', and an agent gets an event once: give a copy that it sends itself, such as to handle later, an id of its own.");
         }
 
-        return new Staged(receiver, outgoing, message);
+        return new Staged(receiver, outgoing, message, EventEnvelopes.EventKeyOf(outgoing), grain == agent.GrainId);
     }
 
-    // All of a call's events are checked before any is staged, so a call that throws stages none.
+    // All of a call's events are checked before any is staged, so a call that throws stages none. An event's source and id
+    // identify it, for every receiver: one identity, one event, until every delivery of it is done.
     private void Stage(Staged[] messages)
     {
         var added = new List<Staged>(messages.Length);
         foreach (var staged in messages)
         {
-            var id = staged.Message.Envelope.MessageId;
-            var earlier = _byIdentity.GetValueOrDefault(id) ?? added.Find(other => other.Message.Envelope.MessageId == id);
-            if (earlier is null)
-            {
-                added.Add(staged);
-            }
-            else if (!earlier.SameAs(staged))
+            var earlier = _byEvent.GetValueOrDefault(staged.EventKey) ?? added.Find(other => other.EventKey == staged.EventKey);
+            if (earlier is not null && !earlier.SameEvent(staged))
             {
                 throw new StagingException(
-                    $"Agent '{agent.Id}' already staged a different event '{staged.Event.Id}' from '{staged.Event.Source}' for '{staged.Receiver}': an event's source and id identify it, so give each event an id of its own.");
+                    $"Agent '{agent.Id}' already staged a different event '{staged.Event.Id}' from '{staged.Event.Source}': an event's source and id identify it, so give each event an id of its own.");
+            }
+
+            if (earlier is null && agent.Sent.TryGetPending(staged.EventKey, out var pending) && !pending.AsSpan().SequenceEqual(staged.Message.Envelope.Payload))
+            {
+                throw new StagingException(
+                    $"Agent '{agent.Id}' sent a different event '{staged.Event.Id}' from '{staged.Event.Source}' before, which isn't delivered yet: an event's source and id identify it, so give each event an id of its own.");
+            }
+
+            var id = staged.Message.Envelope.MessageId;
+            if (!_byIdentity.ContainsKey(id) && !added.Exists(other => other.Message.Envelope.MessageId == id))
+            {
+                added.Add(staged);
             }
         }
 
@@ -125,16 +162,14 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         {
             _staged.Add(staged);
             _byIdentity.Add(staged.Message.Envelope.MessageId, staged);
+            _byEvent.TryAdd(staged.EventKey, staged);
         }
     }
 
-    private sealed record Staged(AgentId Receiver, AgentEvent Event, OutboxMessage Message)
+    private sealed record Staged(AgentId Receiver, AgentEvent Event, OutboxMessage Message, string EventKey, bool ToSelf)
     {
-        // The same event for the same receiver, staged again, which the outbox would coalesce too.
-        public bool SameAs(Staged other) =>
-            Message.ReceiverId == other.Message.ReceiverId
-            && Message.Envelope.DeliverAt == other.Message.Envelope.DeliverAt
-            && Message.Envelope.Payload.AsSpan().SequenceEqual(other.Message.Envelope.Payload);
+        // The same event, whatever its receiver: the payload holds every attribute, the delivery time included.
+        public bool SameEvent(Staged other) => Message.Envelope.Payload.AsSpan().SequenceEqual(other.Message.Envelope.Payload);
     }
 }
 
@@ -145,14 +180,7 @@ internal sealed class AgentInboxHandler(AgentContext agent, IGrainContext grain)
 
     public ValueTask HandleAsync(IInboxHandlerContext context, CancellationToken cancellationToken)
     {
-        if (!EventEnvelopes.TryDecode(context.Message.Envelope, out var @event, out var error))
-        {
-            context.Fail(error);
-            agent.Runtime.Instruments.DeadLettered(agent.Id.Type, eventType: null, "unreadable");
-            return ValueTask.CompletedTask;
-        }
-
-        var instance = grain.GrainInstance ?? throw new InvalidOperationException($"Agent '{agent.Id}' has no instance to handle event '{@event.Id}'.");
-        return agent.HandleAsync(context, @event, instance, cancellationToken);
+        var instance = grain.GrainInstance ?? throw new InvalidOperationException($"Agent '{agent.Id}' has no instance to handle message '{context.Message.Envelope.MessageId}'.");
+        return agent.HandleAsync(context, instance, cancellationToken);
     }
 }

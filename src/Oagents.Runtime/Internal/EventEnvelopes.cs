@@ -19,8 +19,15 @@ internal static class EventEnvelopes
     /// <summary>The header that counts a retried event's attempts, in decimal: an event without it is at its first attempt.</summary>
     public const string AttemptHeader = "oagents-attempt";
 
+    /// <summary>The header that names the agent that sent an event of an ordered topic: its <see cref="AgentId"/>.</summary>
+    public const string SenderHeader = "oagents-sender";
+
+    /// <summary>The header that numbers an event of an ordered topic in its sender's sequence for its receiver, in decimal.</summary>
+    public const string SequenceHeader = "oagents-sequence";
+
     private const string AttemptSegment = "attempt-";
     private const string RedriveSegment = "redrive-";
+    private const string ReleaseSegment = "release";
 
     /// <summary>
     /// The identity of a delivery: the event's source and id, which identify it, and the receiving agent, since an outbox
@@ -33,6 +40,14 @@ internal static class EventEnvelopes
         var identity = Encoding.UTF8.GetBytes($"{@event.Source}\0{@event.Id}\0{receiver}");
         return MessageId.Create(Base64Url.EncodeToString(SHA256.HashData(identity)));
     }
+
+    /// <summary>
+    /// The key of an event, whatever its receivers: a digest of its source and id, which identify it, cut to 128 bits, which
+    /// is plenty for the events one agent has pending. While an agent has an event that isn't delivered yet, the key stands
+    /// for that event, and for no different one.
+    /// </summary>
+    public static string EventKeyOf(AgentEvent @event) =>
+        Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes($"{@event.Source}\0{@event.Id}")).AsSpan(0, 16));
 
     public static Envelope ToEnvelope(AgentEvent @event, AgentId receiver) => new()
     {
@@ -78,8 +93,9 @@ internal static class EventEnvelopes
     }
 
     /// <summary>
-    /// The copy of a dead-lettered delivery that an agent sends itself to handle its event again, at once and from its first
-    /// attempt. Its id is the first delivery's with <c>redrive-{ticks}</c> added, so each redrive is new to the agent's inbox.
+    /// The copy of a dead-lettered delivery that an agent sends itself to handle its event again, at once, from its first
+    /// attempt, and out of any ordered sequence, which moved on without it. Its id is the first delivery's with
+    /// <c>redrive-{ticks}</c> added, so each redrive is new to the agent's inbox.
     /// </summary>
     public static OutboxMessage RedriveOf(InboxMessage deadLetter, GrainId agent, DateTimeOffset now)
     {
@@ -89,6 +105,8 @@ internal static class EventEnvelopes
         {
             headers = new Dictionary<string, byte[]>(existing, StringComparer.Ordinal);
             headers.Remove(AttemptHeader);
+            headers.Remove(SenderHeader);
+            headers.Remove(SequenceHeader);
         }
 
         var first = WithoutSegment(WithoutSegment(envelope.MessageId.Key, AttemptSegment), RedriveSegment);
@@ -102,6 +120,67 @@ internal static class EventEnvelopes
             },
             ReceiverId = agent,
         };
+    }
+
+    /// <summary>
+    /// The copy of an event of an ordered topic that an agent held back, which it sends itself to handle once the event before
+    /// it is: its id is the held delivery's with <c>release</c> added, since the inbox took the held delivery already.
+    /// </summary>
+    public static OutboxMessage ReleaseOf(MessageId held, byte[] payload, byte[] sender, long sequence, GrainId agent) => new()
+    {
+        Envelope = new Envelope
+        {
+            MessageId = new MessageId(held.Key.CreateChildKey(ReleaseSegment)),
+            Subject = Subject,
+            Payload = payload,
+            Headers = SequenceHeaders(sender, sequence),
+        },
+        ReceiverId = agent,
+    };
+
+    /// <summary>The headers of an event of an ordered topic: its sender, and its number in the sender's sequence for its receiver.</summary>
+    public static Dictionary<string, byte[]> SequenceHeaders(byte[] sender, long sequence) => new(StringComparer.Ordinal)
+    {
+        [SenderHeader] = sender,
+        [SequenceHeader] = Encoding.ASCII.GetBytes(sequence.ToString(CultureInfo.InvariantCulture)),
+    };
+
+    /// <summary>
+    /// Reads an event's place in an ordered topic: its sender, and its number in the sender's sequence. An event without both
+    /// headers, or with a header that doesn't read, isn't ordered.
+    /// </summary>
+    public static bool TryGetSequence(Envelope envelope, [NotNullWhen(true)] out string? sender, out long sequence)
+    {
+        sender = null;
+        sequence = 0;
+        if (envelope.Headers is not { } headers
+            || !headers.TryGetValue(SenderHeader, out var senderBytes)
+            || !headers.TryGetValue(SequenceHeader, out var sequenceBytes)
+            || !long.TryParse(sequenceBytes, NumberStyles.None, CultureInfo.InvariantCulture, out sequence)
+            || sequence < 1)
+        {
+            sequence = 0;
+            return false;
+        }
+
+        try
+        {
+            sender = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(senderBytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            sequence = 0;
+            return false;
+        }
+
+        if (!AgentId.TryParse(sender, out _))
+        {
+            sender = null;
+            sequence = 0;
+            return false;
+        }
+
+        return true;
     }
 
     public static bool TryDecode(Envelope envelope, [NotNullWhen(true)] out AgentEvent? @event, [NotNullWhen(false)] out string? error)

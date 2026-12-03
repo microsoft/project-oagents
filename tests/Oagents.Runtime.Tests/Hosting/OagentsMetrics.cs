@@ -40,6 +40,14 @@ public sealed class OagentsMetrics : IDisposable
 
     public ConcurrentQueue<Measurement> Measurements { get; } = new();
 
+    /// <summary>Reads the gauges now, and returns their measurements whose tags include every given tag.</summary>
+    public Measurement[] Observe(string instrument, params (string Name, string Value)[] tags)
+    {
+        var before = Measurements.Count;
+        _listener.RecordObservableInstruments();
+        return [.. Measurements.Skip(before).Where(measurement => measurement.Instrument == instrument && tags.All(tag => measurement.Tag(tag.Name) == tag.Value))];
+    }
+
     /// <summary>The measurements of an instrument whose tags include every given tag.</summary>
     public Measurement[] Of(string instrument, params (string Name, string Value)[] tags) =>
         [.. Measurements.Where(measurement => measurement.Instrument == instrument && tags.All(tag => measurement.Tag(tag.Name) == tag.Value))];

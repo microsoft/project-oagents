@@ -55,6 +55,12 @@ internal sealed class AgentRuntime
     /// <summary>The policy for an agent type's handler of an event type.</summary>
     public RetryPolicy RetryPolicyFor(string agentType, string eventType) => _options.RetryPolicyFor(agentType, eventType);
 
+    /// <summary>How agents keep ordered topics in order.</summary>
+    public OrderingPolicy Ordering => _options.Ordering;
+
+    /// <summary>Whether an event type's events are ordered.</summary>
+    public bool IsOrdered(string eventType) => _options.IsOrdered(eventType);
+
     /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
     public AgentEvent CreateEvent<T>(T payload, string source, string? subject)
         where T : notnull

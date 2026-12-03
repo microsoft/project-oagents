@@ -46,7 +46,10 @@ public interface IHandleRequest<in TRequest, TResponse>
 /// handler throws, none of them do. An event that the runtime puts in an envelope, from a payload, is caused by
 /// <see cref="Event"/>: the runtime sets its <see cref="AgentEvent.CausationId"/> to <see cref="Event"/>'s id, carries over
 /// the correlation, or starts one with <see cref="Event"/>'s id, and carries over the tenant, session, actor and trace. An
-/// event passed in its envelope is staged as it is, so staging the same event again delivers it once.
+/// event passed in its envelope is staged as it is, so staging the same event again delivers it once. Its source and id
+/// identify it: a different event with the identity of one the handler staged, or that the agent sent and isn't delivered
+/// yet, throws <see cref="InvalidOperationException"/> where it's staged, which the handler can catch; if it doesn't, the
+/// handled event is dead-lettered, since retrying it can't help.
 /// </remarks>
 public abstract class EventContext
 {
@@ -74,6 +77,7 @@ public abstract class EventContext
 
     /// <summary>Stages an event to publish on the topic of its type and <see cref="AgentEvent.Subject"/>.</summary>
     /// <param name="event">The event, in its envelope.</param>
+    /// <exception cref="InvalidOperationException">A different event has the event's identity, and isn't delivered yet.</exception>
     public abstract void Publish(AgentEvent @event);
 
     /// <summary>Stages an event to send to one agent.</summary>
@@ -86,6 +90,7 @@ public abstract class EventContext
     /// <summary>Stages an event to send to one agent.</summary>
     /// <param name="target">The agent.</param>
     /// <param name="event">The event, in its envelope.</param>
+    /// <exception cref="InvalidOperationException">A different event has the event's identity, and isn't delivered yet.</exception>
     public abstract void Send(AgentId target, AgentEvent @event);
 }
 

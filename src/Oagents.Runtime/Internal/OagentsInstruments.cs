@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 
 namespace Oagents.Runtime;
@@ -24,10 +25,19 @@ internal sealed class OagentsInstruments
     private readonly Histogram<double> _age;
     private readonly Counter<long> _backpressured;
     private readonly Counter<long> _deadLetterOperations;
+    private readonly Counter<long> _gaps;
+    private readonly TimeProvider _time;
 
-    public OagentsInstruments(IMeterFactory meters)
+    // The agents that hold events of ordered topics, or wait for one, which the gauges read; and every agent type that has,
+    // which they report as 0 when none does.
+    private readonly ConcurrentDictionary<OrderedStreams, byte> _ordered = new();
+    private readonly ConcurrentDictionary<string, byte> _orderedTypes = new(StringComparer.Ordinal);
+
+    public OagentsInstruments(IMeterFactory meters, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(meters);
+        ArgumentNullException.ThrowIfNull(time);
+        _time = time;
         Meter = meters.Create(MeterName);
         _handled = Meter.CreateCounter<long>(
             "oagents.events.handled",
@@ -51,6 +61,20 @@ internal sealed class OagentsInstruments
             "oagents.dead_letters.operations",
             "{operation}",
             "Dead letters redriven or discarded.");
+        _gaps = Meter.CreateCounter<long>(
+            "oagents.ordered.gaps",
+            "{gap}",
+            "Gaps in ordered topics that closed: filled, when the missing event arrived, or timed_out, when the agent gave up on it.");
+        Meter.CreateObservableGauge(
+            "oagents.ordered.held",
+            ObserveHeld,
+            "{event}",
+            "Events of ordered topics that active agents hold until the ones their senders numbered before them are done.");
+        Meter.CreateObservableGauge(
+            "oagents.ordered.gap_age",
+            ObserveGapAge,
+            "s",
+            "How long the oldest gap in an active agent's ordered topics has waited for its missing event, by agent type.");
     }
 
     public Meter Meter { get; }
@@ -76,4 +100,42 @@ internal sealed class OagentsInstruments
     // The operation is redrive or discard.
     public void DeadLetterOperation(string agentType, string operation) =>
         _deadLetterOperations.Add(1, new(AgentTypeTag, agentType), new(OperationTag, operation));
+
+    // The outcome is filled or timed_out.
+    public void Gap(string agentType, string outcome) => _gaps.Add(1, new(AgentTypeTag, agentType), new(OutcomeTag, outcome));
+
+    /// <summary>Has the gauges read an agent's reorder buffer, while it holds events or waits for one.</summary>
+    public void Track(OrderedStreams streams)
+    {
+        _orderedTypes.TryAdd(streams.AgentType, 0);
+        _ordered.TryAdd(streams, 0);
+    }
+
+    public void Untrack(OrderedStreams streams) => _ordered.TryRemove(streams, out _);
+
+    private IEnumerable<Measurement<long>> ObserveHeld()
+    {
+        var held = _orderedTypes.Keys.ToDictionary(type => type, _ => 0L, StringComparer.Ordinal);
+        foreach (var streams in _ordered.Keys)
+        {
+            held[streams.AgentType] = held.GetValueOrDefault(streams.AgentType) + streams.HeldCount;
+        }
+
+        return held.Select(entry => new Measurement<long>(entry.Value, new KeyValuePair<string, object?>(AgentTypeTag, entry.Key)));
+    }
+
+    private IEnumerable<Measurement<double>> ObserveGapAge()
+    {
+        var now = _time.GetUtcNow();
+        var ages = _orderedTypes.Keys.ToDictionary(type => type, _ => 0d, StringComparer.Ordinal);
+        foreach (var streams in _ordered.Keys)
+        {
+            if (streams.OldestGap is { } since)
+            {
+                ages[streams.AgentType] = Math.Max(ages.GetValueOrDefault(streams.AgentType), Math.Max((now - since).TotalSeconds, 0));
+            }
+        }
+
+        return ages.Select(entry => new Measurement<double>(entry.Value, new KeyValuePair<string, object?>(AgentTypeTag, entry.Key)));
+    }
 }
