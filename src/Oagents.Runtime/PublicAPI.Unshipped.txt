@@ -1,0 +1,41 @@
+#nullable enable
+Oagents.Agent
+Oagents.Agent.Agent(Oagents.AgentContext! context) -> void
+Oagents.Agent.Context.get -> Oagents.AgentContext!
+Oagents.AgentAttribute
+Oagents.AgentAttribute.AgentAttribute(string! type) -> void
+Oagents.AgentAttribute.Type.get -> string!
+Oagents.AgentContext
+Oagents.AgentContext.Id.get -> Oagents.AgentId
+Oagents.AgentContext.Logger.get -> Microsoft.Extensions.Logging.ILogger!
+Oagents.AgentContext.Publish(Oagents.AgentEvent! event) -> void
+Oagents.AgentContext.Publish<TEvent>(TEvent event, string? subject = null) -> void
+Oagents.AgentContext.Schedule(Oagents.AgentEvent! event, System.DateTimeOffset at) -> void
+Oagents.AgentContext.Schedule<TEvent>(TEvent event, System.DateTimeOffset at) -> void
+Oagents.AgentContext.Send(Oagents.AgentId target, Oagents.AgentEvent! event) -> void
+Oagents.AgentContext.Send<TEvent>(Oagents.AgentId target, TEvent event) -> void
+Oagents.AgentContext.Source.get -> string!
+Oagents.AgentContext.State.get -> Oagents.AgentState!
+Oagents.AgentContext.Time.get -> System.TimeProvider!
+Oagents.AgentState
+Oagents.AgentState.GetOrAddDictionary<TKey, TValue>(string! name) -> Orleans.Durable.Journaling.IDurableDictionary<TKey, TValue>!
+Oagents.AgentState.GetOrAddList<T>(string! name) -> Orleans.Durable.Journaling.IDurableList<T>!
+Oagents.AgentState.GetOrAddLog<T>(string! name) -> Orleans.Durable.Journaling.IDurableLog<T>!
+Oagents.AgentState.GetOrAddQueue<T>(string! name) -> Orleans.Durable.Journaling.IDurableQueue<T>!
+Oagents.AgentState.GetOrAddSet<T>(string! name) -> Orleans.Durable.Journaling.IDurableSet<T>!
+Oagents.AgentState.GetOrAddValue<T>(string! name) -> Orleans.Durable.Journaling.IDurableValue<T>!
+Oagents.Hosting.OagentsHostingExtensions
+Oagents.Hosting.OagentsOptions
+Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
+Oagents.Hosting.OagentsOptions.ClusterName.set -> void
+Oagents.Hosting.OagentsOptions.OagentsOptions() -> void
+Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -> Oagents.Hosting.OagentsOptions!
+Oagents.Runtime.IAgentGrain
+Oagents.Runtime.IAgentIdResolver
+Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Runtime.GrainId
+Oagents.Runtime.IAgentIdResolver.TryGetAgentId(Orleans.Runtime.GrainId grainId, out Oagents.AgentId agent) -> bool
+Oagents.Runtime.IDeclarativeAgentTypes
+Oagents.Runtime.IDeclarativeAgentTypes.Contains(string! agentType) -> bool
+static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
+static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
