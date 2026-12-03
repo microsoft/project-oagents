@@ -14,7 +14,7 @@ Oagents vNext records its architecture decisions as ADRs. The [design plan's dec
 
 | ADR | Decision | Status | Confirmation |
 |---|---|---|---|
-| [ADR-0001](0001-durable-first.md) | Durable-first: `net11.0` and `Microsoft.Orleans.Durable` | Accepted | Phase 0 go/no-go (P0-10) |
+| [ADR-0001](0001-durable-first.md) | Durable-first: `net11.0` and `Microsoft.Orleans.Durable` | Accepted | Phase 0 review (P0-10): go, [review](../04-phase-0-review.md) |
 | [ADR-0002](0002-release-alignment.md) | Previews on `net11.0`, 1.0 on .NET 12 LTS | Proposed | Orleans.Durable's stable release plan |
 | [ADR-0003](0003-mei-core-and-maf-bridge.md) | `Microsoft.Extensions.AI` core with a bidirectional MAF bridge | Accepted | MAF bridge (P2-12) |
 | [ADR-0004](0004-per-topic-transports.md) | Per-topic transports, durable messaging by default | Accepted | Spike S2 (P0-04), [findings](../../../spikes/S2-Messaging/FINDINGS.md) |

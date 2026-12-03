@@ -1,6 +1,6 @@
 # ADR-0001: Durable-first on `Microsoft.Orleans.Durable`
 
-- **Status:** Accepted, subject to the Phase 0 go/no-go (P0-10)
+- **Status:** Accepted; confirmed by the [Phase 0 review](../04-phase-0-review.md) (P0-10) on 2026-12-03: go
 - **Date:** 2026-12-02
 - **Decision log:** D1 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-01 (toolchain, done), spikes P0-03 … P0-09, P0-10 (go/no-go)
@@ -33,3 +33,10 @@ vNext is built durable-first: it targets `net11.0` and builds on `Microsoft.Orle
 ## Confirmation
 
 P0-10 consolidates spikes S1–S7 (P0-03 … P0-09) into a go/no-go. If the answer is no, a new ADR supersedes this one with the documented fallback, stable-first. Revisit also if the direction or timeline of Orleans.Durable changes materially.
+
+**The Phase 0 review (2026-12-03): go.** The spikes met all their acceptance criteria on `Microsoft.Orleans.Durable` `10.0.0-nightly.20261130.2.alpha.1`, and none of the 21 problems they found in Orleans blocks D1: each has a workaround in Oagents or a design rule that avoids it. The [review](../04-phase-0-review.md) records:
+
+- the evidence, spike by spike;
+- the conditions that keep the go valid: a narrow surface of Orleans.Durable in application code, deliberate upgrades, stable persisted names, upstream engagement, and packages on NuGet before Oagents' first preview;
+- when to reopen D1;
+- what the fallback, stable-first, would take. It gets more expensive with every application built on Oagents.
