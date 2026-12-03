@@ -1,0 +1,58 @@
+using Microsoft.Extensions.Options;
+using Oagents.Hosting;
+
+namespace Oagents.Runtime;
+
+/// <summary>What every agent and client in a process shares: the registered event types, subscriptions, ids and clock.</summary>
+internal sealed class AgentRuntime
+{
+    public AgentRuntime(IOptions<OagentsOptions> options, IAgentIdResolver resolver, TimeProvider time)
+    {
+        var value = options.Value;
+        try
+        {
+            ClientSource = $"{AgentId.SourceScheme}://{value.ClusterName}/client";
+            _ = new AgentId("cluster", "check").ToSource(value.ClusterName);
+        }
+        catch (ArgumentException)
+        {
+            throw new OptionsValidationException(
+                nameof(OagentsOptions),
+                typeof(OagentsOptions),
+                [$"OagentsOptions.ClusterName '{value.ClusterName}' isn't a DNS subdomain, such as 'prod' or 'oagents.eu-west'."]);
+        }
+
+        ClusterName = value.ClusterName;
+        EventTypes = new EventTypeMap(value.EventTypes);
+        Subscriptions = new SubscriptionTable(value.Subscriptions);
+        Resolver = resolver;
+        Time = time;
+    }
+
+    public string ClusterName { get; }
+
+    /// <summary>The source of the events that a client creates from payloads: <c>oagents://{cluster}/client</c>.</summary>
+    public string ClientSource { get; }
+
+    public EventTypeMap EventTypes { get; }
+
+    public SubscriptionTable Subscriptions { get; }
+
+    public IAgentIdResolver Resolver { get; }
+
+    public TimeProvider Time { get; }
+
+    /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
+    public AgentEvent CreateEvent<T>(T payload, string source, string? subject)
+        where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        var eventType = EventTypes.Get<T>();
+        var now = Time.GetUtcNow();
+        return AgentEvent.Create(Guid.CreateVersion7(now).ToString(), eventType.Name, source, payload, eventType.JsonTypeInfo) with
+        {
+            Time = now,
+            Subject = subject,
+        };
+    }
+}

@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.11 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start; v0.11 records the Phase 0 review (P0-10): the epic's exit criteria follow the ADR process, P1-02 keeps application code's Orleans.Durable surface narrow, PX-03 starts from the performance baseline, and the conventions add Orleans upgrades and the baseline
+> **Status:** Draft v0.12 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start; v0.11 records the Phase 0 review (P0-10): the epic's exit criteria follow the ADR process, P1-02 keeps application code's Orleans.Durable surface narrow, PX-03 starts from the performance baseline, and the conventions add Orleans upgrades and the baseline; v0.12 records what P1-02 built and what it leaves to P1-03, P1-05, P1-06, P1-08 and P1-12
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is an issue on the project, kept outside this repository, whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys.
 
@@ -379,8 +379,9 @@ The programming model for code-defined agents.
 
 **Scope**
 - `Agent` base class on a grain with `IDurableStateManager`; `AgentContext` (state, publish, send, schedule, logger, clock).
-- Turn semantics: non-reentrant by default, interleaving opt-in for read-only queries.
+- Turn semantics: an agent handles one event at a time. Requests, and their opt-in interleaving for read-only queries, come with direct calls (P1-08).
 - Handler commit rule: async work first, then stage state + outgoing events → one journal write.
+- Payload types register with their event type names, and type subscriptions are declared in code (`OagentsOptions.AddEventType`, `Subscribe`), until the source generator (P1-03) emits them and the subscription registry (P1-05) adds the other kinds. `IAgentClient` publishes and sends from outside the agents, straight into their inboxes.
 - `IAgentIdResolver` for code-defined vs declarative grain types; a type name is one or the other, never both.
 - The JSON journal's configuration registers metadata for the state manager's own journaled types (`string`, `uint`, `DateTime`): without Durable Jobs, no grain activates otherwise (spike S5, upstream issue 1).
 - Budget journal size for non-ASCII text, which Orleans' JSON journal escapes whatever its encoder: up to three times its UTF-8 size (spike S5, upstream issue 2).
@@ -399,7 +400,7 @@ Design: §4.4
 No reflection on the hot path; AOT/trim friendly.
 
 **Scope**
-- Incremental generator: handler dispatch tables, `[Agent]` / `[Subscribe]` / `[EventType]` metadata, event-type registration, JSON Schema emission.
+- Incremental generator: `[Agent]` / `[Subscribe]` / `[EventType]` metadata, the event-type and subscription registrations that P1-02 takes from code, JSON Schema emission. P1-02 already dispatches without reflection, by type checks on registered payload types; generated dispatch tables only if a benchmark asks for them.
 - Analyzers for invalid handler signatures and for event type names that break the naming convention (D20).
 
 **Acceptance criteria**
@@ -445,8 +446,8 @@ Design: §4.3
 The default, effectively-once transport.
 
 **Scope**
-- Publish → resolve subscribers → stage outbox messages (delivery ID = event ID + subscriber); inbox dedup; dead letters (API + metrics) with redrive; `DeliverAt` scheduled delivery.
-- Handler-failure containment (ADR-0004, spike S2): the dispatcher never lets an exception reach the inbox. It completes the delivery and sends the agent a delayed copy with an attempt header in the same journal write, then dead-letters the message alone after the last attempt; per-handler retry policy (attempts, backoff of at least 1 s); permanent failures dead-lettered at once.
+- Publish → resolve subscribers → stage outbox messages (delivery ID = event ID + subscriber); inbox dedup; dead letters (API + metrics) with redrive; `DeliverAt` scheduled delivery. P1-02 does the first steps for type subscriptions declared in code: one message per subscriber, whose id digests the event's source and id and the subscriber, deduplicated by the inbox, with `DeliverAt` honoured; this item routes through P1-05's tables and adds the dead-letter API, metrics and redrive.
+- Handler-failure containment (ADR-0004, spike S2), which replaces P1-02's default (an exception fails the activation, which discards the turn, and the inbox delivers the event again): the dispatcher never lets an exception reach the inbox. That includes a turn whose commit fails: an event that reuses the identity of a different one the agent sent before, which isn't delivered yet, can only be refused before the turn stages anything, so the runtime keeps the identities of its undelivered messages (the outbox's retirement callbacks tell when they go) and checks them where the handler stages an event. It completes the delivery and sends the agent a delayed copy with an attempt header in the same journal write, then dead-letters the message alone after the last attempt; per-handler retry policy (attempts, backoff of at least 1 s); permanent failures dead-lettered at once.
 - Backpressure as an alarm: `MaxCapacity` sized for bursts, metrics and an alert on backpressure retries, inbox depth and message age exported for alerts. Spike S4 found inbox depth a poor scaling signal (P5-03).
 - A deliberate deduplication window. The inbox keeps a record of every message it processed, about 100 bytes each in the JSON journal, for one to two `DeduplicationWindow`s: 7 to 14 days by default. Every snapshot rewrites them all, so a busy agent's state grows with its traffic (spike S4). Set the window just above `OutboxRetryTimeout`, which it must exceed, and measure a busy agent's state.
 - Payload-once fan-out through an outbox message source for large fan-outs; measure its journal cost against S2's 16 KB per event at ten subscribers.
@@ -482,7 +483,8 @@ Design: §4.6
 Request/response between agents.
 
 **Scope**
-- `Ask<TReq,TRes>` as a plain grain call with deadlines and cancellation; durable child calls inside durable tasks; error model.
+- `Ask<TReq,TRes>` as a plain grain call with deadlines and cancellation, on `IAgentGrain`, and `IAgentClient.AskAsync`; durable child calls inside durable tasks; error model.
+- Requests wait for the agent's turn: Orleans' inbox runs handlers outside its request scheduling, so a request could otherwise run while a handler awaits (P1-02). Read-only queries can opt into interleaving.
 
 **Acceptance criteria**
 - [ ] Tests for timeouts, cancellation propagation and a crash during a durable call
@@ -546,7 +548,7 @@ Design: §12
 Deterministic tests for every later phase.
 
 **Scope**
-- Test host on the Orleans in-process test cluster with volatile journal storage; fake and replay chat clients; journal and event assertions; fake `TimeProvider`; chaos helpers (kill a silo).
+- Test host on the Orleans in-process test cluster with volatile journal storage, starting from P1-02's test cluster, which records every journal write (`tests/Oagents.Runtime.Tests/Hosting`); fake and replay chat clients; journal and event assertions; fake `TimeProvider`; chaos helpers (kill a silo).
 
 **Acceptance criteria**
 - [ ] Used by all runtime tests and documented

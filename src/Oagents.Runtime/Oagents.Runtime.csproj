@@ -2,11 +2,17 @@
 
   <PropertyGroup>
     <Description>The Oagents runtime on Microsoft Orleans: agents as durable virtual actors with journaled state, topic routing and effectively-once messaging.</Description>
+    <!-- RS0026: overloads that differ in their required parameters each take an optional argument, as the BCL's do. -->
+    <NoWarn>$(NoWarn);RS0026</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.Sdk" />
     <PackageReference Include="Microsoft.Orleans.Durable" />
+    <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
   <ItemGroup>

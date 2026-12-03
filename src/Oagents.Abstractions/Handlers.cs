@@ -37,8 +37,10 @@ public interface IHandleRequest<in TRequest, TResponse>
 /// <summary>What a handler knows about the event it handles, and the operations it stages.</summary>
 /// <remarks>
 /// The runtime implements this. Staged operations take effect when the handler returns, with its state changes: if the
-/// handler throws, none of them do. Each outgoing event is caused by <see cref="Event"/>: the runtime sets its
-/// <see cref="AgentEvent.CausationId"/>, and carries over the correlation, tenant, session and trace.
+/// handler throws, none of them do. An event that the runtime puts in an envelope, from a payload, is caused by
+/// <see cref="Event"/>: the runtime sets its <see cref="AgentEvent.CausationId"/> to <see cref="Event"/>'s id, carries over
+/// the correlation, or starts one with <see cref="Event"/>'s id, and carries over the tenant, session, actor and trace. An
+/// event passed in its envelope is staged as it is, so staging the same event again delivers it once.
 /// </remarks>
 public abstract class EventContext
 {
