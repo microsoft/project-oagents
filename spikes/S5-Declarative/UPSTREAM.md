@@ -6,6 +6,8 @@ Problems that spike S5 found in `Microsoft.Orleans.Durable` `…alpha.1` (dotnet
 
 ## 1. JSON journal: without Durable Jobs, no grain can activate until the app adds metadata for Orleans' own types
 
+*Already reported as dotnet/orleans#11499; P0-10 adds there, as a comment, why applications with Durable Jobs don't notice it.*
+
 **Repro:** `JournalTests.JournalingWithoutDurableJobsActivatesNoGrainUntilTheAppAddsOrleansOwnTypes`.
 - The silos call `AddJournaling()`, whose default format is JSON Lines.
 - The application registers, with `JsonJournalOptions.AddTypeInfoResolver`, a source-generated context for every type its grains journal.

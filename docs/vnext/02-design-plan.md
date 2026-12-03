@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.13 — for iteration together · **Date:** 2026-12-03 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5); v0.9 folds in spike S3: provisional fragments and an authoritative commit, native resume vs AG-UI attach, keep-alives on reads (§5.1, §16); v0.10 folds in spike S4: Kubernetes deployment validated, failure detection for frozen nodes, scaling on saturation rather than backlog, the OTLP metrics pipeline, Redis journals' memory, inbox deduplication records (§9, §10, §16); v0.11 folds in spike S5: declarative agents registered at runtime on one generic grain, content-addressed versions, sessions pinned to a copy, YAML 1.2 and a schema generated from the C# model (§4.1, §7, §8, §16); v0.12 folds in spike S6: D6 decided, CEL for every expression on Celly ([ADR-0006](adr/0006-expression-language.md)), expressions typed by schemas, bounded and deterministic, MAF's Power Fx translated on import (§4.3, §4.8, §7, §8, §15, §16); v0.13 folds in spike S7: MAF's durable extension scenarios on the turn engine, durable tools and long-running tools that park a turn while the agent answers other messages, one signal occurrence per approval or human task, closed at its deadline in a step that honours the decisions its API took, and one reply streaming per session at a time (§5.1, §5.2, §6.5, §16)
+> **Status:** Draft v0.14 — for iteration together · **Date:** 2026-12-03 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5); v0.9 folds in spike S3: provisional fragments and an authoritative commit, native resume vs AG-UI attach, keep-alives on reads (§5.1, §16); v0.10 folds in spike S4: Kubernetes deployment validated, failure detection for frozen nodes, scaling on saturation rather than backlog, the OTLP metrics pipeline, Redis journals' memory, inbox deduplication records (§9, §10, §16); v0.11 folds in spike S5: declarative agents registered at runtime on one generic grain, content-addressed versions, sessions pinned to a copy, YAML 1.2 and a schema generated from the C# model (§4.1, §7, §8, §16); v0.12 folds in spike S6: D6 decided, CEL for every expression on Celly ([ADR-0006](adr/0006-expression-language.md)), expressions typed by schemas, bounded and deterministic, MAF's Power Fx translated on import (§4.3, §4.8, §7, §8, §15, §16); v0.13 folds in spike S7: MAF's durable extension scenarios on the turn engine, durable tools and long-running tools that park a turn while the agent answers other messages, one signal occurrence per approval or human task, closed at its deadline in a step that honours the decisions its API took, and one reply streaming per session at a time (§5.1, §5.2, §6.5, §16); v0.14 records the Phase 0 review: a go on D1, the performance baseline and the upstream issues (§14, §15, §16, §17)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Companions:** [`03-implementation-plan.md`](03-implementation-plan.md) (backlog) · [`adr/`](adr/README.md) (architecture decision records)
 
@@ -517,6 +517,8 @@ A migration guide and a `LegacyEvent` payload (type + dictionary) ease porting.
 | **5 · Kubernetes platform** *(starts alongside Phase 1)* | Helm, operator + CRDs + webhooks, KEDA, NetworkPolicies, workload identity + agent tokens, agentgateway integration, agent-sandbox integration, dashboards + alerts, upgrade/drain runbooks, chaos tests | Marketing sample runs on kind with one command and deploys to AKS with `azd up`, with autoscaling, policies and dashboards |
 | **6 · Interop & multi-language** | A2A 1.0 server/client (signed agent cards from definitions), OpenAI Responses + AG-UI endpoints, agents exposed via MCP, kagent interop, worker protocol v1 (A2A-first) + Python worker prototype, AsyncAPI export | An external A2A agent (e.g., from kagent) and a Python worker take part in the marketing campaign |
 
+**Phase 0 is complete.** The [Phase 0 review](04-phase-0-review.md) decided go on D1, and the [performance baseline](performance-baseline.md) is the reference that later phases measure against.
+
 Docs, samples, performance and chaos testing, and security reviews are part of every phase.
 
 ### 14.1 The canonical sample: marketing, end to end
@@ -541,11 +543,11 @@ The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManag
 
 Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after its ID (ADR-0001 records D1). Decided items are **Accepted**, and the recommended defaults are **Proposed**.
 
-**Decision log (2026-12-02):**
+**Decision log (2026-12-02; D1's go/no-go on 2026-12-03):**
 
 | ID | Decided |
 |---|---|
-| **[D1](adr/0001-durable-first.md)** | ✅ **Durable-first** — `net11.0` + `Microsoft.Orleans.Durable` behind a thin Oagents seam; Phase-0 spikes are the go/no-go |
+| **[D1](adr/0001-durable-first.md)** | ✅ **Durable-first** — `net11.0` + `Microsoft.Orleans.Durable` behind a thin Oagents seam; **go** after the [Phase 0 review](04-phase-0-review.md) of spikes S1–S7, which also records when to reopen it and what the stable-first fallback (D1-b) would take |
 | **[D3](adr/0003-mei-core-and-maf-bridge.md)** | ✅ **Core on `Microsoft.Extensions.AI`** + bidirectional MAF bridge |
 | **[D6](adr/0006-expression-language.md)** | ✅ **CEL for every expression**, evaluated by Celly behind an Oagents interface; MAF's Power Fx is translated on import; spike S6 ([findings](../../spikes/S6-Expressions/FINDINGS.md)) |
 | **[D12](adr/0012-cel-policies.md)** | ✅ **Built-in CEL policies at runtime**, on the engine of D6; Kyverno or OPA optional at admission; spike S6 confirmed the .NET engine |
@@ -586,7 +588,7 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 
 | Risk | Mitigation |
 |---|---|
-| Orleans.Durable is alpha, `net11.0`-only, not yet on NuGet (consolidated 2026-11-21; Durable Tasks landed 2026-11-20); APIs and formats may change | Thin seam; pinned nightly; Phase-0 go/no-go; upstream engagement; documented fallback (D1-b) |
+| Orleans.Durable is alpha, `net11.0`-only, not yet on NuGet (consolidated 2026-11-21; Durable Tasks landed 2026-11-20); APIs and formats may change | A narrow surface of Orleans.Durable in application code; a pinned nightly, upgraded deliberately; go after the [Phase 0 review](04-phase-0-review.md), with its conditions and its triggers to reopen D1; upstream issues filed (P0-10); the fallback (D1-b) documented in the review |
 | Durable messaging gives no ordering guarantee | Order-tolerant handlers by default; opt-in ordered topics (sequence numbers + journaled reorder buffer + gap timeout), validated in S2 |
 | A handler exception in Orleans durable messaging dead-letters every message due with it; backpressure collapses throughput (spike S2) | The dispatcher contains handler failures (delayed self-sent retries, then a dead letter for that message alone); backpressure as an alarm and a KEDA signal; upstream issues filed (P0-10) |
 | The Orleans NATS JetStream provider is alpha: silent loss of rejected publishes, stalls, slow crash recovery, no dead letters, no replay (spike S2) | `durable` default; `stream` experimental until fixed upstream or replaced by an Oagents JetStream integration (P1-07); the journal tap on a NATS.Net stream of its own |
@@ -612,6 +614,7 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 
 ## 17. Next steps
 
-1. Finish reviewing this plan and the analysis; mark up anything you disagree with.
-2. Remaining decisions default to the recommendations in §15 unless you revisit them; spike S6 settled D6 ([ADR-0006](adr/0006-expression-language.md)).
-3. The backlog lives in [`03-implementation-plan.md`](03-implementation-plan.md), and the decisions are recorded as ADRs in [`adr/`](adr/README.md).
+1. Phase 0 is complete: the [Phase 0 review](04-phase-0-review.md) decided go on D1. Phase 1 (the core runtime) starts, with Phase 5 (Kubernetes) alongside, and the marketing sample's stage 1 (PM-02) as its acceptance test.
+2. Remaining decisions default to the recommendations in §15 unless you revisit them; each Proposed ADR names the item that confirms it.
+3. The backlog lives in [`03-implementation-plan.md`](03-implementation-plan.md), the decisions are recorded as ADRs in [`adr/`](adr/README.md), and the [performance baseline](performance-baseline.md) is the reference that later phases measure against.
+4. Keep marking up anything you disagree with: this plan stays a draft for iteration.

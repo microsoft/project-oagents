@@ -57,6 +57,8 @@ With the default `InboxRetryTimeout` of 6 hours, one poison message stops the gr
 
 ## 4. NATS streams: throughput stalls at one batch per 10 s once a batch is unacknowledged
 
+*Already reported as dotnet/orleans#11572, with the same analysis; P0-10 adds these measurements there as a comment.*
+
 **Repro:** the stream rows of `Benchmarks.FanOut`: default `BatchSize` against `BatchSize` 1,000.
 
 **Result:** under a burst, a partition delivers about 100 messages every 10 s, about 10 events/s. The provider sets the consumer's `MaxAckPending` to `BatchSize` (100) and acknowledges messages only when `SimpleQueueCache` purges a bucket, a tenth of the cache (409 messages by default), after every subscription has moved past it. With 100 messages unacknowledged, the next `FetchNoWaitAsync(Expires = 10 s)` waits out its full expiry, and the pulling agent purges, and so acknowledges, only after it returns. With one topic and ten subscribers, a burst of 900 events was delivered at 111 deliveries/s, with p99 latency of 81 s; raising `BatchSize` to 1,000 removes the stall (42,331 deliveries/s, p99 112 ms).

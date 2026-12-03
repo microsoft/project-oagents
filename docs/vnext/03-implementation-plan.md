@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.10 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start
+> **Status:** Draft v0.11 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start; v0.11 records the Phase 0 review (P0-10): the epic's exit criteria follow the ADR process, P1-02 keeps application code's Orleans.Durable surface narrow, PX-03 starts from the performance baseline, and the conventions add Orleans upgrades and the baseline
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is an issue on the project, kept outside this repository, whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys.
 
@@ -13,6 +13,8 @@
 - **Area labels:** `area:runtime`, `area:ai`, `area:workflows`, `area:declarative`, `area:k8s`, `area:observability`, `area:interop`, `area:security`, `area:devex`, `area:docs`; plus `spike` and `adr` where relevant.
 - **Design references** (`Design: §4.3`) point to sections of `02-design-plan.md`.
 - **Decision records:** architecture decisions are ADRs in [`adr/`](adr/README.md), numbered after their decision IDs (ADR-0020 records D20); cite them as ADR-NNNN.
+- **Orleans upgrades:** the pinned nightly build is upgraded deliberately, in a pull request of its own that runs the whole solution, the spikes included, and the kind workflow ([Phase 0 review](04-phase-0-review.md#3-conditions-of-the-go)).
+- **Performance:** an item that productizes a path the [performance baseline](performance-baseline.md) measured runs the same scenario on the product and compares.
 - **Definition of done** for every task: code + tests (unit and, where relevant, integration on the in-process test cluster), OTel instrumentation for new runtime paths, docs/samples updated, no new analyzer warnings, and the canonical sample's current stage still green.
 - **Sequencing:** Phase 0 gates everything (D1 go/no-go). Phase 5 (Kubernetes) starts alongside Phase 1 so every feature is exercised on a real cluster in CI.
 
@@ -181,7 +183,7 @@ Validate the durable-first foundation (D1: `net11.0` + `Microsoft.Orleans.Durabl
 **Exit criteria**
 - [ ] Go/no-go on Orleans.Durable recorded (fallback D1-b documented)
 - [ ] Performance baseline published
-- [ ] ADRs accepted for all decisions D1–D20
+- [ ] Every decision D1–D20 recorded as an ADR: Accepted where Phase 0 confirmed it, otherwise Proposed with the item that confirms it (the ADR process in `docs/vnext/adr/README.md`)
 - [ ] Canonical marketing scenario and acceptance harness agreed (PM-01)
 
 ### P0-01 · Restructure the repository and build infrastructure for vNext
@@ -334,6 +336,7 @@ Consolidate the spikes into decisions.
 
 **Scope**
 - Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3, S4 (S2's rows on Redis on kind), S5 and S6; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`), the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`) and the two drafted by spike S5 (`spikes/S5-Declarative/UPSTREAM.md`); and on the expression engines and MAF, the twelve drafted by spike S6 for Celly, Power Fx, Agent Framework and Cel.NET (`spikes/S6-Expressions/UPSTREAM.md`); and the five drafted by spike S7, three for `dotnet/orleans` and two for the samples of MAF's Durable Task extension (`spikes/S7-MafParity/UPSTREAM.md`).
+- Two drafts report what open issues already do: S2's issue 4 (dotnet/orleans#11572) and S5's issue 1 (dotnet/orleans#11499), so they become comments with the spikes' data. ADR-0011's request for a PostgreSQL journal provider is filed with them. The Phase 0 review (`docs/vnext/04-phase-0-review.md`) records the decision and tracks every issue.
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -381,10 +384,12 @@ The programming model for code-defined agents.
 - `IAgentIdResolver` for code-defined vs declarative grain types; a type name is one or the other, never both.
 - The JSON journal's configuration registers metadata for the state manager's own journaled types (`string`, `uint`, `DateTime`): without Durable Jobs, no grain activates otherwise (spike S5, upstream issue 1).
 - Budget journal size for non-ASCII text, which Orleans' JSON journal escapes whatever its encoder: up to three times its UTF-8 size (spike S5, upstream issue 2).
+- Name the Orleans.Durable types that application code may use: durable state collections, and in code-first workflows `DurableTask<T>`, `DurableSignal<T>` and their combinators. A test over Oagents' public API keeps others out, so that an upstream change, or the D1-b fallback, stays inside Oagents (the Phase 0 review, `docs/vnext/04-phase-0-review.md`, §3).
 
 **Acceptance criteria**
 - [ ] Integration tests on the test cluster
 - [ ] Inbox completion, state and outbox commit atomically (verified in the journal)
+- [ ] Oagents' public API exposes no Orleans.Durable type but those named
 
 ### P1-03 · Source generator for handlers, subscriptions and event types
 Labels: area:runtime, area:devex
@@ -1273,9 +1278,11 @@ Design: §14
 
 **Scope**
 - Benchmarks for publish/handle throughput, latency, activation density (agents per silo), journal write cost, recovery time; tracked per release.
+- Start from the Phase 0 baseline (`docs/vnext/performance-baseline.md`): its scenarios become benchmarks on the product, and the measurements it lists as missing are added.
 
 **Acceptance criteria**
 - [ ] Benchmarks run in CI with published baselines
+- [ ] Every scenario of the Phase 0 baseline runs on the product
 
 ### PX-04 · Templates: dotnet new oagents-app / oagents-agent
 Labels: area:devex
