@@ -37,6 +37,15 @@
     <PackageVersion Include="JsonSchema.Net" Version="9.7.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Expressions">
+    <!-- The expression languages that spike S6 compares: CEL in three .NET implementations, and Power Fx, which MAF's declarative workflows use. -->
+    <PackageVersion Include="Celly" Version="1.2.1" />
+    <PackageVersion Include="Cel.NET" Version="2.3.1" />
+    <PackageVersion Include="Cel" Version="0.3.3" />
+    <PackageVersion Include="Microsoft.PowerFx.Interpreter" Version="1.8.1" />
+    <PackageVersion Include="Microsoft.PowerFx.Json" Version="1.8.1" />
+  </ItemGroup>
+
   <ItemGroup Label="Testing">
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
   </ItemGroup>

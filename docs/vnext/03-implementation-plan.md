@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.8 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05)
+> **Status:** Draft v0.9 · **Date:** 2026-12-02 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is a **draft item** whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys. Drafts are converted to issues when work starts.
 
@@ -99,6 +99,7 @@ From choreography to a durable campaign, plus an agent that acts on its own.
 **Scope**
 - A campaign is a durable workflow: brief → Writer ↔ Auditor reviewer loop (max rounds) → GraphicDesigner and CommunityManager in parallel → human approval → publish.
 - CommunityManager becomes an autonomous agent per brand: it schedules follow-up posts with durable timers and reacts to simulated engagement events within its budget.
+- The campaign's conditions are CEL (ADR-0006): spike S6's `campaign.revise`, `campaign.escalate`, `review.*` and `approval.*` cases (`spikes/S6-Expressions/Corpus/cases.yaml`), with their examples as tests.
 
 **Acceptance criteria**
 - [ ] A campaign survives restarts mid-run and waits for approval (accelerated time in tests)
@@ -116,6 +117,7 @@ The same sample as versioned data, grown without a redeploy.
 - Agents, event types, model providers and the campaign workflow defined as YAML resources.
 - A coding agent uses the Oagents MCP server to add a new agent (e.g., a Translator for localized posts) and wire it into the campaign without redeploying; versioned rollout and rollback.
 - Spike S5's translator (`spikes/S5-Declarative/examples`) is that agent's first definition: versions 1 and 2, pinned sessions, rollback and canary already run in its tests.
+- The YAML's conditions, approval rules and mappings are CEL, typed by the event types' schemas; spike S6 measured that coding agents write them reliably (`spikes/S6-Expressions/FINDINGS.md`).
 
 **Acceptance criteria**
 - [ ] The YAML variant passes the golden scenario
@@ -331,7 +333,7 @@ Design: §14, §16
 Consolidate the spikes into decisions.
 
 **Scope**
-- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3, S4 (S2's rows on Redis on kind) and S5; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`), the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`) and the two drafted by spike S5 (`spikes/S5-Declarative/UPSTREAM.md`).
+- Go/no-go on D1 (fallback D1-b documented); publish the performance baseline, starting from the measurements of spikes S2, S3, S4 (S2's rows on Redis on kind), S5 and S6; update the design plan; file upstream issues/feedback on `dotnet/orleans`, starting with the two drafted by spike S1 (`spikes/S1-DurableTurn/UPSTREAM.md`), the seven drafted by spike S2 (`spikes/S2-Messaging/UPSTREAM.md`), the three drafted by spike S3 (`spikes/S3-Streaming/UPSTREAM.md`), the four drafted by spike S4 (`spikes/S4-Kubernetes/UPSTREAM.md`) and the two drafted by spike S5 (`spikes/S5-Declarative/UPSTREAM.md`); and on the expression engines and MAF, the twelve drafted by spike S6 for Celly, Power Fx, Agent Framework and Cel.NET (`spikes/S6-Expressions/UPSTREAM.md`).
 
 **Acceptance criteria**
 - [ ] Decision recorded
@@ -496,17 +498,25 @@ Time-based behavior for autonomous agents.
 
 ### P1-10 · Interceptors and policy hooks
 Labels: area:runtime, area:security
-Depends on: P1-06
-Design: §4.8
+Depends on: P1-06, P1-04
+Design: §4.8, §7.1
 
 Cross-cutting policy on every message.
 
 **Scope**
 - Inbound/outbound interceptor pipeline (grain call filters + messaging): authorize publish/subscribe/send, redact, rate-limit, drop, enrich; propagate actor and tenant context.
+- The expression engine, which policies need first (ADR-0006): an `IExpressionEvaluator` that compiles, binds and evaluates CEL on Celly. Start from spike S6's `CellyEngine` (`spikes/S6-Expressions/Engines`):
+  - variables typed by their JSON Schemas;
+  - comparisons across int, uint and double, equality included;
+  - the strings, math, optionals, bindings and two-variable comprehension libraries, plus Kubernetes' list functions;
+  - an iteration budget and a deadline on every evaluation.
+- Pin Celly; run cel-spec's conformance suite and S6's corpus in CI; keep Cel.NET passing the corpus as the fallback.
+- `AgentPolicy` rules are CEL on that engine (ADR-0012), and fail closed on missing data.
 
 **Acceptance criteria**
 - [ ] Deny-by-policy tests
 - [ ] Overhead benchmarked
+- [ ] The expression engine passes cel-spec's conformance suite and spike S6's corpus
 
 ### P1-11 · Telemetry baseline (OpenTelemetry)
 Labels: area:observability
@@ -772,11 +782,12 @@ Design: §6.2
 
 ### P3-02 · Graph workflow model and interpreter core
 Labels: area:workflows, area:declarative
-Depends on: P3-01, P0-08
+Depends on: P3-01, P0-08, P1-10
 Design: §6.2, §7.1
 
 **Scope**
-- Node types: `agent`, `tool`, `when`/`switch`, `parallel` (join all/any/quorum), bounded `foreach`/`loop`, `human`, `wait`, `emit`, `set`, `subworkflow`, `end`; executed as a durable task; expressions per D6.
+- Node types: `agent`, `tool`, `when`/`switch`, `parallel` (join all/any/quorum), bounded `foreach`/`loop`, `human`, `wait`, `emit`, `set`, `subworkflow`, `end`; executed as a durable task.
+- Expressions are CEL (ADR-0006): conditions are booleans, and mappings are expressions. `now` is a variable that the run records, so a replayed condition gives the same answer.
 
 **Acceptance criteria**
 - [ ] Graph built in C# executes durably; malformed graphs rejected
@@ -869,6 +880,8 @@ Design: §7.1
   - errors with line, column, property and fix;
   - digests: SHA-256 of the RFC 8785 form.
 - Decide how `metadata.namespace` maps onto agent types and tenants, and model tools as a choice of exactly one of `function`, `mcp` and `agent`.
+- Give schemas' lists and texts `maxItems` and `maxLength`, or let a payload limit stand in for them, so that expressions' cost estimates are bounded (spike S6), as Kubernetes asks of CRDs with CEL rules.
+- Consider [CEL Policy](https://github.com/cel-expr/cel-policy)'s YAML format, with variables and first-match outcomes, for `AgentPolicy` (ADR-0012).
 
 **Acceptance criteria**
 - [ ] Schemas published and validated against examples in CI
@@ -895,6 +908,9 @@ Design: §7.2, §11
 **Scope**
 - Schema validation → semantic validation (references resolve, expressions compile, loops bounded) → policy admission (`AgentPolicy`) → optional evaluation gate (shadow/replay) → optional human approval.
 - Start from spike S5's `DefinitionValidator`, which runs the first two steps for agents in about 0.2 ms and suggests fixes for typos. Add: rejecting type names that code-defined agents use, and checking that the silos provide every tool and model a rollout needs, since silos with different catalogs run side by side during a rolling update.
+- Expressions (spike S6, ADR-0006):
+  - Compile them against their variables' schemas, and reject an estimated cost above a budget. Derive the sizes of bound and iteration variables from the AST until Celly does (`spikes/S6-Expressions/UPSTREAM.md`).
+  - Add the fix to the messages for the mistakes S6 found: `100.0` for an integer literal in double arithmetic, `==` for `=`, `&&`, `||` and `!` for words, and the CEL equivalents of Power Fx functions.
 
 **Acceptance criteria**
 - [ ] Invalid or non-compliant definitions are rejected with actionable errors
@@ -919,6 +935,7 @@ Design: §7.1, §7.2
 
 **Scope**
 - YAML `Workflow` → graph model → durable execution; triggers from topics; run keys from event subjects.
+- Its `when` conditions and `${…}` mappings are CEL (ADR-0006); spike S6's corpus has the claims example's condition and the marketing campaign's.
 
 **Acceptance criteria**
 - [ ] The claims-processing example from the design plan runs end to end
@@ -943,7 +960,7 @@ Design: §7.3
 **Scope**
 - MCP tools: list/describe agents and event types, validate, register, run test events, get run trace, rollout — authorized and approval-gated.
 - `validate_definition` returns the validator's errors as they are: each names a line, a column, a property and a fix (spike S5).
-- Instructions/skill bundle so coding agents author definitions correctly.
+- Instructions/skill bundle so coding agents author definitions correctly. State the CEL environment (variables, types, libraries) as spike S6's prompts do, and build on [cel-expr's CEL skills](https://github.com/cel-expr/skills); `validate_definition` returns the validator's fixes for expressions too.
 
 **Acceptance criteria**
 - [ ] A coding agent registers a valid agent through the MCP server; privileged actions require approval
@@ -956,6 +973,10 @@ Design: §7.3, §15 (D19)
 **Scope**
 - Import/export MAF `kind: Prompt` agents; mapped subset of MAF workflow actions; documented unsupported fields.
 - MAF's Python package reads YAML 1.1 (`yaml.safe_load`), where unquoted `no`, `yes` and `on` are booleans; Oagents reads YAML 1.2 (spike S5). Convert with that in mind, and quote ambiguous scalars on export.
+- Translate MAF's Power Fx to CEL on import (ADR-0006), starting from spike S6's `PowerFxToCel` (`spikes/S6-Expressions/Maf`), which translates 137 of the 138 expressions in MAF's samples and tests:
+  - Reject what can't be translated, with the construct named.
+  - Report the notes: case, blanks, `upperAscii()`, `First` of an empty table.
+  - Map MAF's message functions to Oagents functions, and accept MAF Python's `Concat` of text.
 
 **Acceptance criteria**
 - [ ] MAF sample agents import and run

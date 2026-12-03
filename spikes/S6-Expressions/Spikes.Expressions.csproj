@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Spike S6 (P0-08): CEL and Power Fx compared in .NET, on the expressions Oagents needs: workflow conditions, approval rules, policies, subscription filters and value mappings.</Description>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Cel.NET and TELUS' Cel both use the namespace Cel; TELUS' gets an alias. -->
+    <PackageReference Include="Cel" Aliases="TelusCel" />
+    <PackageReference Include="Cel.NET" />
+    <PackageReference Include="Celly" />
+    <PackageReference Include="Microsoft.PowerFx.Interpreter" />
+    <PackageReference Include="Microsoft.PowerFx.Json" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The probe runs one expression in a process of its own, so that a stack overflow ends the probe instead of the tests. -->
+    <Compile Remove="Probe/**" />
+    <ProjectReference Include="Probe/Spikes.Expressions.Probe.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- From spike S5: YAML to JSON by YAML 1.2's core schema, for the corpus. -->
+    <Compile Include="../S5-Declarative/Definitions/YamlDefinitionReader.cs" Link="Corpus/YamlDefinitionReader.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests read these from the output folder. -->
+    <None Include="Corpus/*.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Maf/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Authoring/answers/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -24,6 +24,10 @@
   <Folder Name="/spikes/S5-Declarative/">
     <Project Path="spikes/S5-Declarative/Spikes.Declarative.csproj" />
   </Folder>
+  <Folder Name="/spikes/S6-Expressions/">
+    <Project Path="spikes/S6-Expressions/Probe/Spikes.Expressions.Probe.csproj" />
+    <Project Path="spikes/S6-Expressions/Spikes.Expressions.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Oagents.Abstractions/Oagents.Abstractions.csproj" />
     <Project Path="src/Oagents.AgentFramework/Oagents.AgentFramework.csproj" />

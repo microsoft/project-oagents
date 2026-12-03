@@ -1,6 +1,6 @@
 # Oagents vNext — Design Plan
 
-> **Status:** Draft v0.11 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5); v0.9 folds in spike S3: provisional fragments and an authoritative commit, native resume vs AG-UI attach, keep-alives on reads (§5.1, §16); v0.10 folds in spike S4: Kubernetes deployment validated, failure detection for frozen nodes, scaling on saturation rather than backlog, the OTLP metrics pipeline, Redis journals' memory, inbox deduplication records (§9, §10, §16); v0.11 folds in spike S5: declarative agents registered at runtime on one generic grain, content-addressed versions, sessions pinned to a copy, YAML 1.2 and a schema generated from the C# model (§4.1, §7, §8, §16)
+> **Status:** Draft v0.12 — for iteration together · **Date:** 2026-12-02 · v0.2 incorporated the MAF Durable Task extension and the landscape research; v0.3 recorded the first decisions (§15); v0.4 makes the marketing sample the canonical end-to-end sample (§14.1); v0.5 fixes event type names (D20) and adds real-model evaluation to testing (§12); v0.6 links the decision log to the ADRs (§15); v0.7 folds in spike S1: D14 confirmed (§15), the raw journal is internal and journaled types carry aliases (§4.5), tool idempotency keys (§5.1); v0.8 folds in spike S2: D4 and D15 accepted (§15), handler-failure containment, backpressure and the state of the NATS provider (§4.3), the journal tap's own stream (§4.5); v0.9 folds in spike S3: provisional fragments and an authoritative commit, native resume vs AG-UI attach, keep-alives on reads (§5.1, §16); v0.10 folds in spike S4: Kubernetes deployment validated, failure detection for frozen nodes, scaling on saturation rather than backlog, the OTLP metrics pipeline, Redis journals' memory, inbox deduplication records (§9, §10, §16); v0.11 folds in spike S5: declarative agents registered at runtime on one generic grain, content-addressed versions, sessions pinned to a copy, YAML 1.2 and a schema generated from the C# model (§4.1, §7, §8, §16); v0.12 folds in spike S6: D6 decided, CEL for every expression on Celly ([ADR-0006](adr/0006-expression-language.md)), expressions typed by schemas, bounded and deterministic, MAF's Power Fx translated on import (§4.3, §4.8, §7, §8, §15, §16)
 > **Inputs:** [`01-analysis.md`](01-analysis.md) (AutoGen, MAF, Orleans 10/Durable, landscape)
 > **Companions:** [`03-implementation-plan.md`](03-implementation-plan.md) (backlog) · [`adr/`](adr/README.md) (architecture decision records)
 
@@ -131,7 +131,7 @@
 ### 4.3 Topics, subscriptions and delivery
 
 - `TopicId(Type, Source)`. `Publish(event, topic)` → subscriptions match → target `AgentId`s.
-- Subscription kinds (v1): **type** (`topicType → agentType`, key = topic source), **prefix** (`prefix* → agentType`), **fixed** (`topicType → AgentId`, fan-in to one instance). Content filters (CEL on envelope attributes) later.
+- Subscription kinds (v1): **type** (`topicType → agentType`, key = topic source), **prefix** (`prefix* → agentType`), **fixed** (`topicType → AgentId`, fan-in to one instance). Content filters (CEL on envelope attributes, [ADR-0006](adr/0006-expression-language.md)) later.
 - Declared by attributes (code), YAML (declarative), or API (dynamic, e.g., a workflow run listening temporarily).
 - **Routing without a hot spot:** a journaled `SubscriptionRegistry` grain is the source of truth; every silo holds an immutable, versioned routing table refreshed via broadcast channel, so publish-time routing is local.
 - **Transports, chosen per topic:**
@@ -203,6 +203,8 @@ public sealed partial class BillingAgent(AgentContext ctx) : Agent(ctx),
 ### 4.8 Interceptors and policy hooks
 
 Inbound/outbound interceptors (AutoGen's intervention handlers, implemented with grain call filters and the messaging pipeline): authorize publish/subscribe/send by agent and caller identity, redact, rate-limit, drop, enrich telemetry.
+
+Policies are CEL rules ([ADR-0012](adr/0012-cel-policies.md)), evaluated in process by the expression engine of [ADR-0006](adr/0006-expression-language.md): a rule such as "the caller is in one of two groups" takes about a microsecond (spike S6). A rule on data it didn't expect fails instead of passing, and text comparisons are exact.
 
 ---
 
@@ -352,12 +354,20 @@ Format rules (spike S5):
 - **Identity is content:** a definition's digest is the SHA-256 of its canonical JSON (RFC 8785), which formatting, comments and key order don't change.
 - **Schemas are generated from the C# models** (`JsonSchemaExporter`, plus attributes for descriptions, patterns and ranges), and validation errors name the line, the column and the property.
 
+Expressions (spike S6, [ADR-0006](adr/0006-expression-language.md)):
+- **Expressions are CEL.** A `when` or `approval.when` holds one boolean expression, and a mapping's `${…}` an expression whose value is used as it is.
+- **Variables are typed by their JSON Schemas.** An expression that names a field its schema lacks, or compares a number with text, fails registration, with the line and column.
+- **`integer` is int and `number` is double:** comparisons across them work (`args.amount > 500`), arithmetic doesn't (`args.amount + 100.0`), and the validator's message says so.
+- **A missing field is an error,** unless the expression asks `has()` first: conditions and policies fail closed.
+- **Time comes in a variable** (`now`), and there is no randomness, so a workflow that replays gets the same answers.
+- **Expressions are bounded:** a cost estimate at registration, from the schemas' `maxItems` and `maxLength` and payload limits, and an iteration budget at every evaluation.
+
 ### 7.2 Definition lifecycle — runtime registration without redeploying
 
 ```text
 author: human · coding agent (Oagents MCP server / CLI) · kubectl/GitOps
   1. schema validation        JSON Schema per kind
-  2. semantic validation      refs resolve (models, tools, agents, event types); expressions compile; no unbounded loops
+  2. semantic validation      refs resolve (models, tools, agents, event types); expressions compile against their schemas, within a cost budget; no unbounded loops
   3. policy admission         AgentPolicy (CEL) and optionally Kyverno/OPA: tools, egress, budget caps, data classes, who may register
   4. evaluation gate (opt.)   run test events in shadow/replay mode; compare to baseline
   5. approval (opt.)          human sign-off for privileged changes
@@ -377,7 +387,7 @@ author: human · coding agent (Oagents MCP server / CLI) · kubectl/GitOps
 - Published JSON Schemas for all kinds (generated from the C# models), examples, and a ready-made instructions/skill bundle for coding agents.
 - **Oagents MCP server** (in the gateway): `list_agents`, `describe_agent`, `list_event_types`, `validate_definition`, `register_definition`, `run_test_events`, `get_run_trace`, `rollout` — authorized and approval-gated, so a coding agent can analyze a business process, generate agents/workflows/event types, validate, test in shadow mode, and register them.
 - `oagents` CLI with the same verbs for CI/CD.
-- **MAF compatibility:** import/export of MAF `kind: Prompt` agents; a mapped subset of MAF workflow actions.
+- **MAF compatibility:** import/export of MAF `kind: Prompt` agents; a mapped subset of MAF workflow actions, whose Power Fx expressions are translated to CEL (spike S6 translated 137 of the 138 in MAF's samples and tests).
 
 ---
 
@@ -385,6 +395,7 @@ author: human · coding agent (Oagents MCP server / CLI) · kubectl/GitOps
 
 - **Contracts are already language-neutral:** CloudEvents envelope, JSON Schema payloads, YAML definitions, generated **AsyncAPI** documents for topics. The raw journal is not one of them: other languages read the journal tap (§4.5).
 - **Most "other language" needs are covered without a worker SDK:** declarative agents (YAML), tools in any language (MCP servers), agents in any framework (A2A — a proxy grain acts as the A2A client).
+- **Expressions are portable:** CEL ([ADR-0006](adr/0006-expression-language.md)) has official implementations in Go, Java, C++, Python and C, and community ones in Rust and JavaScript, so CLIs, editors and workers in other languages can check and evaluate the expressions of definitions.
 - **First-class foreign agents (later): Oagents Worker Protocol.** A `RemoteAgent` proxy grain owns identity, inbox/outbox, journal and subscriptions; it forwards each event to an external worker over a gRPC bidi stream (`Connect`, `Register`, `Lease`, `Deliver`, `Ack/Nack`, `Publish`, `Send`, `State`, `Heartbeat`, credit-based flow control, mTLS/SPIFFE or OIDC). The worker is **stateless compute**: it returns events, a state delta and/or a reply, which the proxy commits atomically. This inverts the AutoGen gateway design: Orleans owns state and delivery; workers only compute.
 - **Invent as little as possible:** first evaluate A2A 1.0's normative proto and gRPC binding as the remote-agent transport; the worker protocol should only add what A2A lacks (delivery acks, leases, state deltas, flow control).
 - **Deliverables now:** `.proto` + protocol spec + conformance test skeleton. SDKs in Phase 6.
@@ -528,7 +539,7 @@ The legacy marketing sample (Writer, Auditor, GraphicDesigner and CommunityManag
 
 ## 15. Decisions to make together
 
-Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after its ID (ADR-0001 records D1). Decided items are **Accepted**, the recommended defaults are **Proposed**, and ADR-0006 follows spike S6.
+Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after its ID (ADR-0001 records D1). Decided items are **Accepted**, and the recommended defaults are **Proposed**.
 
 **Decision log (2026-12-02):**
 
@@ -536,7 +547,8 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 |---|---|
 | **[D1](adr/0001-durable-first.md)** | ✅ **Durable-first** — `net11.0` + `Microsoft.Orleans.Durable` behind a thin Oagents seam; Phase-0 spikes are the go/no-go |
 | **[D3](adr/0003-mei-core-and-maf-bridge.md)** | ✅ **Core on `Microsoft.Extensions.AI`** + bidirectional MAF bridge |
-| **D6** | ⏳ **Decide after spike S6** (CEL vs Power Fx); ADR-0006 follows |
+| **[D6](adr/0006-expression-language.md)** | ✅ **CEL for every expression**, evaluated by Celly behind an Oagents interface; MAF's Power Fx is translated on import; spike S6 ([findings](../../spikes/S6-Expressions/FINDINGS.md)) |
+| **[D12](adr/0012-cel-policies.md)** | ✅ **Built-in CEL policies at runtime**, on the engine of D6; Kyverno or OPA optional at admission; spike S6 confirmed the .NET engine |
 | **[D7](adr/0007-definition-registry-and-crds.md)** | ✅ **In-cluster registry is runtime truth**; CRDs as the Kubernetes authoring surface; policy-gated API for dev and coding agents |
 | **[D16](adr/0016-package-naming.md)** | ✅ **`Oagents.*`** package naming |
 | **[D14](adr/0014-explicit-turn-engine.md)** | ✅ **Explicit turn engine** on `Microsoft.Extensions.AI` types, each model and tool call a recorded step; confirmed by spike S1 ([findings](../../spikes/S1-DurableTurn/FINDINGS.md)) |
@@ -552,7 +564,7 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 | **[D3](adr/0003-mei-core-and-maf-bridge.md)** | Relationship with MAF | (a) M.E.AI-only core + bidirectional MAF bridge · (b) build agents on MAF `AIAgent`/`ChatClientAgent` | **(a)** |
 | **[D4](adr/0004-per-topic-transports.md)** | Default event transport | durable outbox/inbox · Orleans persistent streams · per-topic choice | **Per topic, `durable` default**; NATS JetStream as the external `stream` backbone on Kubernetes (Event Hubs on Azure) |
 | **[D5](adr/0005-json-schema-first.md)** | Payload schema language | JSON Schema-first (+ optional protobuf) · protobuf-first (AutoGen style) | **JSON Schema-first** (what LLMs, MCP, A2A and OpenAPI speak) |
-| **D6** | Expression language | CEL · Power Fx (MAF compatible) · JSONata/JMESPath | **CEL** (Kubernetes-aligned, portable across languages) — confirm .NET library maturity in S6 |
+| **[D6](adr/0006-expression-language.md)** | Expression language | CEL · Power Fx (MAF compatible) · JSONata/JMESPath | **CEL** (Kubernetes-aligned, portable across languages), on Celly; confirmed by spike S6 |
 | **[D7](adr/0007-definition-registry-and-crds.md)** | Definition source of truth | CRDs (GitOps) · registry API · both | **Registry is runtime truth; CRDs as the K8s authoring surface; policy-gated API** for dev and coding agents |
 | **[D8](adr/0008-dotnet-operator.md)** | Operator language | .NET (KubeOps) · Go (kubebuilder) | **.NET** for a single stack; revisit if limiting |
 | **[D9](adr/0009-clean-break.md)** | Compatibility with current Oagents | clean break · compat shims | **Clean break** + migration guide |
@@ -585,7 +597,8 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 | Journal growth (large LLM outputs, long conversations, and an inbox record per message received, kept for 7 to 14 days by default: spike S4) | Snapshots, trimming with summaries, claim-check offload, archival tiering, retention policies; a deduplication window sized to the outbox retry timeout |
 | LLM non-determinism vs replay | Record every model/tool step; never re-call on replay; `GetVersion` for code changes; analyzers |
 | Hot agents/partitions (popular singletons) | Sharded keys, stateless workers for reads, rate limits, placement |
-| Security of runtime-generated agents | Admission pipeline, no code loading, approvals, sandboxed execution, per-agent identity; definitions refuse YAML that can expand or name types to build (spike S5) |
+| Security of runtime-generated agents | Admission pipeline, no code loading, approvals, sandboxed execution, per-agent identity; definitions refuse YAML that can expand or name types to build (spike S5); expressions are bounded by a cost estimate at registration and an iteration budget at evaluation, and deep nesting is rejected rather than overflowing a stack (spike S6) |
+| The .NET CEL engine is young: Celly is five months old and has one maintainer, and spike S6 found four issues in it | An Oagents interface over it; a pinned version; cel-spec's conformance suite and S6's corpus in CI; upstream fixes (P0-10); a fork if needed; Cel.NET, which passes the corpus, as a fallback (ADR-0006) |
 | YAML means different things to YAML 1.1 and 1.2 parsers, so a definition can change meaning across languages (spike S5) | YAML 1.2 core schema, stated in the format's specification; canonical JSON as the exchange format; schema errors that suggest quoting |
 | Orleans' JSON journal escapes every non-ASCII character, so conversations in other languages take up to three times their size in the journal (spike S5) | Upstream issue filed (P0-10); budget journal size for it meanwhile |
 | Scope creep / overlap with MAF | Focus on the runtime; reuse M.E.AI; bridge MAF instead of re-implementing it |
@@ -599,5 +612,5 @@ Each decision is recorded as an ADR in [`adr/`](adr/README.md), numbered after i
 ## 17. Next steps
 
 1. Finish reviewing this plan and the analysis; mark up anything you disagree with.
-2. Remaining decisions default to the recommendations in §15 unless you revisit them; D6 is settled by spike S6.
+2. Remaining decisions default to the recommendations in §15 unless you revisit them; spike S6 settled D6 ([ADR-0006](adr/0006-expression-language.md)).
 3. The backlog lives in [`03-implementation-plan.md`](03-implementation-plan.md), and the decisions are recorded as ADRs in [`adr/`](adr/README.md).
