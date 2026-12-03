@@ -1,0 +1,127 @@
+#nullable enable
+Oagents.AgentEvent
+Oagents.AgentEvent.<Clone>$() -> Oagents.AgentEvent!
+Oagents.AgentEvent.Actor.get -> string?
+Oagents.AgentEvent.Actor.init -> void
+Oagents.AgentEvent.AgentEvent() -> void
+Oagents.AgentEvent.CausationId.get -> string?
+Oagents.AgentEvent.CausationId.init -> void
+Oagents.AgentEvent.CorrelationId.get -> string?
+Oagents.AgentEvent.CorrelationId.init -> void
+Oagents.AgentEvent.Data.get -> System.ReadOnlyMemory<byte>?
+Oagents.AgentEvent.Data.init -> void
+Oagents.AgentEvent.DataContentType.get -> string?
+Oagents.AgentEvent.DataContentType.init -> void
+Oagents.AgentEvent.DataSchema.get -> string?
+Oagents.AgentEvent.DataSchema.init -> void
+Oagents.AgentEvent.DeliverAt.get -> System.DateTimeOffset?
+Oagents.AgentEvent.DeliverAt.init -> void
+Oagents.AgentEvent.Equals(Oagents.AgentEvent? other) -> bool
+Oagents.AgentEvent.Extensions.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object!>!
+Oagents.AgentEvent.Extensions.init -> void
+Oagents.AgentEvent.GetData<TData>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TData>! jsonTypeInfo) -> TData?
+Oagents.AgentEvent.Id.get -> string!
+Oagents.AgentEvent.Id.init -> void
+Oagents.AgentEvent.SessionId.get -> string?
+Oagents.AgentEvent.SessionId.init -> void
+Oagents.AgentEvent.Source.get -> string!
+Oagents.AgentEvent.Source.init -> void
+Oagents.AgentEvent.Subject.get -> string?
+Oagents.AgentEvent.Subject.init -> void
+Oagents.AgentEvent.TenantId.get -> string?
+Oagents.AgentEvent.TenantId.init -> void
+Oagents.AgentEvent.Time.get -> System.DateTimeOffset?
+Oagents.AgentEvent.Time.init -> void
+Oagents.AgentEvent.TraceParent.get -> string?
+Oagents.AgentEvent.TraceParent.init -> void
+Oagents.AgentEvent.TraceState.get -> string?
+Oagents.AgentEvent.TraceState.init -> void
+Oagents.AgentEvent.Type.get -> string!
+Oagents.AgentEvent.Type.init -> void
+Oagents.AgentEventJsonConverter
+Oagents.AgentEventJsonConverter.AgentEventJsonConverter() -> void
+Oagents.AgentEventJsonFormat
+Oagents.AgentEventProtobufFormat
+Oagents.AgentId
+Oagents.AgentId.AgentId() -> void
+Oagents.AgentId.AgentId(string! type, string! key) -> void
+Oagents.AgentId.Equals(Oagents.AgentId other) -> bool
+Oagents.AgentId.Key.get -> string!
+Oagents.AgentId.ToSource(string! cluster) -> string!
+Oagents.AgentId.Type.get -> string!
+Oagents.EventContext
+Oagents.EventContext.EventContext() -> void
+Oagents.EventTypeName
+Oagents.IAgentClient
+Oagents.IAgentClient.AskAsync<TRequest, TResponse>(Oagents.AgentId target, TRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TResponse>
+Oagents.IAgentClient.PublishAsync(Oagents.AgentEvent! event, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.IAgentClient.PublishAsync<TEvent>(TEvent event, string! subject, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.IAgentClient.SendAsync(Oagents.AgentId target, Oagents.AgentEvent! event, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.IAgentClient.SendAsync<TEvent>(Oagents.AgentId target, TEvent event, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.IHandle<TEvent>
+Oagents.IHandle<TEvent>.HandleAsync(TEvent event, Oagents.EventContext! context) -> System.Threading.Tasks.ValueTask
+Oagents.IHandleRequest<TRequest, TResponse>
+Oagents.IHandleRequest<TRequest, TResponse>.HandleAsync(TRequest request, Oagents.RequestContext! context) -> System.Threading.Tasks.ValueTask<TResponse>
+Oagents.RequestContext
+Oagents.RequestContext.RequestContext() -> void
+Oagents.TopicId
+Oagents.TopicId.Equals(Oagents.TopicId other) -> bool
+Oagents.TopicId.Source.get -> string!
+Oagents.TopicId.TopicId() -> void
+Oagents.TopicId.TopicId(string! type, string! source) -> void
+Oagents.TopicId.Type.get -> string!
+abstract Oagents.EventContext.Agent.get -> Oagents.AgentId
+abstract Oagents.EventContext.CancellationToken.get -> System.Threading.CancellationToken
+abstract Oagents.EventContext.Event.get -> Oagents.AgentEvent!
+abstract Oagents.EventContext.Publish(Oagents.AgentEvent! event) -> void
+abstract Oagents.EventContext.Publish<TEvent>(TEvent event, string? subject = null) -> void
+abstract Oagents.EventContext.Send(Oagents.AgentId target, Oagents.AgentEvent! event) -> void
+abstract Oagents.EventContext.Send<TEvent>(Oagents.AgentId target, TEvent event) -> void
+abstract Oagents.RequestContext.Agent.get -> Oagents.AgentId
+abstract Oagents.RequestContext.Caller.get -> Oagents.AgentId?
+abstract Oagents.RequestContext.CancellationToken.get -> System.Threading.CancellationToken
+const Oagents.AgentEvent.JsonContentType = "application/json" -> string!
+const Oagents.AgentEvent.SpecVersion = "1.0" -> string!
+const Oagents.AgentEventJsonFormat.MediaType = "application/cloudevents+json" -> string!
+const Oagents.AgentEventProtobufFormat.MediaType = "application/cloudevents+protobuf" -> string!
+const Oagents.AgentEventProtobufFormat.ProtobufContentType = "application/protobuf" -> string!
+const Oagents.AgentId.MaxKeyLength = 1024 -> int
+const Oagents.AgentId.MaxTypeLength = 63 -> int
+const Oagents.AgentId.SourceScheme = "oagents" -> string!
+const Oagents.EventTypeName.MaxLength = 255 -> int
+const Oagents.TopicId.MaxSourceLength = 1024 -> int
+override Oagents.AgentEvent.Equals(object? obj) -> bool
+override Oagents.AgentEvent.GetHashCode() -> int
+override Oagents.AgentEvent.ToString() -> string!
+override Oagents.AgentEventJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> Oagents.AgentEvent!
+override Oagents.AgentEventJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, Oagents.AgentEvent! value, System.Text.Json.JsonSerializerOptions! options) -> void
+override Oagents.AgentId.Equals(object? obj) -> bool
+override Oagents.AgentId.GetHashCode() -> int
+override Oagents.AgentId.ToString() -> string!
+override Oagents.TopicId.Equals(object? obj) -> bool
+override Oagents.TopicId.GetHashCode() -> int
+override Oagents.TopicId.ToString() -> string!
+static Oagents.AgentEvent.Create<TData>(string! id, string! type, string! source, TData data, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TData>! jsonTypeInfo) -> Oagents.AgentEvent!
+static Oagents.AgentEvent.IsJsonContentType(string? contentType) -> bool
+static Oagents.AgentEvent.operator !=(Oagents.AgentEvent? left, Oagents.AgentEvent? right) -> bool
+static Oagents.AgentEvent.operator ==(Oagents.AgentEvent? left, Oagents.AgentEvent? right) -> bool
+static Oagents.AgentEventJsonFormat.Deserialize(System.ReadOnlySpan<byte> utf8Json) -> Oagents.AgentEvent!
+static Oagents.AgentEventJsonFormat.Read(ref System.Text.Json.Utf8JsonReader reader) -> Oagents.AgentEvent!
+static Oagents.AgentEventJsonFormat.Serialize(Oagents.AgentEvent! event) -> byte[]!
+static Oagents.AgentEventJsonFormat.Write(System.Text.Json.Utf8JsonWriter! writer, Oagents.AgentEvent! event) -> void
+static Oagents.AgentEventProtobufFormat.Deserialize(System.ReadOnlySpan<byte> message) -> Oagents.AgentEvent!
+static Oagents.AgentEventProtobufFormat.Serialize(Oagents.AgentEvent! event) -> byte[]!
+static Oagents.AgentId.IsValidKey(string? key) -> bool
+static Oagents.AgentId.IsValidType(string? type) -> bool
+static Oagents.AgentId.Parse(string! s) -> Oagents.AgentId
+static Oagents.AgentId.TryParse(string? s, out Oagents.AgentId result) -> bool
+static Oagents.AgentId.TryParseSource(string? source, out string? cluster, out Oagents.AgentId agent) -> bool
+static Oagents.AgentId.operator !=(Oagents.AgentId left, Oagents.AgentId right) -> bool
+static Oagents.AgentId.operator ==(Oagents.AgentId left, Oagents.AgentId right) -> bool
+static Oagents.EventTypeName.IsValid(string? name) -> bool
+static Oagents.EventTypeName.TryParse(string? name, out string? baseName, out int majorVersion) -> bool
+static Oagents.TopicId.IsValidSource(string? source) -> bool
+static Oagents.TopicId.Parse(string! s) -> Oagents.TopicId
+static Oagents.TopicId.TryParse(string? s, out Oagents.TopicId result) -> bool
+static Oagents.TopicId.operator !=(Oagents.TopicId left, Oagents.TopicId right) -> bool
+static Oagents.TopicId.operator ==(Oagents.TopicId left, Oagents.TopicId right) -> bool

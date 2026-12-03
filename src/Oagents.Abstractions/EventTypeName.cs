@@ -1,0 +1,49 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Oagents;
+
+/// <summary>
+/// Event type names (decision D20, ADR-0020): the reverse-DNS name of the organization that defines the event, a
+/// dot-separated name of lowercase words ending in a past-tense verb, and the major version, such as
+/// <c>com.contoso.marketing.article.drafted.v1</c>. Oagents' own events start with <c>io.oagents.</c>.
+/// </summary>
+/// <remarks>
+/// The checks here are structural: at least three dot-separated segments of lowercase letters and digits, with hyphens
+/// inside a segment, followed by <c>.v</c> and a major version from 1. Whether the name ends in a past-tense verb is for
+/// the analyzer and the reviewers to judge.
+/// </remarks>
+public static partial class EventTypeName
+{
+    /// <summary>The longest an event type name can be.</summary>
+    public const int MaxLength = 255;
+
+    /// <summary>Whether <paramref name="name"/> is an event type name.</summary>
+    /// <param name="name">The candidate name.</param>
+    /// <returns><see langword="true"/> if it is one.</returns>
+    public static bool IsValid([NotNullWhen(true)] string? name) => name is not null && name.Length <= MaxLength && Pattern().IsMatch(name);
+
+    /// <summary>Splits an event type name into its name without the version, and its major version.</summary>
+    /// <param name="name">The event type name, such as <c>com.contoso.marketing.article.drafted.v2</c>.</param>
+    /// <param name="baseName">The name without its version, such as <c>com.contoso.marketing.article.drafted</c>.</param>
+    /// <param name="majorVersion">The major version, such as 2.</param>
+    /// <returns><see langword="true"/> if <paramref name="name"/> is an event type name.</returns>
+    public static bool TryParse([NotNullWhen(true)] string? name, [NotNullWhen(true)] out string? baseName, out int majorVersion)
+    {
+        baseName = null;
+        majorVersion = 0;
+        if (!IsValid(name))
+        {
+            return false;
+        }
+
+        var version = name.LastIndexOf(".v", StringComparison.Ordinal);
+        baseName = name[..version];
+        majorVersion = int.Parse(name.AsSpan(version + 2), NumberStyles.None, CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*){2,}\\.v[1-9][0-9]{0,8}\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Pattern();
+}

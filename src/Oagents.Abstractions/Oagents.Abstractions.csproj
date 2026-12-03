@@ -1,7 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Orleans-free contracts for Oagents: agent identity, topics, the event envelope and handler interfaces.</Description>
+    <Description>Orleans-free contracts for Oagents: agent identity, topics, the CloudEvents event envelope with its JSON and protobuf formats, handler interfaces and the client API.</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- RS0026: overloads that differ in their required parameters each take an optional CancellationToken, as the BCL's do. -->
+    <NoWarn>$(NoWarn);RS0026</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
 
 </Project>
