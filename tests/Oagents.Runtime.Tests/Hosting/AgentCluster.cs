@@ -8,6 +8,7 @@ using Oagents.Runtime.Tests.Agents;
 using Orleans.Configuration;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Journaling.Json;
+using Orleans.Durable.Messaging.Configuration;
 using Orleans.Hosting;
 using Orleans.TestingHost;
 
@@ -40,7 +41,12 @@ public sealed class AgentCluster : IAsyncDisposable
 
     public IAgentIdResolver Resolver => Client.ServiceProvider.GetRequiredService<IAgentIdResolver>();
 
-    public static async Task<AgentCluster> StartAsync(CancellationToken cancellationToken, IDeclarativeAgentTypes? declarativeTypes = null, short silos = 1)
+    /// <param name="messaging">Configures durable messaging after Oagents does, as an application would.</param>
+    public static async Task<AgentCluster> StartAsync(
+        CancellationToken cancellationToken,
+        IDeclarativeAgentTypes? declarativeTypes = null,
+        short silos = 1,
+        Action<DurableMessagingOptions>? messaging = null)
     {
         var journals = new JournalRecorder(new VolatileJournalStorageProvider());
         var hooks = new TestHooks();
@@ -50,6 +56,11 @@ public sealed class AgentCluster : IAsyncDisposable
         {
             silo.Configure<ClusterOptions>(options => (options.ClusterId, options.ServiceId) = (clusterId, clusterId));
             silo.AddOagents(Configure);
+            if (messaging is not null)
+            {
+                silo.Services.Configure(messaging);
+            }
+
             silo.AddIncomingGrainCallFilter(async context =>
             {
                 if (context.InterfaceMethod?.DeclaringType != typeof(ISubscriptionRegistry))
@@ -113,7 +124,11 @@ public sealed class AgentCluster : IAsyncDisposable
             .AddEventType(EventTypes.InvoiceIssued, TestJsonContext.Default.InvoiceIssued)
             .AddEventType(EventTypes.Reminded, TestJsonContext.Default.Reminded)
             .AddEventType(EventTypes.Audited, TestJsonContext.Default.Audited)
-            .Subscribe(EventTypes.InvoiceIssued, "ledger");
+            .Subscribe(EventTypes.InvoiceIssued, "ledger")
+            .SetRetryPolicy("flaky", new RetryPolicy { MaxAttempts = 3, MaxDelay = TimeSpan.FromSeconds(1) })
+            .SetRetryPolicy("flaky", EventTypes.Audited, RetryPolicy.None)
+            .SetRetryPolicy("conflicting", new RetryPolicy { MaxAttempts = 2 })
+            .SetRetryPolicy("patient", RetryPolicy.None);
     }
 
     /// <summary>The routing tables of every process: each silo's, then the client's.</summary>
@@ -130,19 +145,26 @@ public sealed class AgentCluster : IAsyncDisposable
 public sealed class JournalRecorder(VolatileJournalStorageProvider inner) : IJournalStorageProvider, IJournalStorageCatalog
 {
     private readonly ConcurrentDictionary<JournalId, ConcurrentQueue<string>> _writes = new();
+    private readonly ConcurrentDictionary<JournalId, ConcurrentQueue<string>> _snapshots = new();
 
     /// <summary>Journals whose next append fails, as it would while the store is unavailable.</summary>
     public ConcurrentDictionary<JournalId, bool> FailNextAppend { get; } = new();
 
     public IReadOnlyList<string> WritesOf(JournalId journal) => _writes.TryGetValue(journal, out var writes) ? [.. writes] : [];
 
-    public IJournalStorage CreateStorage(JournalId journalId) =>
-        new Storage(inner.CreateStorage(journalId), _writes.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()), () => FailNextAppend.TryRemove(journalId, out _));
+    /// <summary>The snapshots that replaced a journal, in order, as the UTF-8 text that the JSON journal writes.</summary>
+    public IReadOnlyList<string> SnapshotsOf(JournalId journal) => _snapshots.TryGetValue(journal, out var snapshots) ? [.. snapshots] : [];
+
+    public IJournalStorage CreateStorage(JournalId journalId) => new Storage(
+        inner.CreateStorage(journalId),
+        _writes.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()),
+        _snapshots.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()),
+        () => FailNextAppend.TryRemove(journalId, out _));
 
     public IAsyncEnumerable<JournalCatalogEntry> ListAsync(JournalCatalogListOptions? options = null, CancellationToken cancellationToken = default) =>
         inner.ListAsync(options, cancellationToken);
 
-    private sealed class Storage(IJournalStorage inner, ConcurrentQueue<string> writes, Func<bool> failNext) : IJournalStorage
+    private sealed class Storage(IJournalStorage inner, ConcurrentQueue<string> writes, ConcurrentQueue<string> snapshots, Func<bool> failNext) : IJournalStorage
     {
         public bool IsCompactionRequested => inner.IsCompactionRequested;
 
@@ -159,7 +181,11 @@ public sealed class JournalRecorder(VolatileJournalStorageProvider inner) : IJou
             writes.Enqueue(System.Text.Encoding.UTF8.GetString(value.ToArray()));
         }
 
-        public ValueTask ReplaceAsync(ReadOnlySequence<byte> value, CancellationToken cancellationToken) => inner.ReplaceAsync(value, cancellationToken);
+        public async ValueTask ReplaceAsync(ReadOnlySequence<byte> value, CancellationToken cancellationToken)
+        {
+            await inner.ReplaceAsync(value, cancellationToken);
+            snapshots.Enqueue(System.Text.Encoding.UTF8.GetString(value.ToArray()));
+        }
 
         public ValueTask DeleteAsync(CancellationToken cancellationToken) => inner.DeleteAsync(cancellationToken);
 
@@ -181,6 +207,7 @@ public sealed class JournalRecorder(VolatileJournalStorageProvider inner) : IJou
 public sealed class TestHooks
 {
     private readonly ConcurrentDictionary<string, int> _attempts = new(StringComparer.Ordinal);
+    private int _counted;
 
     /// <summary>Orders whose first billing attempt changes state, stages events, and then throws.</summary>
     public ConcurrentDictionary<string, bool> FailFirstAttempt { get; } = new(StringComparer.Ordinal);
@@ -199,6 +226,23 @@ public sealed class TestHooks
 
     /// <summary>The waits for a change that the subscription registry ended: the longest each asked for, and how long it took.</summary>
     public ConcurrentQueue<(TimeSpan MaxWait, TimeSpan Took)> RegistryWaits { get; } = new();
+
+    /// <summary>Each attempt the flaky agent makes at a note: the attempt's number, and when it started.</summary>
+    public ConcurrentQueue<(string Note, int Attempt, DateTimeOffset At)> FlakyAttempts { get; } = new();
+
+    /// <summary>Notes that the flaky agent handles from now on, whatever they ask it to do.</summary>
+    public ConcurrentDictionary<string, bool> Healed { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Set when the patient agent's first run waits.</summary>
+    public TaskCompletionSource PatientWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Lets the jammed agent's handlers go on.</summary>
+    public TaskCompletionSource Unjammed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Gets how many events the counting agent has handled.</summary>
+    public int Counted => Volatile.Read(ref _counted);
+
+    public void Count() => Interlocked.Increment(ref _counted);
 
     /// <summary>When the slow agent's handlers start and end.</summary>
     public ConcurrentQueue<string> Timeline { get; } = new();

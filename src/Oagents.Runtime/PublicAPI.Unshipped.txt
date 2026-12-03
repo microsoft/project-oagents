@@ -24,18 +24,60 @@ Oagents.AgentState.GetOrAddLog<T>(string! name) -> Orleans.Durable.Journaling.ID
 Oagents.AgentState.GetOrAddQueue<T>(string! name) -> Orleans.Durable.Journaling.IDurableQueue<T>!
 Oagents.AgentState.GetOrAddSet<T>(string! name) -> Orleans.Durable.Journaling.IDurableSet<T>!
 Oagents.AgentState.GetOrAddValue<T>(string! name) -> Orleans.Durable.Journaling.IDurableValue<T>!
+Oagents.AgentState.WatchAsync<T>(Orleans.Durable.Journaling.IDurableValue<T>! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Orleans.Durable.Journaling.ValueChange<T>>!
+Oagents.DeadLetter
+Oagents.DeadLetter.<Clone>$() -> Oagents.DeadLetter!
+Oagents.DeadLetter.Agent.get -> Oagents.AgentId
+Oagents.DeadLetter.Agent.init -> void
+Oagents.DeadLetter.Attempts.get -> int
+Oagents.DeadLetter.Attempts.init -> void
+Oagents.DeadLetter.DeadLetter() -> void
+Oagents.DeadLetter.DeadLetteredAt.get -> System.DateTimeOffset
+Oagents.DeadLetter.DeadLetteredAt.init -> void
+Oagents.DeadLetter.Equals(Oagents.DeadLetter? other) -> bool
+Oagents.DeadLetter.Event.get -> Oagents.AgentEvent?
+Oagents.DeadLetter.Event.init -> void
+Oagents.DeadLetter.Id.get -> string!
+Oagents.DeadLetter.Id.init -> void
+Oagents.DeadLetter.Kind.get -> Oagents.DeadLetterKind
+Oagents.DeadLetter.Kind.init -> void
+Oagents.DeadLetter.Reason.get -> string!
+Oagents.DeadLetter.Reason.init -> void
+Oagents.DeadLetter.Receiver.get -> Oagents.AgentId?
+Oagents.DeadLetter.Receiver.init -> void
+Oagents.DeadLetterKind
+Oagents.DeadLetterKind.Undelivered = 1 -> Oagents.DeadLetterKind
+Oagents.DeadLetterKind.Unhandled = 0 -> Oagents.DeadLetterKind
 Oagents.Hosting.OagentsHostingExtensions
 Oagents.Hosting.OagentsOptions
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
 Oagents.Hosting.OagentsOptions.ClusterName.set -> void
 Oagents.Hosting.OagentsOptions.OagentsOptions() -> void
+Oagents.Hosting.OagentsOptions.RetryPolicy.get -> Oagents.RetryPolicy!
+Oagents.Hosting.OagentsOptions.RetryPolicy.set -> void
+Oagents.Hosting.OagentsOptions.SetRetryPolicy(string! agentType, Oagents.RetryPolicy! policy) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.SetRetryPolicy(string! agentType, string! eventType, Oagents.RetryPolicy! policy) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.Subscribe(Oagents.Subscription! subscription) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -> Oagents.Hosting.OagentsOptions!
+Oagents.IDeadLetters
+Oagents.IDeadLetters.DiscardAsync(Oagents.AgentId agent, string! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+Oagents.IDeadLetters.GetAsync(Oagents.AgentId agent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.DeadLetter!>!>
+Oagents.IDeadLetters.RedriveAsync(Oagents.AgentId agent, string! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Oagents.ISubscriptions
 Oagents.ISubscriptions.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.Subscription!>!>
 Oagents.ISubscriptions.SubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.ISubscriptions.UnsubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.RetryPolicy
+Oagents.RetryPolicy.<Clone>$() -> Oagents.RetryPolicy!
+Oagents.RetryPolicy.Equals(Oagents.RetryPolicy? other) -> bool
+Oagents.RetryPolicy.FirstDelay.get -> System.TimeSpan
+Oagents.RetryPolicy.FirstDelay.init -> void
+Oagents.RetryPolicy.MaxAttempts.get -> int
+Oagents.RetryPolicy.MaxAttempts.init -> void
+Oagents.RetryPolicy.MaxDelay.get -> System.TimeSpan
+Oagents.RetryPolicy.MaxDelay.init -> void
+Oagents.RetryPolicy.RetryPolicy() -> void
 Oagents.Runtime.IAgentGrain
 Oagents.Runtime.IAgentIdResolver
 Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Runtime.GrainId
@@ -56,13 +98,26 @@ Oagents.SubscriptionKind.Fixed = 2 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Prefix = 1 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Type = 0 -> Oagents.SubscriptionKind
 const Oagents.Subscription.MaxPrefixLength = 255 -> int
+override Oagents.DeadLetter.Equals(object? obj) -> bool
+override Oagents.DeadLetter.GetHashCode() -> int
+override Oagents.DeadLetter.ToString() -> string!
+override Oagents.RetryPolicy.Equals(object? obj) -> bool
+override Oagents.RetryPolicy.GetHashCode() -> int
+override Oagents.RetryPolicy.ToString() -> string!
 override Oagents.Subscription.Equals(object? obj) -> bool
 override Oagents.Subscription.GetHashCode() -> int
 override Oagents.Subscription.ToString() -> string!
+static Oagents.DeadLetter.operator !=(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
+static Oagents.DeadLetter.operator ==(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
+static Oagents.RetryPolicy.Default.get -> Oagents.RetryPolicy!
+static Oagents.RetryPolicy.None.get -> Oagents.RetryPolicy!
+static Oagents.RetryPolicy.operator !=(Oagents.RetryPolicy? left, Oagents.RetryPolicy? right) -> bool
+static Oagents.RetryPolicy.operator ==(Oagents.RetryPolicy? left, Oagents.RetryPolicy? right) -> bool
 static Oagents.Subscription.ForAgent(string! eventType, Oagents.AgentId agent, string? tenant = null) -> Oagents.Subscription!
 static Oagents.Subscription.ForPrefix(string! prefix, string! agentType, string? tenant = null) -> Oagents.Subscription!
 static Oagents.Subscription.ForType(string! eventType, string! agentType, string? tenant = null) -> Oagents.Subscription!
 static Oagents.Subscription.operator !=(Oagents.Subscription? left, Oagents.Subscription? right) -> bool
 static Oagents.Subscription.operator ==(Oagents.Subscription? left, Oagents.Subscription? right) -> bool
+static readonly Oagents.RetryPolicy.ShortestDelay -> System.TimeSpan

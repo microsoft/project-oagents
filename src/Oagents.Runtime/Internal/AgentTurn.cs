@@ -11,11 +11,13 @@ namespace Oagents.Runtime;
 /// </para>
 /// <para>
 /// What the turn alone can check, it checks where the handler stages the event, which can catch the exception: an agent
-/// sending itself the event it's handling, and two different events with one identity. A different event with the identity
-/// of one the agent sent before, which isn't delivered yet, throws when the turn commits, and fails the turn.
+/// sending itself the event it's handling, and two different events with one identity. Retrying can't change either, so a
+/// handler that lets the exception escape dead-letters its event. A different event with the identity of one the agent sent
+/// before, which isn't delivered yet, throws when the turn commits: the runtime then restarts the agent to discard the
+/// turn, and dead-letters the event.
 /// </para>
 /// </remarks>
-internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext delivery, AgentEvent @event, CancellationToken cancellationToken)
+internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext delivery, AgentEvent @event, int attempt, CancellationToken cancellationToken)
     : EventContext
 {
     private readonly List<Staged> _staged = [];
@@ -26,6 +28,8 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override AgentEvent Event => @event;
 
     public override CancellationToken CancellationToken => cancellationToken;
+
+    public override int Attempt => attempt;
 
     public override void Publish<TEvent>(TEvent payload, string? subject = null) =>
         Publish(CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, subject ?? @event.Subject)));
@@ -91,7 +95,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         // The delivery's identity names the receiver, so this is the agent sending itself the event it's handling.
         if (message.Envelope.MessageId == delivery.Message.Envelope.MessageId)
         {
-            throw new InvalidOperationException(
+            throw new StagingException(
                 $"Agent '{agent.Id}' is handling event '{outgoing.Id}' from '{outgoing.Source}', and an agent gets an event once: give a copy that it sends itself, such as to handle later, an id of its own.");
         }
 
@@ -112,7 +116,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
             }
             else if (!earlier.SameAs(staged))
             {
-                throw new InvalidOperationException(
+                throw new StagingException(
                     $"Agent '{agent.Id}' already staged a different event '{staged.Event.Id}' from '{staged.Event.Source}' for '{staged.Receiver}': an event's source and id identify it, so give each event an id of its own.");
             }
         }
@@ -144,6 +148,7 @@ internal sealed class AgentInboxHandler(AgentContext agent, IGrainContext grain)
         if (!EventEnvelopes.TryDecode(context.Message.Envelope, out var @event, out var error))
         {
             context.Fail(error);
+            agent.Runtime.Instruments.DeadLettered(agent.Id.Type, eventType: null, "unreadable");
             return ValueTask.CompletedTask;
         }
 

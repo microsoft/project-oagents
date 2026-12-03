@@ -62,6 +62,10 @@ Oagents.IHandle<TEvent>
 Oagents.IHandle<TEvent>.HandleAsync(TEvent event, Oagents.EventContext! context) -> System.Threading.Tasks.ValueTask
 Oagents.IHandleRequest<TRequest, TResponse>
 Oagents.IHandleRequest<TRequest, TResponse>.HandleAsync(TRequest request, Oagents.RequestContext! context) -> System.Threading.Tasks.ValueTask<TResponse>
+Oagents.PermanentFailureException
+Oagents.PermanentFailureException.PermanentFailureException() -> void
+Oagents.PermanentFailureException.PermanentFailureException(string? message) -> void
+Oagents.PermanentFailureException.PermanentFailureException(string? message, System.Exception? innerException) -> void
 Oagents.RequestContext
 Oagents.RequestContext.RequestContext() -> void
 Oagents.TopicId
@@ -71,6 +75,7 @@ Oagents.TopicId.TopicId() -> void
 Oagents.TopicId.TopicId(string! type, string! source) -> void
 Oagents.TopicId.Type.get -> string!
 abstract Oagents.EventContext.Agent.get -> Oagents.AgentId
+abstract Oagents.EventContext.Attempt.get -> int
 abstract Oagents.EventContext.CancellationToken.get -> System.Threading.CancellationToken
 abstract Oagents.EventContext.Event.get -> Oagents.AgentEvent!
 abstract Oagents.EventContext.Publish(Oagents.AgentEvent! event) -> void

@@ -4,13 +4,18 @@ namespace Oagents.Runtime;
 
 /// <summary>
 /// Publishes and sends events from outside the agents. It delivers each event to each receiving agent's inbox, and returns
-/// once every inbox has accepted it durably; a retry delivers the same messages again, which the inboxes deduplicate.
+/// once every inbox has accepted it durably. Each delivery retries with the same message, which the inbox accepts once:
+/// while the inbox is full, until the caller cancels, and a few times when the call fails, as while the agent's silo goes
+/// away or the agent restarts; so does a caller that retries with the same event.
 /// </summary>
 internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : IAgentClient
 {
     // Backpressure retries start at a second, as an outbox's do (spike S2), and slow down to every half minute.
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SlowestRetry = TimeSpan.FromSeconds(30);
+
+    // A call that fails is retried for half a minute: 1, 2, 4, 8 and 16 seconds apart.
+    private const int MaxFailedCalls = 5;
 
     public ValueTask PublishAsync(AgentEvent @event, CancellationToken cancellationToken = default)
     {
@@ -51,14 +56,31 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
         // Every attempt delivers the same message, with the same identity and sending time, so the inbox accepts it once.
         var message = new InboxMessage { Envelope = EventEnvelopes.ToEnvelope(@event, receiver), SentAt = runtime.Time.GetUtcNow() };
         var delay = FirstRetry;
+        var failedCalls = 0;
         while (true)
         {
-            var result = await inbox.DeliverAsync(message, cancellationToken);
+            DeliveryResult result;
+            try
+            {
+                result = await inbox.DeliverAsync(message, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not ArgumentException
+                && !(exception is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                && failedCalls < MaxFailedCalls)
+            {
+                // The call reached no inbox, or its answer was lost: the same message again is accepted once.
+                failedCalls++;
+                await Task.Delay(delay, runtime.Time, cancellationToken);
+                delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, SlowestRetry.Ticks));
+                continue;
+            }
+
             switch (result)
             {
                 case DeliveryResult.Accepted or DeliveryResult.Duplicate:
                     return;
                 case DeliveryResult.Backpressured:
+                    runtime.Instruments.Backpressured(receiver.Type);
                     await Task.Delay(delay, runtime.Time, cancellationToken);
                     delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, SlowestRetry.Ticks));
                     break;

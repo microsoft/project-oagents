@@ -11,7 +11,8 @@ namespace Oagents.Runtime.Tests;
 /// </summary>
 public sealed class PublicApiTests
 {
-    // Durable state collections, and in code-first workflows DurableTask<T>, DurableSignal<T> and their combinators.
+    // Durable state collections and the changes a watch of a value yields, and in code-first workflows DurableTask<T>,
+    // DurableSignal<T> and their combinators.
     private static readonly HashSet<string> Allowed =
     [
         "Orleans.Durable.Journaling.IDurableValue`1",
@@ -20,6 +21,7 @@ public sealed class PublicApiTests
         "Orleans.Durable.Journaling.IDurableQueue`1",
         "Orleans.Durable.Journaling.IDurableSet`1",
         "Orleans.Durable.Journaling.IDurableLog`1",
+        "Orleans.Durable.Journaling.ValueChange`1",
         "Orleans.Durable.Tasks.DurableTask",
         "Orleans.Durable.Tasks.DurableTask`1",
         "Orleans.Durable.Tasks.DurableSignal`1",
