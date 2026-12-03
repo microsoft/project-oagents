@@ -80,20 +80,3 @@ internal sealed class EventTypeMap
                 $"{typeof(T)} has no event type name: register it with OagentsOptions.AddEventType, such as AddEventType<{typeof(T).Name}>(\"com.contoso.orders.placed.v1\", MyJsonContext.Default.{typeof(T).Name}).");
     }
 }
-
-/// <summary>
-/// Type subscriptions declared in code: an event type, to an agent type whose key is the event's subject. The subscription
-/// registry (P1-05) adds the other kinds and subscriptions made at run time.
-/// </summary>
-internal sealed class SubscriptionTable(IEnumerable<(string EventType, string AgentType)> subscriptions)
-{
-    private readonly Dictionary<string, string[]> _agentTypes = subscriptions
-        .Distinct()
-        .GroupBy(subscription => subscription.EventType, StringComparer.Ordinal)
-        .ToDictionary(group => group.Key, group => group.Select(subscription => subscription.AgentType).ToArray(), StringComparer.Ordinal);
-
-    /// <summary>The agents that receive an event of <paramref name="eventType"/> published on <paramref name="subject"/>.</summary>
-    /// <exception cref="ArgumentException"><paramref name="subject"/> can't be an agent's key.</exception>
-    public IEnumerable<AgentId> Resolve(string eventType, string subject) =>
-        _agentTypes.TryGetValue(eventType, out var agentTypes) ? agentTypes.Select(agentType => new AgentId(agentType, subject)) : [];
-}

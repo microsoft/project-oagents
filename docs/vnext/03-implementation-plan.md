@@ -1,6 +1,6 @@
 # Oagents vNext — Implementation Plan & Backlog
 
-> **Status:** Draft v0.12 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start; v0.11 records the Phase 0 review (P0-10): the epic's exit criteria follow the ADR process, P1-02 keeps application code's Orleans.Durable surface narrow, PX-03 starts from the performance baseline, and the conventions add Orleans upgrades and the baseline; v0.12 records what P1-02 built and what it leaves to P1-03, P1-05, P1-06, P1-08 and P1-12
+> **Status:** Draft v0.13 · **Date:** 2026-12-03 · v0.2 makes the marketing sample the canonical end-to-end sample (epic PM); v0.3 adds decision D20 (event type names) and the sample's escalation variant and real-model rubric; v0.4 folds in spike S1 (P0-10, P1-04, P2-03); v0.5 folds in spike S2 (P0-06, P0-10, P1-06, P1-07); v0.6 folds in spike S3 (P0-06, P0-10, P2-10, P2-11, P6-02); v0.7 folds in spike S4 (P0-10, P1-06, P1-15, P2-11, P5-01, P5-03, P5-04, P5-08, P5-09, PM-06); v0.8 folds in spike S5 (P0-10, P1-01, P1-02, P4-01, P4-02, P4-03, P4-04, P4-06, P4-07, P4-08, P5-08, PM-05); v0.9 folds in spike S6 (P0-10, P1-10, P3-02, P4-01, P4-03, P4-05, P4-07, P4-08, PM-04, PM-05); v0.10 folds in spike S7 (P0-10, P2-03, P2-06, P2-07, P2-10, P2-14, P3-01, P3-05, P3-09), and backlog items are issues from the start; v0.11 records the Phase 0 review (P0-10): the epic's exit criteria follow the ADR process, P1-02 keeps application code's Orleans.Durable surface narrow, PX-03 starts from the performance baseline, and the conventions add Orleans upgrades and the baseline; v0.12 records what P1-02 built and what it leaves to P1-03, P1-05, P1-06, P1-08 and P1-12; v0.13 records P1-05's routing: tables that every silo and client follows by long poll, and tenant-scoped keys (P1-03, P1-10)
 > **Inputs:** [`02-design-plan.md`](02-design-plan.md) (design, decisions D1–D20), [`01-analysis.md`](01-analysis.md)
 > This file is the source of truth for the backlog in the GitHub project [Oagents vNext](https://github.com/orgs/microsoft/projects/2585). Each `## EPIC` and each `###` entry is an issue on the project, kept outside this repository, whose title starts with its stable key (e.g. `P1-06 · …`); "Depends on" refers to those keys.
 
@@ -400,7 +400,7 @@ Design: §4.4
 No reflection on the hot path; AOT/trim friendly.
 
 **Scope**
-- Incremental generator: `[Agent]` / `[Subscribe]` / `[EventType]` metadata, the event-type and subscription registrations that P1-02 takes from code, JSON Schema emission. P1-02 already dispatches without reflection, by type checks on registered payload types; generated dispatch tables only if a benchmark asks for them.
+- Incremental generator: `[Agent]` / `[Subscribe]` / `[EventType]` metadata, the event-type and subscription registrations that P1-02 takes from code (`[Subscribe]` becomes `OagentsOptions.Subscribe`, so every process routes with it, P1-05), JSON Schema emission. P1-02 already dispatches without reflection, by type checks on registered payload types; generated dispatch tables only if a benchmark asks for them.
 - Analyzers for invalid handler signatures and for event type names that break the naming convention (D20).
 
 **Acceptance criteria**
@@ -431,8 +431,9 @@ Design: §4.3
 Topic routing without a hot spot.
 
 **Scope**
-- Journaled `SubscriptionRegistry` grain; type, prefix and fixed subscriptions; dynamic subscribe/unsubscribe API.
-- Versioned immutable routing tables propagated to every silo (broadcast channel); tenant isolation in routing.
+- Journaled `SubscriptionRegistry` grain; type, prefix and fixed subscriptions; dynamic subscribe/unsubscribe API (`ISubscriptions`). Subscriptions declared in code stay in each process's configuration.
+- Versioned immutable routing tables in every silo and client, of the subscriptions declared in code and the registry's; each process follows the registry with a long poll, which the registry answers when it changes, or after two seconds, so that the polls hold the registry's deactivation no longer when it moves. Broadcast channels deliver to grains, not to every silo, nor to clients.
+- Tenant isolation in routing: an event of a tenant routed by its subject reaches the agent keyed `{tenant}/{subject}`, each part escaping `/` and `%`; a subscription can be scoped to a tenant; a fixed subscription's agent receives one tenant's events, or only those without one. Subscriptions keyed by subject don't match an event without one, so publishing never fails for a subscription added at run time.
 
 **Acceptance criteria**
 - [ ] Publish-time routing makes no registry call
@@ -511,7 +512,7 @@ Design: §4.8, §7.1
 Cross-cutting policy on every message.
 
 **Scope**
-- Inbound/outbound interceptor pipeline (grain call filters + messaging): authorize publish/subscribe/send, redact, rate-limit, drop, enrich; propagate actor and tenant context.
+- Inbound/outbound interceptor pipeline (grain call filters + messaging): authorize publish/subscribe/send, redact, rate-limit, drop, enrich; propagate actor and tenant context. Routing keeps a tenant's events within the tenant (P1-05); policy does the same for direct sends, and for who may subscribe to what.
 - The expression engine, which policies need first (ADR-0006): an `IExpressionEvaluator` that compiles, binds and evaluates CEL on Celly. Start from spike S6's `CellyEngine` (`spikes/S6-Expressions/Engines`):
   - variables typed by their JSON Schemas;
   - comparisons across int, uint and double, equality included;

@@ -30,12 +30,39 @@ Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Te
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
 Oagents.Hosting.OagentsOptions.ClusterName.set -> void
 Oagents.Hosting.OagentsOptions.OagentsOptions() -> void
+Oagents.Hosting.OagentsOptions.Subscribe(Oagents.Subscription! subscription) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -> Oagents.Hosting.OagentsOptions!
+Oagents.ISubscriptions
+Oagents.ISubscriptions.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.Subscription!>!>
+Oagents.ISubscriptions.SubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.ISubscriptions.UnsubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.Runtime.IAgentGrain
 Oagents.Runtime.IAgentIdResolver
 Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Runtime.GrainId
 Oagents.Runtime.IAgentIdResolver.TryGetAgentId(Orleans.Runtime.GrainId grainId, out Oagents.AgentId agent) -> bool
 Oagents.Runtime.IDeclarativeAgentTypes
 Oagents.Runtime.IDeclarativeAgentTypes.Contains(string! agentType) -> bool
+Oagents.Subscription
+Oagents.Subscription.<Clone>$() -> Oagents.Subscription!
+Oagents.Subscription.AgentKey.get -> string?
+Oagents.Subscription.AgentType.get -> string!
+Oagents.Subscription.Equals(Oagents.Subscription? other) -> bool
+Oagents.Subscription.EventType.get -> string!
+Oagents.Subscription.Kind.get -> Oagents.SubscriptionKind
+Oagents.Subscription.Subscription(Oagents.SubscriptionKind kind, string! eventType, string! agentType, string? agentKey = null, string? tenant = null) -> void
+Oagents.Subscription.Tenant.get -> string?
+Oagents.SubscriptionKind
+Oagents.SubscriptionKind.Fixed = 2 -> Oagents.SubscriptionKind
+Oagents.SubscriptionKind.Prefix = 1 -> Oagents.SubscriptionKind
+Oagents.SubscriptionKind.Type = 0 -> Oagents.SubscriptionKind
+const Oagents.Subscription.MaxPrefixLength = 255 -> int
+override Oagents.Subscription.Equals(object? obj) -> bool
+override Oagents.Subscription.GetHashCode() -> int
+override Oagents.Subscription.ToString() -> string!
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
+static Oagents.Subscription.ForAgent(string! eventType, Oagents.AgentId agent, string? tenant = null) -> Oagents.Subscription!
+static Oagents.Subscription.ForPrefix(string! prefix, string! agentType, string? tenant = null) -> Oagents.Subscription!
+static Oagents.Subscription.ForType(string! eventType, string! agentType, string? tenant = null) -> Oagents.Subscription!
+static Oagents.Subscription.operator !=(Oagents.Subscription? left, Oagents.Subscription? right) -> bool
+static Oagents.Subscription.operator ==(Oagents.Subscription? left, Oagents.Subscription? right) -> bool

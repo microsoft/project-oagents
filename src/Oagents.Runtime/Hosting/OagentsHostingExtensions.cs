@@ -57,13 +57,19 @@ public static class OagentsHostingExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IDeclarativeAgentTypes, NoDeclarativeAgentTypes>();
         services.TryAddSingleton<IAgentIdResolver, AgentIdResolver>();
+        services.TryAddSingleton<RoutingTables>();
+        services.TryAddSingleton<ISubscriptions>(static services => services.GetRequiredService<RoutingTables>());
+        services.AddHostedService<RoutingTableFollower>();
         services.TryAddSingleton<AgentRuntime>();
         services.TryAddSingleton<IAgentClient, AgentClient>();
     }
 }
 
-// The state manager's own journaled types (spike S5, upstream issue 1).
+// The state manager's own journaled types (spike S5, upstream issue 1), and the subscription registry's.
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(uint))]
 [JsonSerializable(typeof(DateTime))]
+[JsonSerializable(typeof(long))]
+[JsonSerializable(typeof(Guid))]
+[JsonSerializable(typeof(Subscription))]
 internal sealed partial class OagentsJournalJsonContext : JsonSerializerContext;

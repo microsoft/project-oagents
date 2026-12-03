@@ -33,9 +33,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override void Publish(AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
-        var subject = outgoing.Subject ?? throw new InvalidOperationException(
-            $"Event '{outgoing.Id}' of type '{outgoing.Type}' has no subject: a published event's subject is its topic source.");
-        Stage([.. agent.Runtime.Subscriptions.Resolve(outgoing.Type, subject).Select(receiver => Message(receiver, outgoing))]);
+        Stage([.. agent.Runtime.Routing.Current.Resolve(outgoing.Type, outgoing.Subject, outgoing.TenantId).Select(receiver => Message(receiver, outgoing))]);
     }
 
     public override void Send<TEvent>(AgentId target, TEvent payload) =>

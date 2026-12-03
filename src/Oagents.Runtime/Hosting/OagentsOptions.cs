@@ -8,7 +8,7 @@ namespace Oagents.Hosting;
 public sealed class OagentsOptions
 {
     private readonly List<EventType> _eventTypes = [];
-    private readonly List<(string EventType, string AgentType)> _subscriptions = [];
+    private readonly List<Subscription> _subscriptions = [];
 
     /// <summary>
     /// Gets or sets the cluster's name, in the source of every event its agents publish: <c>oagents://{cluster}/{type}/{key}</c>.
@@ -18,7 +18,7 @@ public sealed class OagentsOptions
 
     internal IReadOnlyList<EventType> EventTypes => _eventTypes;
 
-    internal IReadOnlyList<(string EventType, string AgentType)> Subscriptions => _subscriptions;
+    internal IReadOnlyList<Subscription> Subscriptions => _subscriptions;
 
     /// <summary>Registers a payload type with its event type name, so that agents and clients can send it and handle it.</summary>
     /// <typeparam name="TEvent">The payload type.</typeparam>
@@ -46,21 +46,21 @@ public sealed class OagentsOptions
 
     /// <summary>
     /// Subscribes an agent type to an event type: each event of that type that is published goes to the agent of that type
-    /// whose key is the event's subject.
+    /// whose key is the event's subject (<see cref="Subscription.ForType"/>).
     /// </summary>
     /// <param name="eventType">The event type name.</param>
     /// <param name="agentType">The agent type.</param>
     /// <returns>These options.</returns>
     /// <exception cref="ArgumentException"><paramref name="eventType"/> or <paramref name="agentType"/> isn't valid.</exception>
-    public OagentsOptions Subscribe(string eventType, string agentType)
-    {
-        CheckEventType(eventType);
-        if (!AgentId.IsValidType(agentType))
-        {
-            throw new ArgumentException($"'{agentType}' isn't an agent type: use a DNS subdomain, such as 'billing'.", nameof(agentType));
-        }
+    public OagentsOptions Subscribe(string eventType, string agentType) => Subscribe(Subscription.ForType(eventType, agentType));
 
-        _subscriptions.Add((eventType, agentType));
+    /// <summary>Declares a subscription in code: every process routes with it, alongside the registry's.</summary>
+    /// <param name="subscription">The subscription.</param>
+    /// <returns>These options.</returns>
+    public OagentsOptions Subscribe(Subscription subscription)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        _subscriptions.Add(subscription);
         return this;
     }
 
