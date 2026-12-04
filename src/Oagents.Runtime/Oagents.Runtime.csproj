@@ -25,6 +25,8 @@
   <ItemGroup>
     <!-- The tests read each process's routing table, to measure how fast the registry's changes reach it. -->
     <InternalsVisibleTo Include="Oagents.Runtime.Tests" />
+    <!-- The stream transports, which implement the runtime's stream transport and use its envelopes, identities and agents. -->
+    <InternalsVisibleTo Include="Oagents.Streams.Nats" />
     <!-- The generator's tests run the registrations it generates, and read what they add to the options. -->
     <InternalsVisibleTo Include="Oagents.Generators.Tests" />
   </ItemGroup>

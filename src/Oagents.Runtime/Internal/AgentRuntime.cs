@@ -20,7 +20,8 @@ internal sealed class AgentRuntime
         IAgentIdResolver resolver,
         [FromKeyedServices(DurableJobTimeProviderNames.DurableJobs)] TimeProvider time,
         RoutingTables routing,
-        OagentsInstruments instruments)
+        OagentsInstruments instruments,
+        IEnumerable<IStreamTransport> streams)
     {
         var value = options.Value;
         _options = value;
@@ -43,6 +44,7 @@ internal sealed class AgentRuntime
         Resolver = resolver;
         Time = time;
         Instruments = instruments;
+        Stream = streams.LastOrDefault();
     }
 
     public string ClusterName { get; }
@@ -61,6 +63,9 @@ internal sealed class AgentRuntime
 
     public OagentsInstruments Instruments { get; }
 
+    /// <summary>The process's stream transport, which publishes stream topics' events, if it has one.</summary>
+    public IStreamTransport? Stream { get; }
+
     /// <summary>The policy for an agent type's handler of an event type.</summary>
     public RetryPolicy RetryPolicyFor(string agentType, string eventType) => _options.RetryPolicyFor(agentType, eventType);
 
@@ -69,6 +74,9 @@ internal sealed class AgentRuntime
 
     /// <summary>Whether an event type's events are ordered.</summary>
     public bool IsOrdered(string eventType) => _options.IsOrdered(eventType);
+
+    /// <summary>Whether an event type's events are published through a stream.</summary>
+    public bool IsStream(string eventType) => _options.IsStream(eventType);
 
     /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
     public AgentEvent CreateEvent<T>(T payload, string source, string? subject)

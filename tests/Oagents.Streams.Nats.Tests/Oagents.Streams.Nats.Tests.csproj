@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="NATS.Net" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Oagents.Testing\Oagents.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Oagents.Streams.Nats\Oagents.Streams.Nats.csproj" />
+    <!-- Registers the test agents' event types and subscriptions, which they declare with attributes. -->
+    <ProjectReference Include="..\..\src\Oagents.Generators\Oagents.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

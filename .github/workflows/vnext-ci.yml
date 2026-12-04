@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Spike S2's stream tests need NATS with JetStream; starting it first gives it the build's time to come up.
+      # The stream tests, Oagents.Streams.Nats' and spike S2's, need NATS with JetStream; starting it first gives it the build's time to come up.
       - name: Start NATS with JetStream
         run: docker run --detach --name nats --publish 4222:4222 nats:2.11-alpine -js
 

@@ -40,6 +40,7 @@
     <Project Path="src/Oagents.Gateway/Oagents.Gateway.csproj" />
     <Project Path="src/Oagents.Generators/Oagents.Generators.csproj" />
     <Project Path="src/Oagents.Runtime/Oagents.Runtime.csproj" />
+    <Project Path="src/Oagents.Streams.Nats/Oagents.Streams.Nats.csproj" />
     <Project Path="src/Oagents.Testing/Oagents.Testing.csproj" />
     <Project Path="src/Oagents.Workflows/Oagents.Workflows.csproj" />
   </Folder>
@@ -47,6 +48,7 @@
     <Project Path="tests/Oagents.Abstractions.Tests/Oagents.Abstractions.Tests.csproj" />
     <Project Path="tests/Oagents.Generators.Tests/Oagents.Generators.Tests.csproj" />
     <Project Path="tests/Oagents.Runtime.Tests/Oagents.Runtime.Tests.csproj" />
+    <Project Path="tests/Oagents.Streams.Nats.Tests/Oagents.Streams.Nats.Tests.csproj" />
     <Project Path="tests/Oagents.Testing.Tests/Oagents.Testing.Tests.csproj" />
   </Folder>
 </Solution>

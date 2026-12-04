@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The stream transport for Oagents on NATS JetStream: stream topics' events through a stream that external systems can publish to and read, delivered to their subscribers once each.</Description>
+    <!-- RS0026: the silo's and the client's overloads each take an optional argument, as the runtime's AddOagents do. -->
+    <NoWarn>$(NoWarn);RS0026</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="NATS.Net" />
+    <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Oagents.Runtime\Oagents.Runtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Oagents.Streams.Nats.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -6,7 +6,8 @@ namespace Oagents.Runtime;
 /// Publishes and sends events from outside the agents. It delivers each event to each receiving agent's inbox, and returns
 /// once every inbox has accepted it durably. Each delivery retries with the same message, which the inbox accepts once:
 /// while the inbox is full, until the caller cancels, and a few times when the call fails, as while the agent's silo goes
-/// away or the agent restarts; so does a caller that retries with the same event.
+/// away or the agent restarts; so does a caller that retries with the same event. An event of a stream topic goes to the
+/// stream instead, and its publish returns once the stream has it.
 /// </summary>
 internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : IAgentClient
 {
@@ -20,6 +21,13 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     public ValueTask PublishAsync(AgentEvent @event, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        if (runtime.IsStream(@event.Type))
+        {
+            return (runtime.Stream ?? throw new InvalidOperationException(
+                $"Event type '{@event.Type}' is a stream topic, but this process has no stream transport to publish it: add one, such as with AddNatsStreams."))
+                .PublishAsync(@event, cancellationToken);
+        }
+
         var receivers = runtime.Routing.Current.Resolve(@event.Type, @event.Subject, @event.TenantId);
         return receivers.Count switch
         {

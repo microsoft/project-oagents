@@ -1,6 +1,6 @@
 # ADR-0004: Per-topic transports, durable messaging by default
 
-- **Status:** Accepted, amended by spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md)) and by P1-06
+- **Status:** Accepted, amended by spike S2 ([findings](../../../spikes/S2-Messaging/FINDINGS.md)), by P1-06 and by P1-07
 - **Date:** 2026-12-02
 - **Decision log:** D4 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
 - **Backlog:** P0-04 (spike S2), P1-06 (durable transport), P1-07 (stream and ephemeral transports)
@@ -20,7 +20,7 @@ Each topic chooses its transport:
 | Transport | Use for |
 |---|---|
 | `durable` (default) | Agent-to-agent events and commands; anything that must not be lost |
-| `stream` | High volume, ingress from external systems, and consumers that need a broker. NATS JetStream is the Kubernetes-native backbone; Event Hubs on Azure. Experimental until P1-07 has a JetStream integration without the defects of the alpha Orleans provider (see Consequences) |
+| `stream` | High volume, ingress from external systems, and consumers that need a broker. NATS JetStream is the Kubernetes-native backbone; Event Hubs on Azure. *Amended by P1-07:* on Oagents' own JetStream integration over NATS.Net, rather than the alpha Orleans provider (see Consequences) |
 | `ephemeral` | UI notifications, progress and other best-effort signals |
 
 The `durable` transport comes with four runtime rules, from spike S2:
@@ -32,13 +32,15 @@ The `durable` transport comes with four runtime rules, from spike S2:
 
 The journal tap and egress to other languages publish CloudEvents, driven by the outbox, to a JetStream stream of their own with Limits retention, which readers can replay. They don't use the Orleans stream provider.
 
+*Amended by P1-07:* a `stream` topic's events go through a JetStream stream of the cluster's, with Limits retention, which producers outside the cluster publish CloudEvents to and readers read ([guide](../streams.md)). A client's publish returns once the stream has the event, and fails if the stream refuses it. An agent's publish commits with its turn, and its outbox hands the event to a publisher grain that answers once the stream has it, so the outbox retries a refusal and dead-letters the event once it gives up: a refusal can't fail a turn that has committed. Every silo pulls from one durable consumer and acknowledges an event once a dispatcher agent's inbox has it; the dispatcher sends it to each subscriber through its outbox, so each subscriber gets it once, and a slow subscriber holds nothing up in the stream. What the cluster can't take goes to a quarantine stream, and the stream goes on.
+
 ## Consequences
 
 - The default is effectively-once and atomic with agent state, with no broker to operate for agent-to-agent traffic. In spike S2 it recovered from a silo crash in under 2 s and kept slow subscribers from delaying others.
 - Fan-out has a journal cost: each subscriber's copy is journaled in the publisher's outbox and in the subscriber's inbox (16 KB per event at ten subscribers and 256-byte payloads).
 - Topics gain a configuration surface (the optional `Topic` resource).
-- Stream topics need NATS JetStream (or Event Hubs) in the deployment, and their consumers need a deduplication window: after a crash they receive again everything since the last acknowledgement.
-- The Orleans NATS JetStream provider is alpha. At the pinned version it loses a publish that JetStream rejects, stalls at about 10 events/s per partition with default settings, waits for JetStream's 30 s AckWait to recover from a crash, drops a failing event without a dead letter, and uses a WorkQueue stream that can't be replayed or shared. P1-07 either uses a provider with these fixed ([upstream issues](../../../spikes/S2-Messaging/UPSTREAM.md)) or owns its JetStream integration over NATS.Net.
+- Stream topics need NATS JetStream (or Event Hubs) in the deployment, and their consumers need a deduplication window: after a crash they receive again everything since the last acknowledgement. *Amended by P1-07:* the dispatchers' inboxes are that window, for 7 hours.
+- The Orleans NATS JetStream provider is alpha. At the pinned version it loses a publish that JetStream rejects, stalls at about 10 events/s per partition with default settings, waits for JetStream's 30 s AckWait to recover from a crash, drops a failing event without a dead letter, and uses a WorkQueue stream that can't be replayed or shared. P1-07 either uses a provider with these fixed ([upstream issues](../../../spikes/S2-Messaging/UPSTREAM.md)) or owns its JetStream integration over NATS.Net. *Amended by P1-07:* Oagents owns it, in `Oagents.Streams.Nats`.
 - KEDA can scale on inbox depth (an Oagents metric) and on broker lag (existing scalers).
 
 ## Alternatives considered
