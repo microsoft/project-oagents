@@ -1,0 +1,322 @@
+using Microsoft.CodeAnalysis;
+
+namespace Oagents.Generators.Tests;
+
+/// <summary>
+/// The generator registers the event types and subscriptions that an assembly declares with attributes: these compare
+/// what it generates with the snapshots in <c>Snapshots</c>, and compile it.
+/// </summary>
+public sealed class RegistrationsGeneratorTests
+{
+    // A JSON context written out, as the System.Text.Json generator, which these compilations don't run, would complete it.
+    private const string Context = """
+        public static {0} Default {{ get; }} = new();
+
+        public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+        protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+        """;
+
+    [Fact]
+    public void RegistersTheEventTypesAndSubscriptionsThatAnAssemblyDeclares()
+    {
+        var generated = Generation.Run(Generation.Compile("Contoso.Orders-Api", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [EventType("com.contoso.orders.placed.v1")]
+            public sealed record OrderPlaced(string OrderId, decimal Total);
+
+            [EventType("com.contoso.orders.cancelled.v1")]
+            public readonly record struct OrderCancelled(string OrderId);
+
+            public static class Shipping
+            {
+                [EventType("com.contoso.orders.shipped.v1")]
+                public sealed record Shipped(string OrderId);
+            }
+
+            // Not an event type: no [EventType] names it.
+            public sealed record Note(string Text);
+
+            [JsonSerializable(typeof(OrderPlaced))]
+            [JsonSerializable(typeof(OrderCancelled))]
+            [JsonSerializable(typeof(Shipping.Shipped))]
+            [JsonSerializable(typeof(Note))]
+            public sealed class OrdersJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "OrdersJsonContext")}}
+            }
+
+            [Agent("billing")]
+            [Subscribe("com.contoso.orders.cancelled.v1")]
+            [Subscribe("com.contoso.orders.placed.v1")] // as its handler's [Subscribe] does: one subscription
+            public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>, IHandle<Note>, IHandle<AgentEvent>
+            {
+                [Subscribe]
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+
+                public ValueTask HandleAsync(Note note, EventContext context) => default;
+
+                public ValueTask HandleAsync(AgentEvent cancelled, EventContext context) => default;
+            }
+
+            [Agent("shipping")]
+            public sealed class ShippingAgent(AgentContext context) : Agent(context), IHandle<Shipping.Shipped>
+            {
+                [Subscribe(Key = "eu \"west\"", Tenant = "contoso")]
+                ValueTask IHandle<Shipping.Shipped>.HandleAsync(Shipping.Shipped shipped, EventContext context) => default;
+            }
+
+            [Agent("orders.audit")]
+            [Subscribe("com.contoso.orders.", Prefix = true)]
+            [Subscribe("com.contoso.orders.placed.v1", Key = "all")]
+            public sealed class AuditAgent(AgentContext context) : Agent(context), IHandle<AgentEvent>
+            {
+                public ValueTask HandleAsync(AgentEvent @event, EventContext context) => default;
+            }
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
+    public void RegistersThePayloadsThatAgentsHandleFromOtherAssembliesWithTheirOwnAssemblysContracts()
+    {
+        var contracts = Generation.Reference(Generation.Compile("Contoso.Contracts", $$"""
+            using System.Runtime.CompilerServices;
+            using System.Text.Json.Serialization;
+            using Oagents;
+
+            [assembly: InternalsVisibleTo("Contoso.Agents")]
+
+            namespace Contoso.Contracts;
+
+            [EventType("com.contoso.contracts.signed.v1")]
+            public sealed record ContractSigned(string Id);
+
+            [EventType("com.contoso.contracts.renewed.v1")]
+            public sealed record ContractRenewed(string Id);
+
+            [EventType("com.contoso.contracts.amended.v1", JsonContext = typeof(LegacyJsonContext))]
+            public sealed record ContractAmended(string Id);
+
+            [EventType("com.contoso.contracts.revoked.v1")]
+            public sealed record ContractRevoked(string Id);
+
+            [EventType("com.contoso.contracts.voided.v1")]
+            public sealed record ContractVoided(string Id);
+
+            [EventType("com.contoso.contracts.rescinded.v1")]
+            public sealed record ContractRescinded(string Id);
+
+            [JsonSerializable(typeof(ContractSigned))]
+            [JsonSerializable(typeof(ContractAmended))]
+            [JsonSerializable(typeof(ContractRevoked))]
+            public sealed class ContractsJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "ContractsJsonContext")}}
+            }
+
+            [JsonSerializable(typeof(ContractAmended))]
+            [JsonSerializable(typeof(ContractRevoked))]
+            public sealed class LegacyJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "LegacyJsonContext")}}
+            }
+
+            // Internal, but the agents' assembly can use it.
+            [JsonSerializable(typeof(ContractRenewed))]
+            internal sealed class InternalJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "InternalJsonContext")}}
+            }
+
+            // Private, so the agents' assembly can't.
+            public static class Hidden
+            {
+                [JsonSerializable(typeof(ContractRescinded))]
+                private sealed class HiddenJsonContext() : JsonSerializerContext(null)
+                {
+                    {{string.Format(Context, "HiddenJsonContext")}}
+                }
+            }
+            """));
+
+        var generated = Generation.Run(Generation.Compile("Contoso.Agents", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Contoso.Contracts;
+            using Oagents;
+
+            namespace Contoso.Agents;
+
+            // The agents' own contexts don't count for the payloads of other assemblies.
+            [JsonSerializable(typeof(ContractSigned))]
+            [JsonSerializable(typeof(ContractVoided))]
+            internal sealed class AgentsJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "AgentsJsonContext")}}
+            }
+
+            [Agent("contracts")]
+            public sealed class ContractsAgent(AgentContext context)
+                : Agent(context), IHandle<ContractSigned>, IHandle<ContractRenewed>, IHandle<ContractAmended>, IHandle<ContractRevoked>, IHandle<ContractVoided>, IHandle<ContractRescinded>
+            {
+                [Subscribe]
+                public ValueTask HandleAsync(ContractSigned signed, EventContext context) => default;
+
+                public ValueTask HandleAsync(ContractRenewed renewed, EventContext context) => default;
+
+                public ValueTask HandleAsync(ContractAmended amended, EventContext context) => default;
+
+                public ValueTask HandleAsync(ContractRevoked revoked, EventContext context) => default;
+
+                public ValueTask HandleAsync(ContractVoided voided, EventContext context) => default;
+
+                public ValueTask HandleAsync(ContractRescinded rescinded, EventContext context) => default;
+            }
+            """, contracts));
+
+        // Signed comes with its assembly's public context, Renewed with its internal one, and Amended with the one its
+        // [EventType] names; Rescinded has none the agents' assembly can use, Voided none of its own, and Revoked two.
+        Assert.Equal([("OAG0006", "ContractsAgent"), ("OAG0006", "ContractsAgent"), ("OAG0007", "ContractsAgent")], generated.Diagnostics);
+        Assert.Contains("'Contoso.Contracts.ContractRescinded'", generated.Result.Diagnostics[0].GetMessage(), StringComparison.Ordinal);
+        Assert.Contains("'Contoso.Contracts.ContractVoided'", generated.Result.Diagnostics[1].GetMessage(), StringComparison.Ordinal);
+        Assert.Contains("'Contoso.Contracts.ContractsJsonContext', 'Contoso.Contracts.LegacyJsonContext'", generated.Result.Diagnostics[2].GetMessage(), StringComparison.Ordinal);
+        Assert.Empty(generated.Errors);
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
+    public void AnAssemblyWithNothingToRegisterHasEmptyRegistrations()
+    {
+        // So the runtime can tell an assembly of agents that the generator didn't build.
+        var generated = Generation.Run(Generation.Compile("Contoso.Quiet", """
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Quiet;
+
+            public sealed record Note(string Text);
+
+            [Agent("quiet")]
+            public sealed class QuietAgent(AgentContext context) : Agent(context), IHandle<Note>
+            {
+                public ValueTask HandleAsync(Note note, EventContext context) => default;
+            }
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
+    public void GeneratesNothingForAnAssemblyWithoutTheRuntime()
+    {
+        // Payloads with their own assembly, which references only the abstractions: the assemblies that handle them register them.
+        var generated = Generation.Run(Generation.CompileWithoutRuntime("Contoso.Contracts", """
+            using Oagents;
+
+            namespace Contoso.Contracts;
+
+            [EventType("com.contoso.contracts.signed.v1")]
+            public sealed record ContractSigned(string Id);
+            """));
+
+        Assert.Null(generated.Source);
+        Assert.Empty(generated.Diagnostics);
+    }
+
+    [Fact]
+    public void AHandlersSubscriptionFollowsItsPayloadsEventTypeFromAnotherFile()
+    {
+        static string Payload(string eventType) => $$"""
+            using System.Text.Json.Serialization;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [EventType("{{eventType}}")]
+            public sealed record OrderPlaced(string OrderId);
+
+            [JsonSerializable(typeof(OrderPlaced))]
+            public sealed class OrdersJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "OrdersJsonContext")}}
+            }
+            """;
+
+        var compilation = Generation.Compile("Contoso.Orders", """
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [Agent("billing")]
+            public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                [Subscribe]
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+            """).AddSyntaxTrees(Generation.Parse(Payload("com.contoso.orders.placed.v1"), "Contoso.Orders/Payload.cs"));
+        var first = Generation.Run(compilation);
+        Assert.Contains("\"com.contoso.orders.placed.v1\", \"billing\"", first.Source, StringComparison.Ordinal);
+
+        // Only the payload's file changes: the agent's subscription follows it.
+        var payload = compilation.SyntaxTrees.Single(tree => tree.FilePath == "Contoso.Orders/Payload.cs");
+        var second = first.Driver
+            .RunGenerators(compilation.ReplaceSyntaxTree(payload, Generation.Parse(Payload("com.contoso.orders.submitted.v1"), payload.FilePath)), TestContext.Current.CancellationToken)
+            .GetRunResult()
+            .Results
+            .Single()
+            .GeneratedSources
+            .Single()
+            .SourceText
+            .ToString();
+        Assert.Contains("\"com.contoso.orders.submitted.v1\", \"billing\"", second, StringComparison.Ordinal);
+        Assert.DoesNotContain("com.contoso.orders.placed.v1", second, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AChangeElsewhereLeavesTheGeneratedSourceAsItWas()
+    {
+        var compilation = Generation.Compile("Contoso.Orders", $$"""
+            using System.Text.Json.Serialization;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [EventType("com.contoso.orders.placed.v1")]
+            public sealed record OrderPlaced(string OrderId);
+
+            [JsonSerializable(typeof(OrderPlaced))]
+            public sealed class OrdersJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "OrdersJsonContext")}}
+            }
+            """);
+        var first = Generation.Run(compilation);
+        Assert.NotNull(first.Source);
+
+        var second = first.Driver
+            .RunGenerators(compilation.AddSyntaxTrees(Generation.Parse("namespace Contoso.Orders; public sealed class Unrelated;", "Contoso.Orders/Unrelated.cs")), TestContext.Current.CancellationToken)
+            .GetRunResult()
+            .Results
+            .Single();
+
+        Assert.All(
+            second.TrackedSteps[RegistrationsGenerator.Steps.Registrations].SelectMany(step => step.Outputs),
+            output => Assert.Contains(output.Reason, new[] { IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged }));
+
+        // The source isn't written again; the diagnostics' step runs with every compilation, to locate them in its trees.
+        var source = second.TrackedOutputSteps.SelectMany(step => step.Value).Single(step => step.Inputs.Any(input => input.Source.Name == RegistrationsGenerator.Steps.Registrations));
+        Assert.All(source.Outputs, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
+    }
+}

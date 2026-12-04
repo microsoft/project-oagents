@@ -51,8 +51,11 @@ Oagents.DeadLetterKind
 Oagents.DeadLetterKind.Missing = 2 -> Oagents.DeadLetterKind
 Oagents.DeadLetterKind.Undelivered = 1 -> Oagents.DeadLetterKind
 Oagents.DeadLetterKind.Unhandled = 0 -> Oagents.DeadLetterKind
+Oagents.Hosting.IOagentsRegistrations
+Oagents.Hosting.IOagentsRegistrations.Register(Oagents.Hosting.OagentsOptions! options) -> void
 Oagents.Hosting.OagentsHostingExtensions
 Oagents.Hosting.OagentsOptions
+Oagents.Hosting.OagentsOptions.AddAssembly(System.Reflection.Assembly! assembly) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
@@ -66,6 +69,9 @@ Oagents.Hosting.OagentsOptions.SetRetryPolicy(string! agentType, Oagents.RetryPo
 Oagents.Hosting.OagentsOptions.SetRetryPolicy(string! agentType, string! eventType, Oagents.RetryPolicy! policy) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.Subscribe(Oagents.Subscription! subscription) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsRegistrationsAttribute
+Oagents.Hosting.OagentsRegistrationsAttribute.OagentsRegistrationsAttribute(System.Type! type) -> void
+Oagents.Hosting.OagentsRegistrationsAttribute.Type.get -> System.Type!
 Oagents.IDeadLetters
 Oagents.IDeadLetters.DiscardAsync(Oagents.AgentId agent, string! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Oagents.IDeadLetters.GetAsync(Oagents.AgentId agent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.DeadLetter!>!>
@@ -98,6 +104,16 @@ Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Ru
 Oagents.Runtime.IAgentIdResolver.TryGetAgentId(Orleans.Runtime.GrainId grainId, out Oagents.AgentId agent) -> bool
 Oagents.Runtime.IDeclarativeAgentTypes
 Oagents.Runtime.IDeclarativeAgentTypes.Contains(string! agentType) -> bool
+Oagents.SubscribeAttribute
+Oagents.SubscribeAttribute.EventType.get -> string?
+Oagents.SubscribeAttribute.Key.get -> string?
+Oagents.SubscribeAttribute.Key.set -> void
+Oagents.SubscribeAttribute.Prefix.get -> bool
+Oagents.SubscribeAttribute.Prefix.set -> void
+Oagents.SubscribeAttribute.SubscribeAttribute() -> void
+Oagents.SubscribeAttribute.SubscribeAttribute(string! eventType) -> void
+Oagents.SubscribeAttribute.Tenant.get -> string?
+Oagents.SubscribeAttribute.Tenant.set -> void
 Oagents.Subscription
 Oagents.Subscription.<Clone>$() -> Oagents.Subscription!
 Oagents.Subscription.AgentKey.get -> string?

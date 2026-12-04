@@ -24,6 +24,11 @@
   <ItemGroup Label="Build">
     <!-- Declares each library's public API in PublicAPI.*.txt, so that changes to it show up in review. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+    <!--
+      The source generator's compiler API, and its tests'. Orleans' packages bring Roslyn 5.0.0's common assemblies, and
+      Oagents targets .NET 11, whose SDK has a later compiler, so the generator builds against 5.0.0 too.
+    -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Observability">

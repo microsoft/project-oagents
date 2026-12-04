@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Serialization.Metadata;
 using Oagents.Runtime;
 
@@ -7,13 +8,23 @@ namespace Oagents.Hosting;
 /// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions and ordered topics that code
 /// declares, and how failed handlers are retried.
 /// </summary>
-/// <remarks>Silos and clients share the event types and subscriptions, so configure them the same way in both.</remarks>
+/// <remarks>
+/// <para>Silos and clients share the event types and subscriptions, so configure them the same way in both.</para>
+/// <para>
+/// Event types and subscriptions declared with attributes, <see cref="EventTypeAttribute"/> and
+/// <see cref="SubscribeAttribute"/>, come from the Oagents source generator, in each assembly that references the runtime.
+/// The runtime adds them for every assembly with agents that Orleans finds, after the configuration in code, and refuses an
+/// assembly with agents that the generator didn't build, whose attributes would otherwise be lost;
+/// <see cref="AddAssembly(Assembly)"/> adds another's.
+/// </para>
+/// </remarks>
 public sealed class OagentsOptions
 {
     private readonly List<EventType> _eventTypes = [];
     private readonly List<Subscription> _subscriptions = [];
     private readonly Dictionary<(string AgentType, string? EventType), RetryPolicy> _retryPolicies = [];
     private readonly HashSet<string> _orderedTopics = new(StringComparer.Ordinal);
+    private readonly HashSet<Type> _registrations = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
 
@@ -56,7 +67,10 @@ public sealed class OagentsOptions
     /// <param name="jsonTypeInfo">The payload's JSON contract, such as from a source-generated JSON context.</param>
     /// <returns>These options.</returns>
     /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
-    /// <remarks>A name has one payload type, and a payload type one name.</remarks>
+    /// <remarks>
+    /// A name has one payload type, and a payload type one name. A payload type registered again keeps the JSON contract it
+    /// was first registered with, so one registered in code keeps its own when an assembly's registrations name it too.
+    /// </remarks>
     public OagentsOptions AddEventType<TEvent>(string eventType, JsonTypeInfo<TEvent> jsonTypeInfo)
         where TEvent : notnull
     {
@@ -140,6 +154,70 @@ public sealed class OagentsOptions
     {
         CheckEventType(eventType);
         return SetRetryPolicyFor(agentType, eventType, policy);
+    }
+
+    /// <summary>
+    /// Adds the event types and subscriptions that an assembly declares with attributes, which the Oagents source generator
+    /// registers: the payload types that <see cref="EventTypeAttribute"/> names, among those the assembly declares and those
+    /// its agents handle, and its agents' <see cref="SubscribeAttribute"/>s.
+    /// </summary>
+    /// <param name="assembly">The assembly.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException">
+    /// The assembly has no registrations: it doesn't reference the Oagents runtime, or the generator didn't build it.
+    /// </exception>
+    /// <remarks>
+    /// The runtime adds the registrations of every assembly with agents that Orleans finds, so this is for others, such as an
+    /// assembly that declares event types but no agents. Adding an assembly again adds nothing.
+    /// </remarks>
+    public OagentsOptions AddAssembly(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        if (!TryAddAssembly(assembly))
+        {
+            throw new ArgumentException(
+                $"Assembly '{assembly.GetName().Name}' has no Oagents registrations: it doesn't reference the Oagents runtime, or the Oagents source generator, which the runtime's package carries as an analyzer, didn't build it.",
+                nameof(assembly));
+        }
+
+        return this;
+    }
+
+    /// <summary>
+    /// Adds the registrations of the assemblies of the agent classes among Orleans' grain classes, in the order of their
+    /// names, so that every process adds them alike.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">An assembly with agents has no registrations: the generator didn't build it.</exception>
+    internal void AddAgentAssemblies(IEnumerable<Type> grainClasses)
+    {
+        foreach (var assembly in grainClasses
+            .Where(type => type.IsAssignableTo(typeof(Agent)))
+            .Select(type => type.Assembly)
+            .Distinct()
+            .OrderBy(assembly => assembly.FullName, StringComparer.Ordinal))
+        {
+            if (!TryAddAssembly(assembly))
+            {
+                throw new InvalidOperationException(
+                    $"Assembly '{assembly.GetName().Name}' has agents, but no Oagents registrations: the Oagents source generator, which the Oagents.Runtime package carries as an analyzer, didn't build it, so the event types and subscriptions it declares with attributes would be lost. Reference the Oagents.Runtime package from its project, or the generator as an analyzer.");
+            }
+        }
+    }
+
+    /// <summary>Adds an assembly's registrations, once, if it has any.</summary>
+    internal bool TryAddAssembly(Assembly assembly)
+    {
+        if (assembly.GetCustomAttribute<OagentsRegistrationsAttribute>() is not { } registrations)
+        {
+            return false;
+        }
+
+        if (_registrations.Add(registrations.Type))
+        {
+            ((IOagentsRegistrations)Activator.CreateInstance(registrations.Type)!).Register(this);
+        }
+
+        return true;
     }
 
     /// <summary>Whether an event type's events are ordered.</summary>

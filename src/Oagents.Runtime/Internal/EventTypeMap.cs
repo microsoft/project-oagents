@@ -37,7 +37,10 @@ internal sealed class EventType<T>(string name, JsonTypeInfo<T> jsonTypeInfo) : 
     public override ValueTask HandleAsync(object agent, object payload, EventContext context) => ((IHandle<T>)agent).HandleAsync((T)payload, context);
 }
 
-/// <summary>The registered event types, by name and by payload type: one name for each type, and one type for each name.</summary>
+/// <summary>
+/// The registered event types, by name and by payload type: one name for each type, and one type for each name. A payload
+/// type registered again keeps its first registration, so a JSON contract registered in code comes before an assembly's.
+/// </summary>
 internal sealed class EventTypeMap
 {
     private readonly Dictionary<string, EventType> _byName = new(StringComparer.Ordinal);
@@ -59,8 +62,8 @@ internal sealed class EventTypeMap
                     $"{eventType.PayloadType} is registered as event type '{typed.Name}' and as '{eventType.Name}': a payload type has one name.");
             }
 
-            _byName[eventType.Name] = eventType;
-            _byPayloadType[eventType.PayloadType] = eventType;
+            _byName.TryAdd(eventType.Name, eventType);
+            _byPayloadType.TryAdd(eventType.PayloadType, eventType);
         }
     }
 

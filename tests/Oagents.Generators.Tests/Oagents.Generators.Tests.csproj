@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Oagents.Generators\Oagents.Generators.csproj" />
+    <!-- The compilations under test reference the runtime, and through it the abstractions and Orleans. -->
+    <ProjectReference Include="..\..\src\Oagents.Runtime\Oagents.Runtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What the generator is expected to generate, which the tests compare with what it does. -->
+    <Compile Remove="Snapshots/**" />
+    <None Include="Snapshots/**" />
+  </ItemGroup>
+
+</Project>

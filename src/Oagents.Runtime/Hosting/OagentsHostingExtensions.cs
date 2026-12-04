@@ -1,11 +1,13 @@
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Oagents.Runtime;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Journaling.Json;
 using Orleans.Durable.Messaging.Configuration;
 using Orleans.Hosting;
+using Orleans.Serialization.Configuration;
 
 namespace Oagents.Hosting;
 
@@ -75,6 +77,10 @@ public static class OagentsHostingExtensions
         {
             options.Configure(configure);
         }
+
+        // The event types and subscriptions declared with attributes in the assemblies of the agents that Orleans hosts, or
+        // that the client references, after those in code.
+        options.PostConfigure<IOptions<TypeManifestOptions>>(static (options, manifest) => options.AddAgentAssemblies(manifest.Value.InterfaceImplementations));
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IDeclarativeAgentTypes, NoDeclarativeAgentTypes>();
