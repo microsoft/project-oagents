@@ -26,18 +26,15 @@ internal sealed class OagentsInstruments
     private readonly Counter<long> _backpressured;
     private readonly Counter<long> _deadLetterOperations;
     private readonly Counter<long> _gaps;
-    private readonly TimeProvider _time;
 
     // The agents that hold events of ordered topics, or wait for one, which the gauges read; and every agent type that has,
     // which they report as 0 when none does.
     private readonly ConcurrentDictionary<OrderedStreams, byte> _ordered = new();
     private readonly ConcurrentDictionary<string, byte> _orderedTypes = new(StringComparer.Ordinal);
 
-    public OagentsInstruments(IMeterFactory meters, TimeProvider time)
+    public OagentsInstruments(IMeterFactory meters)
     {
         ArgumentNullException.ThrowIfNull(meters);
-        ArgumentNullException.ThrowIfNull(time);
-        _time = time;
         Meter = meters.Create(MeterName);
         _handled = Meter.CreateCounter<long>(
             "oagents.events.handled",
@@ -126,13 +123,12 @@ internal sealed class OagentsInstruments
 
     private IEnumerable<Measurement<double>> ObserveGapAge()
     {
-        var now = _time.GetUtcNow();
         var ages = _orderedTypes.Keys.ToDictionary(type => type, _ => 0d, StringComparer.Ordinal);
         foreach (var streams in _ordered.Keys)
         {
-            if (streams.OldestGap is { } since)
+            if (streams.OldestGapAge is { } age)
             {
-                ages[streams.AgentType] = Math.Max(ages.GetValueOrDefault(streams.AgentType), Math.Max((now - since).TotalSeconds, 0));
+                ages[streams.AgentType] = Math.Max(ages.GetValueOrDefault(streams.AgentType), Math.Max(age.TotalSeconds, 0));
             }
         }
 

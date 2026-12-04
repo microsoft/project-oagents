@@ -1,44 +1,42 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Oagents.Hosting;
 using Oagents.Runtime.Tests.Agents;
-using Orleans.Configuration;
-using Orleans.Durable.Journaling;
+using Oagents.Testing;
 using Orleans.Durable.Journaling.Json;
-using Orleans.Durable.Messaging;
 using Orleans.Durable.Messaging.Configuration;
-using Orleans.Hosting;
 using Orleans.TestingHost;
 
 namespace Oagents.Runtime.Tests.Hosting;
 
 /// <summary>
-/// An in-process cluster whose silos share one journal store, as they would share durable storage, so an agent recovers on
-/// a surviving silo when its own goes away. The store records every journal write.
+/// The runtime's tests' cluster: Oagents.Testing's, with the test agents' journal contracts, hooks, and filters that count the
+/// subscription registry's calls.
 /// </summary>
 public sealed class AgentCluster : IAsyncDisposable
 {
     public const string ClusterName = "test";
 
-    private AgentCluster(InProcessTestCluster cluster, JournalRecorder journals, TestHooks hooks)
+    private AgentCluster(OagentsTestCluster test, TestHooks hooks)
     {
-        Cluster = cluster;
-        Journals = journals;
+        Test = test;
         Hooks = hooks;
     }
 
-    public InProcessTestCluster Cluster { get; }
+    public OagentsTestCluster Test { get; }
 
-    public JournalRecorder Journals { get; }
+    public InProcessTestCluster Cluster => Test.Cluster;
+
+    public RecordedJournals Journals => Test.Journals;
+
+    public DeliveryLog Deliveries => Test.Deliveries;
 
     public TestHooks Hooks { get; }
 
-    public IClusterClient Client => Cluster.Client;
+    public IClusterClient Client => Test.Client;
 
-    public IAgentClient Agents => Client.ServiceProvider.GetRequiredService<IAgentClient>();
+    public IAgentClient Agents => Test.Agents;
 
     public IAgentIdResolver Resolver => Client.ServiceProvider.GetRequiredService<IAgentIdResolver>();
 
@@ -51,94 +49,60 @@ public sealed class AgentCluster : IAsyncDisposable
         Action<DurableMessagingOptions>? messaging = null,
         Action<OagentsOptions>? oagents = null)
     {
-        void ConfigureAll(OagentsOptions options)
+        var hooks = new TestHooks();
+        var builder = new OagentsTestClusterBuilder()
+            .WithSilos(silos)
+            .ConfigureOagents(Configure)
+            .ConfigureSilo(silo =>
+            {
+                if (messaging is not null)
+                {
+                    silo.Services.Configure(messaging);
+                }
+
+                silo.AddIncomingGrainCallFilter(async context =>
+                {
+                    if (context.InterfaceMethod?.DeclaringType != typeof(ISubscriptionRegistry))
+                    {
+                        await context.Invoke();
+                        return;
+                    }
+
+                    hooks.RegistryCalls.AddOrUpdate(context.InterfaceMethod.Name, 1, static (_, count) => count + 1);
+                    if (context.InterfaceMethod.Name != nameof(ISubscriptionRegistry.WaitForChangeAsync))
+                    {
+                        await context.Invoke();
+                        return;
+                    }
+
+                    var version = (long)context.Request.GetArgument(1)!;
+                    var started = Stopwatch.GetTimestamp();
+                    hooks.RegistryWaitsRunning.AddOrUpdate(version, 1, static (_, count) => count + 1);
+                    try
+                    {
+                        await context.Invoke();
+                    }
+                    finally
+                    {
+                        hooks.RegistryWaitsRunning.AddOrUpdate(version, 0, static (_, count) => count - 1);
+                    }
+
+                    hooks.RegistryWaits.Enqueue(((TimeSpan)context.Request.GetArgument(2)!, Stopwatch.GetElapsedTime(started)));
+                });
+                silo.UseJsonJournalFormat(TestJsonContext.Default);
+                silo.Services.AddSingleton(hooks);
+            });
+        if (oagents is not null)
         {
-            Configure(options);
-            oagents?.Invoke(options);
+            builder.ConfigureOagents(oagents);
         }
 
-        var journals = new JournalRecorder(new VolatileJournalStorageProvider());
-        var hooks = new TestHooks();
-        var clusterId = $"oagents-{Guid.NewGuid():N}";
-        var builder = new InProcessTestClusterBuilder(silos);
-        builder.ConfigureSilo((_, silo) =>
+        if (declarativeTypes is not null)
         {
-            silo.Configure<ClusterOptions>(options => (options.ClusterId, options.ServiceId) = (clusterId, clusterId));
-            silo.AddOagents(ConfigureAll);
-            if (messaging is not null)
-            {
-                silo.Services.Configure(messaging);
-            }
+            builder.ConfigureClient(client => client.Services.AddSingleton(declarativeTypes));
+        }
 
-            silo.AddIncomingGrainCallFilter(async context =>
-            {
-                if (context.InterfaceMethod?.DeclaringType != typeof(ISubscriptionRegistry))
-                {
-                    await context.Invoke();
-                    return;
-                }
-
-                hooks.RegistryCalls.AddOrUpdate(context.InterfaceMethod.Name, 1, static (_, count) => count + 1);
-                if (context.InterfaceMethod.Name != nameof(ISubscriptionRegistry.WaitForChangeAsync))
-                {
-                    await context.Invoke();
-                    return;
-                }
-
-                var version = (long)context.Request.GetArgument(1)!;
-                var started = Stopwatch.GetTimestamp();
-                hooks.RegistryWaitsRunning.AddOrUpdate(version, 1, static (_, count) => count + 1);
-                try
-                {
-                    await context.Invoke();
-                }
-                finally
-                {
-                    hooks.RegistryWaitsRunning.AddOrUpdate(version, 0, static (_, count) => count - 1);
-                }
-
-                hooks.RegistryWaits.Enqueue(((TimeSpan)context.Request.GetArgument(2)!, Stopwatch.GetElapsedTime(started)));
-            });
-            silo.AddIncomingGrainCallFilter(async context =>
-            {
-                if (!hooks.Withheld.IsEmpty
-                    && context.InterfaceMethod?.DeclaringType == typeof(IMessagingExtension)
-                    && context.Request.GetArgument(0) is InboxMessage message
-                    && message.Envelope.Subject == AgentEventProtobufFormat.MediaType)
-                {
-                    var @event = AgentEventProtobufFormat.Deserialize(message.Envelope.Payload);
-                    if (hooks.Withheld.Values.Any(withhold => withhold(context.TargetId, @event)))
-                    {
-                        throw new InvalidOperationException($"The test withholds event '{@event.Id}' from '{context.TargetId}'.");
-                    }
-                }
-
-                await context.Invoke();
-            });
-            silo.UseInMemoryDurableJobs();
-            silo.UseJsonJournalFormat(TestJsonContext.Default);
-
-            // One store, which records each write.
-            silo.Services.RemoveAll<IJournalStorageProvider>();
-            silo.Services.RemoveAll<IJournalStorageCatalog>();
-            silo.Services.AddSingleton<IJournalStorageProvider>(journals);
-            silo.Services.AddSingleton<IJournalStorageCatalog>(journals);
-            silo.Services.AddSingleton(hooks);
-        });
-        builder.ConfigureClient(client =>
-        {
-            client.Configure<ClusterOptions>(options => (options.ClusterId, options.ServiceId) = (clusterId, clusterId));
-            if (declarativeTypes is not null)
-            {
-                client.Services.AddSingleton(declarativeTypes);
-            }
-
-            client.AddOagents(ConfigureAll);
-        });
-
-        var cluster = builder.Build();
-        await cluster.DeployAsync(cancellationToken);
-        return new AgentCluster(cluster, journals, hooks);
+        return new AgentCluster(await builder.StartAsync(cancellationToken), hooks);
     }
 
     // The test agents' event types and subscriptions are declared with attributes: every process adds them, since it finds
@@ -158,72 +122,7 @@ public sealed class AgentCluster : IAsyncDisposable
     internal IReadOnlyList<RoutingTables> RoutingTables =>
         [.. Cluster.Silos.Select(silo => silo.ServiceProvider.GetRequiredService<RoutingTables>()), Client.ServiceProvider.GetRequiredService<RoutingTables>()];
 
-    /// <summary>The journal writes of an agent's grain, in order.</summary>
-    public IReadOnlyList<string> JournalOf(AgentId agent) => Journals.WritesOf(JournalId.FromGrainId(Resolver.GetGrainId(agent)));
-
-    public ValueTask DisposeAsync() => Cluster.DisposeAsync();
-}
-
-/// <summary>Records every journal append, by journal, as the UTF-8 text that the JSON journal writes.</summary>
-public sealed class JournalRecorder(VolatileJournalStorageProvider inner) : IJournalStorageProvider, IJournalStorageCatalog
-{
-    private readonly ConcurrentDictionary<JournalId, ConcurrentQueue<string>> _writes = new();
-    private readonly ConcurrentDictionary<JournalId, ConcurrentQueue<string>> _snapshots = new();
-
-    /// <summary>Journals whose next append fails, as it would while the store is unavailable.</summary>
-    public ConcurrentDictionary<JournalId, bool> FailNextAppend { get; } = new();
-
-    public IReadOnlyList<string> WritesOf(JournalId journal) => _writes.TryGetValue(journal, out var writes) ? [.. writes] : [];
-
-    /// <summary>The snapshots that replaced a journal, in order, as the UTF-8 text that the JSON journal writes.</summary>
-    public IReadOnlyList<string> SnapshotsOf(JournalId journal) => _snapshots.TryGetValue(journal, out var snapshots) ? [.. snapshots] : [];
-
-    public IJournalStorage CreateStorage(JournalId journalId) => new Storage(
-        inner.CreateStorage(journalId),
-        _writes.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()),
-        _snapshots.GetOrAdd(journalId, _ => new ConcurrentQueue<string>()),
-        () => FailNextAppend.TryRemove(journalId, out _));
-
-    public IAsyncEnumerable<JournalCatalogEntry> ListAsync(JournalCatalogListOptions? options = null, CancellationToken cancellationToken = default) =>
-        inner.ListAsync(options, cancellationToken);
-
-    private sealed class Storage(IJournalStorage inner, ConcurrentQueue<string> writes, ConcurrentQueue<string> snapshots, Func<bool> failNext) : IJournalStorage
-    {
-        public bool IsCompactionRequested => inner.IsCompactionRequested;
-
-        public ValueTask ReadAsync(IJournalStorageConsumer consumer, CancellationToken cancellationToken) => inner.ReadAsync(consumer, cancellationToken);
-
-        public async ValueTask AppendAsync(ReadOnlySequence<byte> value, CancellationToken cancellationToken)
-        {
-            if (failNext())
-            {
-                throw new IOException("The journal store is unavailable.");
-            }
-
-            await inner.AppendAsync(value, cancellationToken);
-            writes.Enqueue(System.Text.Encoding.UTF8.GetString(value.ToArray()));
-        }
-
-        public async ValueTask ReplaceAsync(ReadOnlySequence<byte> value, CancellationToken cancellationToken)
-        {
-            await inner.ReplaceAsync(value, cancellationToken);
-            snapshots.Enqueue(System.Text.Encoding.UTF8.GetString(value.ToArray()));
-        }
-
-        public ValueTask DeleteAsync(CancellationToken cancellationToken) => inner.DeleteAsync(cancellationToken);
-
-        public ValueTask<bool> CreateIfNotExistsAsync(IReadOnlyDictionary<string, string>? metadata = null, CancellationToken cancellationToken = default) =>
-            inner.CreateIfNotExistsAsync(metadata, cancellationToken);
-
-        public ValueTask<IJournalMetadata?> GetMetadataAsync(CancellationToken cancellationToken = default) => inner.GetMetadataAsync(cancellationToken);
-
-        public ValueTask<IJournalMetadata?> UpdateMetadataAsync(
-            IReadOnlyDictionary<string, string>? set = null,
-            IEnumerable<string>? remove = null,
-            string? expectedETag = null,
-            CancellationToken cancellationToken = default) =>
-            inner.UpdateMetadataAsync(set, remove, expectedETag, cancellationToken);
-    }
+    public ValueTask DisposeAsync() => Test.DisposeAsync();
 }
 
 /// <summary>What the tests tell the agents to do, and what the agents report back outside their state.</summary>
@@ -249,12 +148,6 @@ public sealed class TestHooks
 
     /// <summary>The waits for a change that the subscription registry ended: the longest each asked for, and how long it took.</summary>
     public ConcurrentQueue<(TimeSpan MaxWait, TimeSpan Took)> RegistryWaits { get; } = new();
-
-    /// <summary>
-    /// Deliveries that fail, before they reach their receiver's inbox, while any of these says so: the sender's outbox retries
-    /// them later. Each test names its own.
-    /// </summary>
-    public ConcurrentDictionary<string, Func<GrainId, AgentEvent, bool>> Withheld { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Set when a recorder handles tick 0, which waits until <see cref="Unjammed"/>.</summary>
     public TaskCompletionSource RecorderJammed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Oagents.Runtime.Tests.Agents;
 using Oagents.Runtime.Tests.Hosting;
+using Oagents.Testing;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Messaging.Configuration;
 
@@ -56,8 +57,7 @@ public sealed class DurableTransportTests
 
         // The silo of a billing agent crashes while orders flow, with no chance to finish what it was doing.
         await crash.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken);
-        Assert.True(cluster.Cluster.TryGetGrainContext(cluster.Resolver.GetGrainId(new AgentId("billing", "crash-0")), out var billing));
-        await cluster.Cluster.KillSiloAsync(cluster.Cluster.Silos.Single(silo => silo.SiloAddress.Equals(billing.Address.SiloAddress)), CancellationToken);
+        await cluster.Test.KillSiloHostingAsync(new AgentId("billing", "crash-0"), CancellationToken);
         await sending;
 
         // Each order was invoiced once, and each invoice reached its customer's ledger and auditor once.
@@ -65,10 +65,10 @@ public sealed class DurableTransportTests
         {
             var expected = orders.Where(order => order.Customer == customer).Select(order => order.Order.OrderId).Order(StringComparer.Ordinal).ToArray();
             var entries = await Eventually.ReadAsync(
-                () => cluster.Client.GetGrain<ILedgerProbe>(customer).GetEntriesAsync(), entries => entries.Length >= expected.Length, TimeSpan.FromSeconds(60));
+                () => cluster.Client.GetGrain<ILedgerProbe>(customer).GetEntriesAsync(), entries => entries.Length >= expected.Length, TimeSpan.FromSeconds(60), cancellationToken: CancellationToken);
             Assert.Equal(expected, entries.Select(entry => entry.OrderId).Order(StringComparer.Ordinal));
             var audited = await Eventually.ReadAsync(
-                () => cluster.Client.GetGrain<IAuditProbe>(customer).GetSeenAsync(), seen => seen.Length >= expected.Length, TimeSpan.FromSeconds(60));
+                () => cluster.Client.GetGrain<IAuditProbe>(customer).GetSeenAsync(), seen => seen.Length >= expected.Length, TimeSpan.FromSeconds(60), cancellationToken: CancellationToken);
             Assert.Equal(expected.Length, audited.Distinct().Count());
             Assert.Equal(expected, (await cluster.Client.GetGrain<IBillingProbe>(customer).GetInvoicesAsync()).Keys.Order(StringComparer.Ordinal));
         }
@@ -101,7 +101,7 @@ public sealed class DurableTransportTests
         }
 
         var letters = await Eventually.ReadAsync(
-            () => deadLetters.GetAsync(forwarder, CancellationToken).AsTask(), letters => letters.Count >= 3, TimeSpan.FromSeconds(30));
+            () => deadLetters.GetAsync(forwarder, CancellationToken).AsTask(), letters => letters.Count >= 3, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken);
         Assert.Equal(3, letters.Count);
         Assert.All(letters, letter => Assert.Equal((DeadLetterKind.Undelivered, forwarder, new AgentId("jammed", "f-1")), (letter.Kind, letter.Agent, letter.Receiver)));
         Assert.All(letters, letter => Assert.Contains("retry timeout elapsed", letter.Reason, StringComparison.Ordinal));
@@ -109,7 +109,7 @@ public sealed class DurableTransportTests
 
         // Once the jammed agent goes on, a redrive delivers each, and each dead letter is gone.
         cluster.Hooks.Unjammed.TrySetResult();
-        var seen = await Eventually.ReadAsync(() => cluster.Client.GetGrain<IJammedProbe>("f-1").GetSeenAsync(), seen => seen.Length >= 2);
+        var seen = await Eventually.ReadAsync(() => cluster.Client.GetGrain<IJammedProbe>("f-1").GetSeenAsync(), seen => seen.Length >= 2, cancellationToken: CancellationToken);
         Assert.Equal(2, seen.Length);
         foreach (var letter in letters)
         {
@@ -117,7 +117,7 @@ public sealed class DurableTransportTests
         }
 
         Assert.Empty(await deadLetters.GetAsync(forwarder, CancellationToken));
-        seen = await Eventually.ReadAsync(() => cluster.Client.GetGrain<IJammedProbe>("f-1").GetSeenAsync(), seen => seen.Length >= 5);
+        seen = await Eventually.ReadAsync(() => cluster.Client.GetGrain<IJammedProbe>("f-1").GetSeenAsync(), seen => seen.Length >= 5, cancellationToken: CancellationToken);
         Assert.Equal(["r-1", "r-2", "r-3", "r-4", "r-5"], seen.Order(StringComparer.Ordinal));
         Assert.Equal(undelivered, seen.Except(seen.Take(2)).Order(StringComparer.Ordinal));
     }
@@ -132,12 +132,11 @@ public sealed class DurableTransportTests
 
         // Its silo stops while the handler waits: the stop cancels the handler, which isn't a failure, whatever it throws. Its
         // policy allows one attempt, so containing it would dead-letter the event.
-        Assert.True(cluster.Cluster.TryGetGrainContext(cluster.Resolver.GetGrainId(patient), out var activation));
-        await cluster.Cluster.StopSiloAsync(cluster.Cluster.Silos.Single(silo => silo.SiloAddress.Equals(activation.Address.SiloAddress)), CancellationToken);
+        await cluster.Test.StopSiloHostingAsync(patient, CancellationToken);
 
         // The agent comes back on the other silo, and handles the event from where it was: at its first attempt.
         Assert.Equal(["wait 1"], await Eventually.ReadAsync(
-            () => cluster.Client.GetGrain<IPatientProbe>("p-1").GetHandledAsync(), handled => handled.Length > 0, TimeSpan.FromSeconds(30)));
+            () => cluster.Client.GetGrain<IPatientProbe>("p-1").GetHandledAsync(), handled => handled.Length > 0, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken));
         Assert.Equal(2, cluster.Hooks.AttemptsOf("patient", "wait"));
         Assert.Empty(await cluster.Client.ServiceProvider.GetRequiredService<IDeadLetters>().GetAsync(patient, CancellationToken));
     }
@@ -156,7 +155,7 @@ public sealed class DurableTransportTests
         activation.Deactivate(new DeactivationReason(DeactivationReasonCode.ApplicationRequested, "The test stops the agent."), CancellationToken);
 
         Assert.Equal(["ignore 1"], await Eventually.ReadAsync(
-            () => cluster.Client.GetGrain<IPatientProbe>("p-2").GetHandledAsync(), handled => handled.Length > 0, TimeSpan.FromSeconds(30)));
+            () => cluster.Client.GetGrain<IPatientProbe>("p-2").GetHandledAsync(), handled => handled.Length > 0, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken));
         Assert.Equal(2, cluster.Hooks.AttemptsOf("patient", "ignore"));
         Assert.Empty(await cluster.Client.ServiceProvider.GetRequiredService<IDeadLetters>().GetAsync(patient, CancellationToken));
     }
@@ -180,7 +179,7 @@ public sealed class DurableTransportTests
         var letters = await Eventually.ReadAsync(
             () => cluster.Client.ServiceProvider.GetRequiredService<IDeadLetters>().GetAsync(flaky, CancellationToken).AsTask(),
             letters => letters.Count == 3,
-            TimeSpan.FromSeconds(60));
+            TimeSpan.FromSeconds(60), cancellationToken: CancellationToken);
         Assert.Equal(3, letters.Count);
 
         // Each attempt ran its handler once, and restarted the agent once, rather than again for each failure after it in its
@@ -196,13 +195,13 @@ public sealed class DurableTransportTests
     public async Task TheRuntimeMeasuresWhatBecameOfEachEvent()
     {
         await using var cluster = await AgentCluster.StartAsync(CancellationToken);
-        using var metrics = new OagentsMetrics(cluster);
+        using var metrics = new MetricRecorder(cluster.Test);
         var flaky = new AgentId("flaky", "measured");
         await cluster.Agents.SendAsync(flaky, new Reminded("fail-until-2"), CancellationToken);
         await cluster.Agents.SendAsync(flaky, new Reminded("permanent"), CancellationToken);
         await cluster.Agents.SendAsync(flaky, new Reminded("ok"), CancellationToken);
         await cluster.Agents.SendAsync(new AgentId("ledger", "measured"), new Reminded("unhandled"), CancellationToken);
-        await Eventually.ReadAsync(() => cluster.Client.GetGrain<IFlakyProbe>("measured").GetHandledAsync(), handled => handled.Length == 2);
+        await Eventually.ReadAsync(() => cluster.Client.GetGrain<IFlakyProbe>("measured").GetHandledAsync(), handled => handled.Length == 2, cancellationToken: CancellationToken);
 
         const string Handled = "oagents.events.handled";
         (string, string) flakyReminders = ("oagents.agent.type", "flaky");
@@ -223,19 +222,19 @@ public sealed class DurableTransportTests
     public async Task AClientCountsTheDeliveriesThatAFullInboxTurnsAway()
     {
         await using var cluster = await AgentCluster.StartAsync(CancellationToken, messaging: options => options.MaxCapacity = 1);
-        using var metrics = new OagentsMetrics(cluster);
+        using var metrics = new MetricRecorder(cluster.Test);
         var jammed = new AgentId("jammed", "full");
 
         // The first event holds the jammed agent's inbox, so the second waits for room, retrying a second or more apart.
         await cluster.Agents.SendAsync(jammed, new Reminded("first"), CancellationToken);
         var second = cluster.Agents.SendAsync(jammed, new Reminded("second"), CancellationToken).AsTask();
         Assert.NotEqual(0, await Eventually.ReadAsync(
-            () => Task.FromResult(metrics.Of("oagents.client.backpressure_retries", ("oagents.agent.type", "jammed")).Length), count => count > 0));
+            () => Task.FromResult(metrics.Of("oagents.client.backpressure_retries", ("oagents.agent.type", "jammed")).Length), count => count > 0, cancellationToken: CancellationToken));
         Assert.False(second.IsCompleted);
 
         cluster.Hooks.Unjammed.TrySetResult();
         await second.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken);
-        Assert.Equal(["first", "second"], await Eventually.ReadAsync(() => cluster.Client.GetGrain<IJammedProbe>("full").GetSeenAsync(), seen => seen.Length == 2));
+        Assert.Equal(["first", "second"], await Eventually.ReadAsync(() => cluster.Client.GetGrain<IJammedProbe>("full").GetSeenAsync(), seen => seen.Length == 2, cancellationToken: CancellationToken));
     }
 
     [Fact]
@@ -255,9 +254,9 @@ public sealed class DurableTransportTests
             await cluster.Agents.SendAsync(counter, new Reminded($"n-{number}"), CancellationToken);
         }
 
-        Assert.Equal(Events, await Eventually.ReadAsync(() => cluster.Client.GetGrain<ICounterProbe>("busy").GetCountAsync(), count => count == Events));
+        Assert.Equal(Events, await Eventually.ReadAsync(() => cluster.Client.GetGrain<ICounterProbe>("busy").GetCountAsync(), count => count == Events, cancellationToken: CancellationToken));
         Assert.Equal(Events, await cluster.Client.GetGrain<ICounterProbe>("busy").WatchCountAsync());
-        var snapshots = cluster.Journals.SnapshotsOf(JournalId.FromGrainId(cluster.Resolver.GetGrainId(counter)));
+        var snapshots = cluster.Journals.Of(counter).Snapshots;
         Assert.NotEmpty(snapshots);
         var lines = snapshots[^1].Split('\n', StringSplitOptions.RemoveEmptyEntries);
         using var directory = JsonDocument.Parse(lines[0]);
@@ -290,20 +289,19 @@ public sealed class DurableTransportTests
             messaging: options => options.RetryInitialInterval = TimeSpan.FromMilliseconds(100),
             oagents: options => options.Ordering = new OrderingPolicy { GapTimeout = TimeSpan.FromMinutes(1) });
         var recorder = new AgentId("recorder", "restart");
-        var grain = cluster.Resolver.GetGrainId(recorder);
-        cluster.Hooks.Withheld["restart"] = (target, @event) =>
-            Volatile.Read(ref released) == 0 && target == grain && @event.GetData(TestJsonContext.Default.Step)?.Number == 1;
+        using var withholding = cluster.Deliveries.Withhold(delivery =>
+            Volatile.Read(ref released) == 0 && delivery.Receiver == recorder && delivery.Event.GetData(TestJsonContext.Default.Step)?.Number == 1);
         await cluster.Agents.SendAsync(new AgentId("sequencer", "s-restart"), new Reminded("step 1 3 restart"), CancellationToken);
 
         // The recorder holds 2 and 3 in its journal while it waits for 1, and then deactivates.
-        Assert.Equal(2, (await Eventually.ReadAsync(() => Task.FromResult(OrderedTopicTests.HeldIn(cluster.JournalOf(recorder))), held => held.Now == 2)).Now);
+        Assert.Equal(2, (await Eventually.ReadAsync(() => Task.FromResult(OrderedTopicTests.HeldIn(cluster.Journals.Of(recorder))), held => held.Now == 2, cancellationToken: CancellationToken)).Now);
         await cluster.Cluster.DeactivateAsync(cluster.Client.GetGrain<IRecorderProbe>("restart"));
 
         // Its next activation recovers them, and handles them after 1.
         Interlocked.Exchange(ref released, 1);
         Assert.Equal(
             ["step 1", "step 2", "step 3"],
-            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("restart").GetHandledAsync(), handled => handled.Length == 3, TimeSpan.FromSeconds(30)));
+            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("restart").GetHandledAsync(), handled => handled.Length == 3, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken));
     }
 
     [Fact]
@@ -315,21 +313,20 @@ public sealed class DurableTransportTests
             messaging: options => options.RetryInitialInterval = TimeSpan.FromMilliseconds(100),
             oagents: options => options.Ordering = new OrderingPolicy { GapTimeout = TimeSpan.FromMinutes(1), MaxHeldEvents = 3 });
         var recorder = new AgentId("recorder", "bounded");
-        var grain = cluster.Resolver.GetGrainId(recorder);
-        cluster.Hooks.Withheld["bounded"] = (target, @event) =>
-            Volatile.Read(ref released) == 0 && target == grain && @event.GetData(TestJsonContext.Default.Step)?.Number == 1;
+        using var withholding = cluster.Deliveries.Withhold(delivery =>
+            Volatile.Read(ref released) == 0 && delivery.Receiver == recorder && delivery.Event.GetData(TestJsonContext.Default.Step)?.Number == 1);
         await cluster.Agents.SendAsync(new AgentId("sequencer", "s-bounded"), new Reminded("step 1 10 bounded"), CancellationToken);
 
         // While 1 is missing, the recorder holds 3 early events, and the one that started its gap's timer.
-        await Eventually.ReadAsync(() => Task.FromResult(OrderedTopicTests.HeldIn(cluster.JournalOf(recorder))), held => held.Now >= 3);
+        await Eventually.ReadAsync(() => Task.FromResult(OrderedTopicTests.HeldIn(cluster.Journals.Of(recorder))), held => held.Now >= 3, cancellationToken: CancellationToken);
         await Task.Delay(TimeSpan.FromSeconds(1), CancellationToken);
         Interlocked.Exchange(ref released, 1);
 
         // The senders retry the others, which the recorder handles once it has room, in order.
         Assert.Equal(
             Enumerable.Range(1, 10).Select(number => $"step {number}"),
-            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("bounded").GetHandledAsync(), handled => handled.Length == 10, TimeSpan.FromSeconds(60)));
-        Assert.InRange(OrderedTopicTests.HeldIn(cluster.JournalOf(recorder)).Most, 3, 4);
+            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("bounded").GetHandledAsync(), handled => handled.Length == 10, TimeSpan.FromSeconds(60), cancellationToken: CancellationToken));
+        Assert.InRange(OrderedTopicTests.HeldIn(cluster.Journals.Of(recorder)).Most, 3, 4);
     }
 
     [Fact]
@@ -342,22 +339,21 @@ public sealed class DurableTransportTests
             oagents: options => options.Ordering = new OrderingPolicy { GapTimeout = TimeSpan.FromSeconds(1) });
         var recorder = new AgentId("recorder", "undelivered");
         var sequencer = new AgentId("sequencer", "s-undelivered");
-        var grain = cluster.Resolver.GetGrainId(recorder);
-        cluster.Hooks.Withheld["undelivered"] = (target, @event) =>
-            Volatile.Read(ref released) == 0 && target == grain && @event.GetData(TestJsonContext.Default.Step)?.Number == 2;
+        using var withholding = cluster.Deliveries.Withhold(delivery =>
+            Volatile.Read(ref released) == 0 && delivery.Receiver == recorder && delivery.Event.GetData(TestJsonContext.Default.Step)?.Number == 2);
         var deadLetters = cluster.Client.ServiceProvider.GetRequiredService<IDeadLetters>();
         await cluster.Agents.SendAsync(sequencer, new Reminded("step 1 3 undelivered"), CancellationToken);
 
         // The recorder gives up on 2, and its sender's outbox too.
         var recorderProbe = cluster.Client.GetGrain<IRecorderProbe>("undelivered");
-        Assert.Equal(["step 1", "step 3"], await Eventually.ReadAsync(() => recorderProbe.GetHandledAsync(), handled => handled.Length == 2));
-        var undelivered = Assert.Single(await Eventually.ReadAsync(() => deadLetters.GetAsync(sequencer, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30)));
+        Assert.Equal(["step 1", "step 3"], await Eventually.ReadAsync(() => recorderProbe.GetHandledAsync(), handled => handled.Length == 2, cancellationToken: CancellationToken));
+        var undelivered = Assert.Single(await Eventually.ReadAsync(() => deadLetters.GetAsync(sequencer, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken));
         Assert.Equal((DeadLetterKind.Undelivered, recorder), (undelivered.Kind, undelivered.Receiver));
 
         // Redriven, it's no longer numbered, so the recorder handles it, out of order, rather than as late.
         Interlocked.Exchange(ref released, 1);
         Assert.True(await deadLetters.RedriveAsync(sequencer, undelivered.Id, CancellationToken));
-        Assert.Equal(["step 1", "step 3", "step 2"], await Eventually.ReadAsync(() => recorderProbe.GetHandledAsync(), handled => handled.Length == 3));
+        Assert.Equal(["step 1", "step 3", "step 2"], await Eventually.ReadAsync(() => recorderProbe.GetHandledAsync(), handled => handled.Length == 3, cancellationToken: CancellationToken));
         Assert.Equal(DeadLetterKind.Missing, Assert.Single(await deadLetters.GetAsync(recorder, CancellationToken)).Kind);
     }
 
@@ -369,8 +365,7 @@ public sealed class DurableTransportTests
             messaging: options => (options.RetryInitialInterval, options.MaxCapacity) = (TimeSpan.FromMilliseconds(100), 1),
             oagents: options => options.Ordering = new OrderingPolicy { GapTimeout = TimeSpan.FromSeconds(1) });
         var recorder = new AgentId("recorder", "full");
-        var grain = cluster.Resolver.GetGrainId(recorder);
-        cluster.Hooks.Withheld["full"] = (target, @event) => target == grain && @event.GetData(TestJsonContext.Default.Step)?.Number == 1;
+        using var withholding = cluster.Deliveries.Withhold(delivery => delivery.Receiver == recorder && delivery.Event.GetData(TestJsonContext.Default.Step)?.Number == 1);
 
         // The recorder's inbox holds one event, which it's handling, so it turns away the first early step that comes, which
         // only the dispatcher can start the gap's timer with, and holds the other, while step 1 never arrives.
@@ -378,16 +373,16 @@ public sealed class DurableTransportTests
         await cluster.Agents.SendAsync(sequencer, new Reminded("tick 0 0 full"), CancellationToken);
         await cluster.Hooks.RecorderJammed.Task.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken);
         await cluster.Agents.SendAsync(sequencer, new Reminded("step 1 3 full"), CancellationToken);
-        Assert.Equal(1, (await Eventually.ReadAsync(() => Task.FromResult(OrderedTopicTests.HeldIn(cluster.JournalOf(recorder))), held => held.Now == 1)).Now);
+        Assert.Equal(1, (await Eventually.ReadAsync(() => Task.FromResult(OrderedTopicTests.HeldIn(cluster.Journals.Of(recorder))), held => held.Now == 1, cancellationToken: CancellationToken)).Now);
         await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken);
-        Assert.Equal(1, OrderedTopicTests.HeldIn(cluster.JournalOf(recorder)).Now);
+        Assert.Equal(1, OrderedTopicTests.HeldIn(cluster.Journals.Of(recorder)).Now);
 
         // Once the tick is done, the turned-away step gets in when its sender retries it, and starts the gap's timer: so the
         // recorder gives up on 1 and goes on.
         cluster.Hooks.Unjammed.TrySetResult();
         Assert.Equal(
             ["tick 0", "step 2", "step 3"],
-            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("full").GetHandledAsync(), handled => handled.Length == 3));
+            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("full").GetHandledAsync(), handled => handled.Length == 3, cancellationToken: CancellationToken));
         Assert.Equal(DeadLetterKind.Missing, Assert.Single(await cluster.Client.ServiceProvider.GetRequiredService<IDeadLetters>().GetAsync(recorder, CancellationToken)).Kind);
     }
 
@@ -399,14 +394,13 @@ public sealed class DurableTransportTests
             messaging: options => (options.RetryInitialInterval, options.MaxRetainedDeadLetters) = (TimeSpan.FromMilliseconds(100), 1),
             oagents: options => options.Ordering = new OrderingPolicy { GapTimeout = TimeSpan.FromSeconds(1) });
         var recorder = new AgentId("recorder", "retained");
-        var grain = cluster.Resolver.GetGrainId(recorder);
-        cluster.Hooks.Withheld["retained"] = (target, @event) => target == grain && @event.GetData(TestJsonContext.Default.Step)?.Number is 2 or 4;
+        using var withholding = cluster.Deliveries.Withhold(delivery => delivery.Receiver == recorder && delivery.Event.GetData(TestJsonContext.Default.Step)?.Number is 2 or 4);
         await cluster.Agents.SendAsync(new AgentId("sequencer", "s-retained"), new Reminded("step 1 5 retained"), CancellationToken);
 
         // Two gaps time out, and the recorder keeps the latest of their dead letters, as durable messaging keeps its own.
         Assert.Equal(
             ["step 1", "step 3", "step 5"],
-            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("retained").GetHandledAsync(), handled => handled.Length == 3));
+            await Eventually.ReadAsync(() => cluster.Client.GetGrain<IRecorderProbe>("retained").GetHandledAsync(), handled => handled.Length == 3, cancellationToken: CancellationToken));
         var missing = Assert.Single(await cluster.Client.ServiceProvider.GetRequiredService<IDeadLetters>().GetAsync(recorder, CancellationToken));
         Assert.Contains("Event 4 of", missing.Reason, StringComparison.Ordinal);
     }
@@ -451,20 +445,20 @@ public sealed class DurableTransportTests
     private static async Task<(double Publisher, double Receivers)> MeasureAsync(AgentCluster cluster, string eventType, string[] listeners, int events, int size)
     {
         var publisher = new AgentId("broadcaster", $"{eventType}-{size}");
-        long Bytes(AgentId agent) => cluster.JournalOf(agent).Sum(write => (long)System.Text.Encoding.UTF8.GetByteCount(write));
-        int Completed(AgentId agent) => Hosting.JournalEntry.Parse(cluster.JournalOf(agent)).Count(change => change.State == "orleans.messaging.inbox" && change.Kind == "complete");
+        long Bytes(AgentId agent) => cluster.Journals.Of(agent).Writes.Sum(write => (long)System.Text.Encoding.UTF8.GetByteCount(write));
+        int Completed(AgentId agent) => cluster.Journals.Of(agent).Entries.Count(change => change.State == "orleans.messaging.inbox" && change.Kind == "complete");
         var receivers = listeners.Select(listener => new AgentId("listener", listener)).ToArray();
         var before = receivers.ToDictionary(receiver => receiver, receiver => (Bytes: Bytes(receiver), Completed: Completed(receiver)));
 
         await cluster.Agents.SendAsync(publisher, new Reminded($"{eventType} {events} {size}"), CancellationToken);
         foreach (var receiver in receivers)
         {
-            await Eventually.ReadAsync(() => Task.FromResult(Completed(receiver)), completed => completed == before[receiver].Completed + events);
+            await Eventually.ReadAsync(() => Task.FromResult(Completed(receiver)), completed => completed == before[receiver].Completed + events, cancellationToken: CancellationToken);
         }
 
         await Eventually.ReadAsync(
-            () => Task.FromResult(Hosting.JournalEntry.Parse(cluster.JournalOf(publisher)).Count(change => change.State == "oagents.sent.deliveries" && change.Change[0].GetString() == "remove")),
-            removed => removed == events * receivers.Length);
+            () => Task.FromResult(cluster.Journals.Of(publisher).Entries.Count(change => change.State == "oagents.sent.deliveries" && change.Change[0].GetString() == "remove")),
+            removed => removed == events * receivers.Length, cancellationToken: CancellationToken);
         return ((double)Bytes(publisher) / events, (double)receivers.Sum(receiver => Bytes(receiver) - before[receiver].Bytes) / events);
     }
 }

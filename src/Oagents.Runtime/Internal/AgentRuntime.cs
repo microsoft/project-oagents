@@ -1,5 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Oagents.Hosting;
+using Orleans.Durable.Jobs;
 
 namespace Oagents.Runtime;
 
@@ -11,7 +13,14 @@ internal sealed class AgentRuntime
 {
     private readonly OagentsOptions _options;
 
-    public AgentRuntime(IOptions<OagentsOptions> options, IAgentIdResolver resolver, TimeProvider time, RoutingTables routing, OagentsInstruments instruments)
+    // The runtime's one clock, which stamps, schedules and measures, is durable time, Durable Jobs' clock: the inboxes that
+    // receive its events judge them by that clock.
+    public AgentRuntime(
+        IOptions<OagentsOptions> options,
+        IAgentIdResolver resolver,
+        [FromKeyedServices(DurableJobTimeProviderNames.DurableJobs)] TimeProvider time,
+        RoutingTables routing,
+        OagentsInstruments instruments)
     {
         var value = options.Value;
         _options = value;
