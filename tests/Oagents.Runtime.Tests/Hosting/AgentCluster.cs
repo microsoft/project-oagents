@@ -141,18 +141,13 @@ public sealed class AgentCluster : IAsyncDisposable
         return new AgentCluster(cluster, journals, hooks);
     }
 
+    // The test agents' event types and subscriptions are declared with attributes: every process adds them, since it finds
+    // the agents.
     public static void Configure(OagentsOptions options)
     {
         options.ClusterName = ClusterName;
         options
-            .AddEventType(EventTypes.OrderPlaced, TestJsonContext.Default.OrderPlaced)
-            .AddEventType(EventTypes.InvoiceIssued, TestJsonContext.Default.InvoiceIssued)
-            .AddEventType(EventTypes.Reminded, TestJsonContext.Default.Reminded)
-            .AddEventType(EventTypes.Audited, TestJsonContext.Default.Audited)
-            .AddEventType(EventTypes.StepTaken, TestJsonContext.Default.Step)
-            .AddEventType(EventTypes.TickCounted, TestJsonContext.Default.Tick)
             .AddOrderedTopic(EventTypes.StepTaken)
-            .Subscribe(EventTypes.InvoiceIssued, "ledger")
             .SetRetryPolicy("flaky", new RetryPolicy { MaxAttempts = 3, MaxDelay = TimeSpan.FromSeconds(1) })
             .SetRetryPolicy("flaky", EventTypes.Audited, RetryPolicy.None)
             .SetRetryPolicy("conflicting", new RetryPolicy { MaxAttempts = 2 })

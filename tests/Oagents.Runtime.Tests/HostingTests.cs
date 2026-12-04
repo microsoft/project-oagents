@@ -1,7 +1,10 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Oagents.Hosting;
+using Oagents.Runtime.Tests.Agents;
 using Orleans.Durable.Journaling.Json;
 
 namespace Oagents.Runtime.Tests;
@@ -18,5 +21,105 @@ public sealed class HostingTests
 
         var options = host.Services.GetRequiredService<IOptions<JsonJournalOptions>>().Value.SerializerOptions;
         Assert.All([typeof(string), typeof(uint), typeof(DateTime)], type => Assert.NotNull(options.TypeInfoResolver?.GetTypeInfo(type, options)));
+    }
+
+    [Fact]
+    public void AnAssemblysAttributesDeclareItsEventTypesAndSubscriptions()
+    {
+        var options = new OagentsOptions().AddAssembly(typeof(LedgerAgent).Assembly);
+
+        Assert.Equal(
+            [
+                (EventTypes.Reminded, typeof(Reminded)),
+                (EventTypes.InvoiceIssued, typeof(InvoiceIssued)),
+                (EventTypes.Audited, typeof(Audited)),
+                (EventTypes.StepTaken, typeof(Step)),
+                (EventTypes.TickCounted, typeof(Tick)),
+                (EventTypes.OrderPlaced, typeof(OrderPlaced)),
+            ],
+            options.EventTypes.Select(eventType => (eventType.Name, eventType.PayloadType)));
+        Assert.Same(TestJsonContext.Default.Reminded, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);
+        Assert.Equal([Subscription.ForType(EventTypes.InvoiceIssued, "ledger")], options.Subscriptions);
+    }
+
+    [Fact]
+    public void SilosAndClientsAddTheRegistrationsOfTheAgentsTheyFind()
+    {
+        var silo = Host.CreateApplicationBuilder();
+        silo.UseOrleans(builder => builder.UseLocalhostClustering().AddOagents());
+        var client = Host.CreateApplicationBuilder();
+        client.UseOrleansClient(builder => builder.UseLocalhostClustering().AddOagents());
+        using var silos = silo.Build();
+        using var clients = client.Build();
+
+        Assert.All([silos, clients], host =>
+        {
+            var options = host.Services.GetRequiredService<IOptions<OagentsOptions>>().Value;
+            Assert.Contains(Subscription.ForType(EventTypes.InvoiceIssued, "ledger"), options.Subscriptions);
+            Assert.Contains(options.EventTypes, eventType => eventType.Name == EventTypes.Reminded);
+        });
+    }
+
+    [Fact]
+    public void AnAssemblysRegistrationsAreAddedOnce()
+    {
+        var options = new OagentsOptions().AddAssembly(typeof(LedgerAgent).Assembly);
+        var added = (options.EventTypes.Count, options.Subscriptions.Count);
+
+        options.AddAssembly(typeof(LedgerAgent).Assembly).AddAgentAssemblies([typeof(LedgerAgent), typeof(RecorderAgent)]);
+
+        Assert.Equal(added, (options.EventTypes.Count, options.Subscriptions.Count));
+    }
+
+    [Fact]
+    public void OnlyAnAssemblyWithRegistrationsCanBeAdded()
+    {
+        var options = new OagentsOptions();
+
+        var refused = Assert.Throws<ArgumentException>(() => options.AddAssembly(typeof(OagentsOptions).Assembly));
+        Assert.Contains("has no Oagents registrations", refused.Message, StringComparison.Ordinal);
+
+        // Of the grain classes Orleans finds, only agents' assemblies are added, and those without registrations are skipped.
+        options.AddAgentAssemblies([typeof(string), typeof(OagentsOptions), typeof(CartGrain)]);
+        Assert.Empty(options.EventTypes);
+        options.AddAgentAssemblies([typeof(string), typeof(LedgerAgent)]);
+        Assert.NotEmpty(options.EventTypes);
+    }
+
+    [Fact]
+    public void APayloadTypeRegisteredInCodeKeepsItsJsonContract()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = TestJsonContext.Default };
+        var contract = (JsonTypeInfo<Reminded>)web.GetTypeInfo(typeof(Reminded));
+
+        var options = new OagentsOptions().AddEventType(EventTypes.Reminded, contract).AddAssembly(typeof(LedgerAgent).Assembly);
+
+        Assert.Same(contract, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);
+    }
+
+    [Fact]
+    public void ConfigurationInCodeComesBeforeTheRegistrationsOfTheAgentsFound()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = TestJsonContext.Default };
+        var contract = (JsonTypeInfo<Reminded>)web.GetTypeInfo(typeof(Reminded));
+        var builder = Host.CreateApplicationBuilder();
+        builder.UseOrleans(silo => silo.UseLocalhostClustering().AddOagents());
+        builder.Services.Configure<OagentsOptions>(options => options.AddEventType(EventTypes.Reminded, contract));
+        using var host = builder.Build();
+
+        var options = host.Services.GetRequiredService<IOptions<OagentsOptions>>().Value;
+
+        Assert.Same(contract, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);
+    }
+
+    [Fact]
+    public void APayloadTypeNamedOtherwiseInCodeThanByItsAttributeIsRefused()
+    {
+        var options = new OagentsOptions()
+            .AddEventType("com.contoso.billing.customer-nudged.v1", TestJsonContext.Default.Reminded)
+            .AddAssembly(typeof(LedgerAgent).Assembly);
+
+        var refused = Assert.Throws<InvalidOperationException>(() => new EventTypeMap(options.EventTypes));
+        Assert.Contains("a payload type has one name", refused.Message, StringComparison.Ordinal);
     }
 }

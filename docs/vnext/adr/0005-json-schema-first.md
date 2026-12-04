@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-02
 - **Decision log:** D5 in the [design plan](../02-design-plan.md#15-decisions-to-make-together)
-- **Backlog:** P1-01 (envelope), P1-03 (schema generation), P1-04 (event-type registry), P4-01 (resource schemas), P6-07 (AsyncAPI)
+- **Backlog:** P1-01 (envelope), P1-03 (payloads' JSON contracts), P1-04 (event-type registry and schema generation), P4-01 (resource schemas), P6-07 (AsyncAPI)
 
 ## Context
 
@@ -18,6 +18,7 @@ Every event type version has a JSON Schema in the event-type registry, reference
 - Declarative agents and models consume the schemas directly; AsyncAPI documents can be generated (P6-07); other languages validate payloads without code generation.
 - JSON costs size and parsing time on hot paths; protobuf remains available there.
 - Schema generation must handle polymorphism and nullability, which the versioned schema fixtures cover (P1-04).
+- Schemas are generated from each payload's JSON contract, the source-generated `JsonSerializerContext` that lists it, at run time: a schema must follow the contract's naming policy and converters, which only the contract knows. So the source generator registers each payload with its contract (P1-03), and the event-type registry generates the schemas (P1-04).
 - Two encodings to test: the envelope round-trips in JSON and protobuf (P1-01).
 - JSON Schema covers the contracts that cross the runtime's boundary: events, the journal tap and Oagents-owned state. Durable task state inside the journal stores Orleans-serialized payloads (spike S1), so the raw journal is not a cross-language contract.
 

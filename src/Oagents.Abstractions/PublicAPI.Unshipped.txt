@@ -51,6 +51,11 @@ Oagents.AgentId.ToSource(string! cluster) -> string!
 Oagents.AgentId.Type.get -> string!
 Oagents.EventContext
 Oagents.EventContext.EventContext() -> void
+Oagents.EventTypeAttribute
+Oagents.EventTypeAttribute.EventTypeAttribute(string! name) -> void
+Oagents.EventTypeAttribute.JsonContext.get -> System.Type?
+Oagents.EventTypeAttribute.JsonContext.set -> void
+Oagents.EventTypeAttribute.Name.get -> string!
 Oagents.EventTypeName
 Oagents.IAgentClient
 Oagents.IAgentClient.AskAsync<TRequest, TResponse>(Oagents.AgentId target, TRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TResponse>

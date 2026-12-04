@@ -26,17 +26,24 @@ public static class EventTypes
     public const string TextNoted = "com.contoso.fanout.text-noted.v1";
 }
 
+// The payloads' event types, which the Oagents source generator registers with their contracts in TestJsonContext.
+[EventType(EventTypes.StepTaken)]
 public sealed record Step(int Number);
 
+[EventType(EventTypes.TickCounted)]
 public sealed record Tick(int Number);
 
+[EventType(EventTypes.OrderPlaced)]
 public sealed record OrderPlaced(string OrderId, string CustomerId, decimal Amount);
 
+[EventType(EventTypes.InvoiceIssued)]
 public sealed record InvoiceIssued(string OrderId, decimal Amount);
 
+[EventType(EventTypes.Reminded)]
 public sealed record Reminded(string Note);
 
 /// <summary>A payload whose type checks itself when it's read, as a record that validates its arguments would.</summary>
+[EventType(EventTypes.Audited)]
 public sealed record Audited
 {
     public Audited(string id)
@@ -198,6 +205,7 @@ public sealed class LedgerAgent(AgentContext context, IMessagingDiagnostics diag
 {
     private readonly IDurableList<LedgerEntry> _entries = context.State.GetOrAddList<LedgerEntry>("entries");
 
+    [Subscribe]
     public ValueTask HandleAsync(InvoiceIssued invoice, EventContext context)
     {
         var envelope = context.Event;
