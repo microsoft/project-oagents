@@ -80,11 +80,26 @@ internal sealed record Generated(GeneratorDriver Driver, Compilation Output, Imm
 /// <summary>Compares generated sources with the snapshots that the repository keeps of them.</summary>
 internal static class Snapshot
 {
+    // The test project's Snapshots folder, above the test's output: CI builds map source paths to /_/, so the test's own
+    // [CallerFilePath] can't locate it there.
+    private static readonly Lazy<string> Folder = new(() =>
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Oagents.Generators.Tests.csproj")))
+            {
+                return Path.Combine(directory.FullName, "Snapshots");
+            }
+        }
+
+        throw new InvalidOperationException($"No directory above {AppContext.BaseDirectory} has the test project.");
+    });
+
     /// <summary>Asserts that a generated source matches the test's snapshot, or with OAGENTS_UPDATE_SNAPSHOTS=1 writes it.</summary>
-    public static void Match(string? generated, [CallerMemberName] string test = "", [CallerFilePath] string file = "")
+    public static void Match(string? generated, [CallerMemberName] string test = "")
     {
         Assert.NotNull(generated);
-        var path = Path.Combine(Path.GetDirectoryName(file)!, "Snapshots", $"{test}.g.cs");
+        var path = Path.Combine(Folder.Value, $"{test}.g.cs");
         generated = generated.ReplaceLineEndings("\n");
         if (Environment.GetEnvironmentVariable("OAGENTS_UPDATE_SNAPSHOTS") == "1")
         {
