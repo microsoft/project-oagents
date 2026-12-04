@@ -15,8 +15,14 @@ internal interface IStreamTransport
 }
 
 /// <summary>
-/// The agents that carry stream topics' events between the cluster and the stream, a few of each, chosen by the event's identity:
-/// so an event has one, and the load spreads across silos.
+/// Keeps a journal tap, which has every event that an agent's turn commits: each turn hands its events to the tap's
+/// publishers through its outbox, with the rest of the turn.
+/// </summary>
+internal interface IJournalTap;
+
+/// <summary>
+/// The agents that carry stream topics' events between the cluster and the stream, and the journal tap's publishers, a few of
+/// each, chosen by the event's identity: so an event has one, and the load spreads across silos.
 /// </summary>
 internal static class StreamAgents
 {
@@ -26,11 +32,16 @@ internal static class StreamAgents
     /// <summary>The runtime's agent, to which the stream's consumer hands each event, to send to its subscribers.</summary>
     public const string DispatcherType = "oagents.streams.dispatcher";
 
+    /// <summary>The journal tap's grain, to which an agent's outbox hands each event that the agent's turns commit.</summary>
+    public const string TapType = "oagents.streams.tap";
+
     private const int Partitions = 32;
 
     public static AgentId PublisherOf(AgentEvent @event) => new(PublisherType, PartitionOf(@event));
 
     public static AgentId DispatcherOf(AgentEvent @event) => new(DispatcherType, PartitionOf(@event));
+
+    public static AgentId TapOf(AgentEvent @event) => new(TapType, PartitionOf(@event));
 
     // An event's source and id identify it; CloudEvents strings have no NUL, which keeps the two apart.
     private static string PartitionOf(AgentEvent @event)

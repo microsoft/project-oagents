@@ -34,6 +34,8 @@ The journal tap and egress to other languages publish CloudEvents, driven by the
 
 *Amended by P1-07:* a `stream` topic's events go through a JetStream stream of the cluster's, with Limits retention, which producers outside the cluster publish CloudEvents to and readers read ([guide](../streams.md)). A client's publish returns once the stream has the event, and fails if the stream refuses it. An agent's publish commits with its turn, and its outbox hands the event to a publisher grain that answers once the stream has it, so the outbox retries a refusal and dead-letters the event once it gives up: a refusal can't fail a turn that has committed. Every silo pulls from one durable consumer and acknowledges an event once a dispatcher agent's inbox has it; the dispatcher sends it to each subscriber through its outbox, so each subscriber gets it once, and a slow subscriber holds nothing up in the stream. What the cluster can't take goes to a quarantine stream, and the stream goes on.
 
+*Amended by P1-07, part 2:* the journal tap has every event that an agent's turn commits, published or sent, which the turn hands to the tap's publishers through its outbox, in its journal write. It's structured JSON, falling back to the committed protobuf for what JSON can't carry, at least once and unordered ([guide](../streams.md#the-journal-tap)). Clients' events aren't in it, since no journal commits them before they reach inboxes.
+
 ## Consequences
 
 - The default is effectively-once and atomic with agent state, with no broker to operate for agent-to-agent traffic. In spike S2 it recovered from a silo crash in under 2 s and kept slow subscribers from delaying others.

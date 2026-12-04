@@ -44,11 +44,11 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
             // The stream transport's publisher hands the event to the stream, which delivers it to the topic's subscribers.
             Stage([agent.Runtime.Stream is null
                 ? throw new StagingException($"Event type '{outgoing.Type}' is a stream topic, but this silo has no stream transport to publish it: add one, such as with AddNatsStreams.")
-                : Message(StreamAgents.PublisherOf(outgoing), outgoing)]);
+                : Message(StreamAgents.PublisherOf(outgoing), outgoing), .. Tapped(outgoing)]);
             return;
         }
 
-        Stage([.. agent.Runtime.Routing.Current.Resolve(outgoing.Type, outgoing.Subject, outgoing.TenantId).Select(receiver => Message(receiver, outgoing))]);
+        Stage([.. agent.Runtime.Routing.Current.Resolve(outgoing.Type, outgoing.Subject, outgoing.TenantId).Select(receiver => Message(receiver, outgoing)), .. Tapped(outgoing)]);
     }
 
     public override void Send<TEvent>(AgentId target, TEvent payload) =>
@@ -57,7 +57,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override void Send(AgentId target, AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
-        Stage([Message(target, outgoing)]);
+        Stage([Message(target, outgoing), .. Tapped(outgoing)]);
     }
 
     public void Schedule<TEvent>(TEvent payload, DateTimeOffset at)
@@ -86,7 +86,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
                     staged.Receiver,
                     staged.Message.Envelope.Payload,
                     staged.Event.DeliverAt,
-                    Ordered: staged.Event.DeliverAt is null && agent.Runtime.IsOrdered(staged.Event.Type)));
+                    Ordered: !staged.Tap && staged.Event.DeliverAt is null && agent.Runtime.IsOrdered(staged.Event.Type)));
                 continue;
             }
 
@@ -124,6 +124,13 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         TraceParent = @event.TraceParent,
         TraceState = @event.TraceState,
     };
+
+    // The journal tap gets each event that the turn commits, once, whatever else gets it, but the copies that a stream's
+    // dispatcher sends a topic's subscribers, whose publisher's turn handed the event to the tap.
+    private Staged[] Tapped(AgentEvent outgoing) =>
+        agent.Runtime.Taps && agent.Id.Type != StreamAgents.DispatcherType
+            ? [Message(StreamAgents.TapOf(outgoing), outgoing) with { Tap = true }]
+            : [];
 
     private Staged Message(AgentId receiver, AgentEvent outgoing)
     {
@@ -177,6 +184,9 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
 
     private sealed record Staged(AgentId Receiver, AgentEvent Event, OutboxMessage Message, string EventKey, bool ToSelf)
     {
+        /// <summary>Whether this is the journal tap's copy, which isn't one of an ordered topic's numbered deliveries.</summary>
+        public bool Tap { get; init; }
+
         // The same event, whatever its receiver: the payload holds every attribute, the delivery time included.
         public bool SameEvent(Staged other) => Message.Envelope.Payload.AsSpan().SequenceEqual(other.Message.Envelope.Payload);
     }

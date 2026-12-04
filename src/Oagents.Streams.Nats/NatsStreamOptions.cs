@@ -1,22 +1,26 @@
 namespace Oagents.Streams.Nats;
 
-/// <summary>How Oagents' stream transport uses NATS JetStream.</summary>
+/// <summary>
+/// How Oagents' stream transport and journal tap use NATS JetStream: one set of options, which <c>AddNatsStreams</c> and
+/// <c>AddNatsJournalTap</c> both configure.
+/// </summary>
 public sealed class NatsStreamOptions
 {
     /// <summary>Gets or sets the NATS server's URL: <c>nats://localhost:4222</c> by default.</summary>
     public string Url { get; set; } = "nats://localhost:4222";
 
     /// <summary>
-    /// Gets or sets whether the silos and clients create the cluster's stream and its quarantine, and the silos the dispatch
-    /// consumer, when they're missing, as they do unless set: the silos when they start, and whichever publishes first. They never
-    /// change ones that exist, so whatever manages them, such as NACK in Kubernetes, owns their settings; and with this off, they
-    /// only use them.
+    /// Gets or sets whether the silos and clients create the cluster's stream and its quarantine, the silos the dispatch consumer,
+    /// and the silos with a journal tap its stream, when they're missing, as they do unless set: the silos when they start, and
+    /// whichever publishes first. They never change ones that exist, so whatever manages them, such as NACK in Kubernetes, owns
+    /// their settings; and with this off, they only use them.
     /// </summary>
     public bool Provision { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets how long the streams that Oagents creates keep an event: 7 days unless set. An event that no silo has
-    /// dispatched by then, as when the silos are down that long, is lost.
+    /// Gets or sets how long the cluster's stream and its quarantine, when Oagents creates them, keep an event: 7 days unless set;
+    /// the journal tap's is <see cref="JournalTapMaxAge"/>. An event that no silo has dispatched by then, as when the silos are
+    /// down that long, is lost.
     /// </summary>
     public TimeSpan MaxAge { get; set; } = TimeSpan.FromDays(7);
 
@@ -46,4 +50,18 @@ public sealed class NatsStreamOptions
 
     /// <summary>Gets or sets how many events each silo hands to dispatchers at once: 32 unless set.</summary>
     public int Concurrency { get; set; } = 32;
+
+    /// <summary>
+    /// Gets or sets how long a publish waits for NATS to take a message before it fails, for its caller, such as an outbox, to
+    /// try again later: 10 seconds unless set, and a day at most. On silos, it's shorter than Orleans' response timeout,
+    /// <c>SiloMessagingOptions.ResponseTimeout</c>, within which an outbox expects a publisher's answer. While the connection
+    /// to NATS is lost, a publish fails at once.
+    /// </summary>
+    public TimeSpan PublishTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Gets or sets how long the journal tap's stream, when Oagents creates it, keeps an event: 30 days unless set. Readers
+    /// that fall further behind miss the events that it no longer has.
+    /// </summary>
+    public TimeSpan JournalTapMaxAge { get; set; } = TimeSpan.FromDays(30);
 }

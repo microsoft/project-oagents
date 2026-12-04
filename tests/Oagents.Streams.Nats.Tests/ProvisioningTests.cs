@@ -1,7 +1,5 @@
-using Microsoft.Extensions.Options;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
-using Oagents.Hosting;
 using static Oagents.Streams.Nats.Tests.Kit;
 
 namespace Oagents.Streams.Nats.Tests;
@@ -19,7 +17,7 @@ public sealed class ProvisioningTests
     {
         await NatsServer.SkipUnlessAvailableAsync();
         await using var streams = new TestStreams();
-        await using var nats = Connect(streams);
+        await using var nats = streams.Connect();
 
         await new NatsStreamTransport(nats).PublishAsync(Reading("s-1", 1), CancellationToken);
 
@@ -38,7 +36,7 @@ public sealed class ProvisioningTests
     {
         await NatsServer.SkipUnlessAvailableAsync();
         await using var streams = new TestStreams();
-        await using var nats = Connect(streams, options => options.Provision = false);
+        await using var nats = streams.Connect(options => options.Provision = false);
 
         await Assert.ThrowsAsync<NatsJSPublishNoResponseException>(() => new NatsStreamTransport(nats).PublishAsync(Reading("s-1", 1), CancellationToken).AsTask());
         var binding = await Assert.ThrowsAsync<NatsJSApiException>(() => nats.GetConsumerAsync(CancellationToken).AsTask());
@@ -52,14 +50,45 @@ public sealed class ProvisioningTests
         await NatsServer.SkipUnlessAvailableAsync();
         await using var streams = new TestStreams();
         await streams.JetStream.CreateStreamAsync(new StreamConfig(streams.Names.Stream, [streams.Names.Subjects]), CancellationToken);
-        var dispatch = new ConsumerConfig(NatsStreamNames.Consumer) { DurableName = NatsStreamNames.Consumer, AckPolicy = ConsumerConfigAckPolicy.Explicit, FilterSubject = streams.Names.Subjects };
-        await streams.JetStream.CreateConsumerAsync(streams.Names.Stream, dispatch, CancellationToken);
-        await using var nats = Connect(streams, options => options.Provision = false);
+        await streams.JetStream.CreateConsumerAsync(streams.Names.Stream, Dispatch(streams), CancellationToken);
+        await using var nats = streams.Connect(options => options.Provision = false);
 
         var binding = await Assert.ThrowsAsync<InvalidOperationException>(() => nats.GetConsumerAsync(CancellationToken).AsTask());
         Assert.Contains($"no quarantine stream, '{streams.Names.QuarantineStream}'", binding.Message, StringComparison.Ordinal);
 
         await streams.JetStream.CreateStreamAsync(new StreamConfig(streams.Names.QuarantineStream, [streams.Names.QuarantineSubjects]), CancellationToken);
+        Assert.Equal(NatsStreamNames.Consumer, (await nats.GetConsumerAsync(CancellationToken)).Info.Config.DurableName);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStreamWithTheQuarantinesSubjectsIsNamed(bool provision)
+    {
+        await NatsServer.SkipUnlessAvailableAsync();
+        await using var streams = new TestStreams();
+
+        // As the quarantine was named before the journal tap: JetStream doesn't share its subjects with a stream of another name.
+        var former = streams.Names.Stream + "_quarantine";
+        await streams.JetStream.CreateStreamAsync(new StreamConfig(former, [streams.Names.QuarantineSubjects]), CancellationToken);
+        if (!provision)
+        {
+            await streams.JetStream.CreateStreamAsync(new StreamConfig(streams.Names.Stream, [streams.Names.Subjects]), CancellationToken);
+            await streams.JetStream.CreateConsumerAsync(streams.Names.Stream, Dispatch(streams), CancellationToken);
+        }
+
+        await using var nats = streams.Connect(options => options.Provision = provision);
+
+        var binding = await Assert.ThrowsAsync<InvalidOperationException>(() => nats.GetConsumerAsync(CancellationToken).AsTask());
+        Assert.Contains($"Stream '{former}' has some of the subjects of stream '{streams.Names.QuarantineStream}'", binding.Message, StringComparison.Ordinal);
+
+        // Once it's gone, the quarantine can be created: by the silos, or as with NACK.
+        await streams.JetStream.DeleteStreamAsync(former, CancellationToken);
+        if (!provision)
+        {
+            await streams.JetStream.CreateStreamAsync(new StreamConfig(streams.Names.QuarantineStream, [streams.Names.QuarantineSubjects]), CancellationToken);
+        }
+
         Assert.Equal(NatsStreamNames.Consumer, (await nats.GetConsumerAsync(CancellationToken)).Info.Config.DurableName);
     }
 
@@ -72,7 +101,7 @@ public sealed class ProvisioningTests
         // As whatever manages them, such as NACK, would create them.
         var managed = new StreamConfig(streams.Names.Stream, [streams.Names.Subjects]) { MaxAge = TimeSpan.FromHours(1), Storage = StreamConfigStorage.Memory };
         await streams.JetStream.CreateStreamAsync(managed, CancellationToken);
-        await using var nats = Connect(streams, options => (options.AckWait, options.MaxAckPending) = (TimeSpan.FromSeconds(45), 250));
+        await using var nats = streams.Connect(options => (options.AckWait, options.MaxAckPending) = (TimeSpan.FromSeconds(45), 250));
 
         var consumer = await nats.GetConsumerAsync(CancellationToken);
 
@@ -88,10 +117,7 @@ public sealed class ProvisioningTests
         Assert.Equal(streams.Names.Subjects, consumer.Info.Config.FilterSubject);
     }
 
-    private static NatsStreams Connect(TestStreams streams, Action<NatsStreamOptions>? configure = null)
-    {
-        var options = new NatsStreamOptions { Url = NatsServer.Url };
-        configure?.Invoke(options);
-        return new NatsStreams(Options.Create(options), Options.Create(new OagentsOptions { ClusterName = streams.ClusterName }));
-    }
+    // The dispatch consumer, as whatever manages the streams, such as NACK, would create it.
+    private static ConsumerConfig Dispatch(TestStreams streams) =>
+        new(NatsStreamNames.Consumer) { DurableName = NatsStreamNames.Consumer, AckPolicy = ConsumerConfigAckPolicy.Explicit, FilterSubject = streams.Names.Subjects };
 }

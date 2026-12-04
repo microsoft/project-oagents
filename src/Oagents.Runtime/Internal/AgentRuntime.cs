@@ -21,7 +21,8 @@ internal sealed class AgentRuntime
         [FromKeyedServices(DurableJobTimeProviderNames.DurableJobs)] TimeProvider time,
         RoutingTables routing,
         OagentsInstruments instruments,
-        IEnumerable<IStreamTransport> streams)
+        IEnumerable<IStreamTransport> streams,
+        IEnumerable<IJournalTap> taps)
     {
         var value = options.Value;
         _options = value;
@@ -45,6 +46,7 @@ internal sealed class AgentRuntime
         Time = time;
         Instruments = instruments;
         Stream = streams.LastOrDefault();
+        Taps = taps.Any();
     }
 
     public string ClusterName { get; }
@@ -65,6 +67,9 @@ internal sealed class AgentRuntime
 
     /// <summary>The process's stream transport, which publishes stream topics' events, if it has one.</summary>
     public IStreamTransport? Stream { get; }
+
+    /// <summary>Whether the agents' turns hand the events they commit to a journal tap.</summary>
+    public bool Taps { get; }
 
     /// <summary>The policy for an agent type's handler of an event type.</summary>
     public RetryPolicy RetryPolicyFor(string agentType, string eventType) => _options.RetryPolicyFor(agentType, eventType);

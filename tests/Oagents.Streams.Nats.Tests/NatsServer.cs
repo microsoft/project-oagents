@@ -1,9 +1,11 @@
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
+using Oagents.Hosting;
 using Oagents.Testing;
 
 namespace Oagents.Streams.Nats.Tests;
@@ -69,6 +71,14 @@ internal sealed class TestStreams : IAsyncDisposable
     /// <summary>Gets the largest message that the server takes, headers included, once the streams are connected.</summary>
     public int MaxPayload => _connection.ServerInfo?.MaxPayload ?? throw new InvalidOperationException("The streams aren't connected yet.");
 
+    /// <summary>Connects to the cluster's streams as a silo or a client would, with options of the test's own.</summary>
+    public NatsStreams Connect(Action<NatsStreamOptions>? configure = null)
+    {
+        var options = new NatsStreamOptions { Url = NatsServer.Url };
+        configure?.Invoke(options);
+        return new NatsStreams(Options.Create(options), Options.Create(new OagentsOptions { ClusterName = ClusterName }));
+    }
+
     /// <summary>Waits until the silos have created the cluster's streams.</summary>
     public Task WaitUntilProvisionedAsync(CancellationToken cancellationToken) =>
         Eventually.ReadAsync(() => ExistsAsync(Names.QuarantineStream, cancellationToken), exists => exists, TimeSpan.FromSeconds(30), cancellationToken);
@@ -124,6 +134,17 @@ internal sealed class TestStreams : IAsyncDisposable
             Assert.False(line is null || line.StartsWith("-ERR", StringComparison.Ordinal), $"NATS refused the message: {line}");
         }
     }
+
+    /// <summary>Waits until the journal tap's stream has so many events, and reads them, in the stream's order.</summary>
+    public async Task<IReadOnlyList<INatsJSMsg<byte[]>>> TappedAsync(int count, CancellationToken cancellationToken)
+    {
+        await Eventually.ReadAsync(() => CountOrNoneAsync(Names.TapStream, cancellationToken), tapped => tapped >= count, TimeSpan.FromSeconds(60), cancellationToken);
+        return await ReadAsync(Names.TapStream, count + 1, cancellationToken);
+    }
+
+    /// <summary>Gets how many messages a stream has, or none while it doesn't exist.</summary>
+    public async Task<long> CountOrNoneAsync(string stream, CancellationToken cancellationToken) =>
+        await ExistsAsync(stream, cancellationToken) ? await CountAsync(stream, cancellationToken) : 0;
 
     /// <summary>Gets the dispatch consumer's state.</summary>
     public async Task<ConsumerInfo> ConsumerAsync(CancellationToken cancellationToken) =>
@@ -181,7 +202,17 @@ internal sealed class TestStreams : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var stream in (string[])[Names.Stream, Names.QuarantineStream])
+        // The cluster's streams, whose names begin with its stream's, and any other that a test made with such a name.
+        var streams = new List<string>();
+        await foreach (var stream in JetStream.ListStreamNamesAsync())
+        {
+            if (stream.StartsWith(Names.Stream, StringComparison.Ordinal))
+            {
+                streams.Add(stream);
+            }
+        }
+
+        foreach (var stream in streams)
         {
             try
             {
@@ -195,7 +226,8 @@ internal sealed class TestStreams : IAsyncDisposable
         await _connection.DisposeAsync();
     }
 
-    private async Task<bool> ExistsAsync(string stream, CancellationToken cancellationToken)
+    /// <summary>Whether a stream exists.</summary>
+    public async Task<bool> ExistsAsync(string stream, CancellationToken cancellationToken)
     {
         try
         {
