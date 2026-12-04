@@ -1,16 +1,23 @@
 # Oagents diagnostics
 
-> **Status:** v0.1 · **Date:** 2026-12-04 · the source generator's diagnostics (P1-03, part 1); the analyzers' follow (P1-03, part 2)
+> **Status:** v0.2 · **Date:** 2026-12-04 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03)
 
-Oagents' source generator ships in the `Oagents.Runtime` package. It registers the event types and subscriptions that an assembly declares with attributes:
+Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types and subscriptions that an assembly declares with attributes:
 
 - the payload types with `[EventType]` that the assembly declares, and those its agents handle from other assemblies, each with its JSON contract;
 - its agents' `[Subscribe]`s.
 
 Every assembly that references the runtime has registrations, even with nothing to register. Silos and clients add them for every assembly whose agents Orleans finds, and `OagentsOptions.AddAssembly` adds another assembly's. An assembly with agents but no registrations was built without the generator, so the runtime refuses it when it starts: its attributes would otherwise be lost.
 
-When the generator can't register something, it reports where that thing is declared, with one of the diagnostics below. They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig` and `NoWarn` configure them. Each section is its diagnostic's help link.
+When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
+
+- names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), and event types defined with a name that doesn't say what happened (OAG0011);
+- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); and with durable state that the runtime doesn't see (OAG0016).
+
+Oagents' APIs name the parameters that take names `eventType`, `prefix` and `agentType`, which is how the analyzers find them. They don't check the candidates of predicates, which return a `bool` for any string, such as `EventTypeName.IsValid` and `IDeclarativeAgentTypes.Contains`.
+
+They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig` and `NoWarn` configure them. Each section is its diagnostic's help link.
 
 | Id | Title | Severity |
 |---|---|---|
@@ -21,6 +28,15 @@ When the generator can't register something, it reports where that thing is decl
 | [OAG0005](#oag0005) | Agent type of more than one agent class | Error |
 | [OAG0006](#oag0006) | Event type without a JSON contract | Warning |
 | [OAG0007](#oag0007) | Event type with more than one JSON contract | Warning |
+| [OAG0008](#oag0008) | Event type name that breaks the naming convention | Error |
+| [OAG0009](#oag0009) | Event type prefix that isn't whole segments | Error |
+| [OAG0010](#oag0010) | Agent type that isn't a DNS subdomain | Error |
+| [OAG0011](#oag0011) | Event type name that doesn't end in a past-tense verb | Info |
+| [OAG0012](#oag0012) | Agent class without [Agent] | Error |
+| [OAG0013](#oag0013) | [Agent] on a class that can't be an agent | Error |
+| [OAG0014](#oag0014) | Method that looks like a handler, but handles no events | Warning |
+| [OAG0015](#oag0015) | Subscription to events that the agent can't handle | Warning |
+| [OAG0016](#oag0016) | Agent that takes durable state from its services | Warning |
 
 ## OAG0001
 
@@ -29,7 +45,7 @@ When the generator can't register something, it reports where that thing is decl
 `[Subscribe]` subscribes an agent type, so it goes in one of two places:
 
 - an agent class: a class that derives from `Agent`, isn't abstract, and has `[Agent]`;
-- one of that class's handlers: an implementation of `IHandle<TEvent>.HandleAsync`.
+- one of that class's handlers: an implementation of `IHandle<TEvent>.HandleAsync`, or an override of one.
 
 Anywhere else, it subscribes nothing.
 
@@ -151,3 +167,161 @@ public sealed record OrderPlaced(string OrderId);
 ```
 
 If you can't change the payload's assembly, register the event type in code, with `OagentsOptions.AddEventType`, in every process alike, and suppress the warning where it's reported. A contract registered in code comes before the generator's.
+
+## OAG0008
+
+**Event type name that breaks the naming convention** (error)
+
+An event type name is the reverse-DNS name of the organization that defines the event, a dot-separated name ending in a past-tense verb, and the major version ([ADR-0020](adr/0020-event-type-names.md)): at least three segments of lowercase letters and digits, with hyphens inside a segment, then `.v` and a major version from 1, in at most 255 characters. The runtime refuses any other name, when it starts or where code passes it, so the analyzer reports one where code writes it as a constant:
+
+- in `[EventType]`, and in an agent class's `[Subscribe]`;
+- as the argument of an Oagents API's `eventType` parameter, such as `OagentsOptions.Subscribe` or `Subscription.ForType`, and of `TopicId`'s `type`.
+
+It doesn't check the type of an `AgentEvent`, which can be any CloudEvents type.
+
+```csharp
+[EventType("OrderPlaced")] // OAG0008
+public sealed record OrderPlaced(string OrderId);
+```
+
+**Fix:** name the event type by the convention: `com.contoso.orders.placed.v1`.
+
+## OAG0009
+
+**Event type prefix that isn't whole segments** (error)
+
+A prefix subscription subscribes to the event types whose names start with its prefix: whole, dot-separated segments of them, ending with a dot, such as `com.contoso.orders.`. A prefix that ends inside a segment, such as `com.contoso.ord`, would also match other names, such as `com.contoso.ordinals.counted.v1`, so the runtime refuses it. The analyzer reports one in a `[Subscribe]` with `Prefix = true`, as the argument of an Oagents API's `prefix` parameter, such as `Subscription.ForPrefix`'s, and as the event type of a `Subscription` whose kind is `SubscriptionKind.Prefix`.
+
+```csharp
+[Agent("audit")]
+[Subscribe("com.contoso.orders", Prefix = true)] // OAG0009: it doesn't end with a dot
+public sealed class AuditAgent(AgentContext context) : Agent(context), IHandle<AgentEvent>
+{
+    public ValueTask HandleAsync(AgentEvent @event, EventContext context) => default;
+}
+```
+
+**Fix:** end the prefix with a dot, after a whole segment: `com.contoso.orders.`.
+
+## OAG0010
+
+**Agent type that isn't a DNS subdomain** (error)
+
+An agent type is a DNS subdomain of at most 63 characters, the longest a Kubernetes label's value can be: dot-separated labels of lowercase letters, digits and hyphens, each starting and ending with a letter or a digit, such as `billing` or `marketing.writer`. The runtime refuses any other agent type, so the analyzer reports one in `[Agent]`, as the argument of an Oagents API's `agentType` parameter, such as `OagentsOptions.SetRetryPolicy`'s, and as `AgentId`'s `type`.
+
+```csharp
+[Agent("Billing")] // OAG0010: it has an uppercase letter
+public sealed class BillingAgent(AgentContext context) : Agent(context);
+```
+
+**Fix:** use lowercase letters, digits, hyphens and dots: `billing`.
+
+## OAG0011
+
+**Event type name that doesn't end in a past-tense verb** (info)
+
+An event says what happened, so its name ends in a past-tense verb, before its version: `com.contoso.orders.placed.v1`, rather than `com.contoso.orders.place.v1` or `com.contoso.orders.order.v1` ([ADR-0020](adr/0020-event-type-names.md)). The analyzer checks the names that code defines, in `[EventType]` and `OagentsOptions.AddEventType`, rather than those that refer to an event type. It reports a name whose last word, the end of its last segment before the version after any hyphen, is neither a word of four letters or more that ends in -ed or -en, nor a common irregular past form, such as `sent`, `paid` or `rebuilt`.
+
+It's a heuristic, so it only informs: it can't tell a past tense from a word that ends like one, such as `seed`, and it reports a past form that it doesn't know.
+
+```csharp
+[EventType("com.contoso.orders.place.v1")] // OAG0011: 'place' doesn't look like a past-tense verb
+public sealed record PlaceOrder(string OrderId);
+```
+
+**Fix:** name what happened: `com.contoso.orders.placed.v1`. Where the name is right, suppress the diagnostic, or turn it off:
+
+```ini
+[*.cs]
+dotnet_diagnostic.OAG0011.severity = none
+```
+
+## OAG0012
+
+**Agent class without [Agent]** (error)
+
+The runtime hosts a code-defined agent type on the class that names it with `[Agent]`, so a concrete class that derives from `Agent` without one hosts no agent: no event reaches it, and its subscriptions subscribe nothing (OAG0001). A generic class can't host one either (OAG0013), so the analyzer doesn't report one, which can be the base of agent classes.
+
+```csharp
+public sealed class BillingAgent(AgentContext context) : Agent(context); // OAG0012
+```
+
+**Fix:** name its agent type, `[Agent("billing")]`, or make it abstract if other agent classes derive from it.
+
+## OAG0013
+
+**[Agent] on a class that can't be an agent** (error)
+
+`[Agent]` names the agent type of the class it's on, which Orleans activates for each agent of the type. So it names no agent on a class that:
+
+- doesn't derive from `Agent`;
+- is abstract: `[Agent]` isn't inherited, so each class that derives from it needs its own;
+- is generic, or nested in a generic type, since nothing would choose its type arguments.
+
+```csharp
+[Agent("billing")] // OAG0013: it's abstract
+public abstract class BillingAgent(AgentContext context) : Agent(context);
+```
+
+**Fix:** put `[Agent]` on a concrete class that derives from `Agent`, and isn't generic.
+
+## OAG0014
+
+**Method that looks like a handler, but handles no events** (warning)
+
+The runtime calls an agent's handlers through `IHandle<TEvent>`, so a method `HandleAsync(TEvent, EventContext)` of an agent class that doesn't implement the interface for its payload is never called. The analyzer reports one in a concrete agent class. It doesn't report those of an abstract one, which can implement the interface of a class that derives from it.
+
+```csharp
+[Agent("billing")]
+public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+{
+    public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+
+    public ValueTask HandleAsync(OrderShipped order, EventContext context) => default; // OAG0014: no IHandle<OrderShipped>
+}
+```
+
+**Fix:** add the interface, `IHandle<OrderShipped>`, or rename the method if it isn't a handler.
+
+## OAG0015
+
+**Subscription to events that the agent can't handle** (warning)
+
+The runtime dispatches an event to the agent's handler of its payload type, or of a class that the payload type derives from, since `IHandle<in TEvent>` is contravariant, or else to its handler of the envelope, `AgentEvent`, which takes any event; an event with none is dead-lettered. When every payload type that an agent handles names its event type with `[EventType]`, and is sealed or a struct, so that no other payload type derives from it, the analyzer knows which events the agent can handle, and reports an agent class's `[Subscribe]` to none of them.
+
+```csharp
+[Agent("billing")]
+[Subscribe("com.contoso.orders.shipped.v1")] // OAG0015: BillingAgent handles OrderPlaced, not OrderShipped
+public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+{
+    public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+}
+```
+
+It doesn't check the subscriptions of an agent that handles `AgentEvent`, `object`, a payload type without `[EventType]`, or a class that isn't sealed, whose events it can't know; nor a name that isn't one, which OAG0008 and OAG0009 report; nor the subscriptions of a class that isn't an agent class, which subscribe nothing (OAG0001).
+
+**Fix:** handle the events' payload type, or `AgentEvent`; or correct the subscription.
+
+## OAG0016
+
+**Agent that takes durable state from its services** (warning)
+
+An agent keeps its state in `AgentContext.State`, whose changes the runtime commits with the delivery of the event whose handler makes them, and rolls back when the handler throws after making them. It sees no other state: durable state that an agent takes from its services, such as a keyed `IDurableDictionary<TKey, TValue>`, commits on its own, so a change to it stays even when the handler that makes it throws, and is made again when the event is retried. The analyzer reports an agent constructor's parameter of a durable type: one of Orleans' durable collections and values, `IDurableStateManager` or `IPersistentState<T>`, or a type that implements one.
+
+```csharp
+[Agent("billing")]
+public sealed class BillingAgent(
+    AgentContext context,
+    [FromKeyedServices("balances")] IDurableDictionary<string, decimal> balances) // OAG0016
+    : Agent(context);
+```
+
+**Fix:** take the state from the agent's context:
+
+```csharp
+[Agent("billing")]
+public sealed class BillingAgent(AgentContext context) : Agent(context)
+{
+    private readonly IDurableDictionary<string, decimal> _balances = context.State.GetOrAddDictionary<string, decimal>("balances");
+}
+```

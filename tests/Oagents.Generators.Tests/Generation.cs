@@ -2,10 +2,11 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Oagents.Generators.Tests;
 
-/// <summary>Compiles test sources, and runs the generator on them.</summary>
+/// <summary>Compiles test sources, and runs the generator, or the analyzers, on them.</summary>
 internal static class Generation
 {
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
@@ -48,6 +49,26 @@ internal static class Generation
         return new Generated(driver, output, reported);
     }
 
+    /// <summary>Runs the analyzers on a compilation, and gets what they report, in the order of the source.</summary>
+    public static async Task<Diagnostic[]> AnalyzeAsync(Compilation compilation)
+    {
+        Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var reported = await compilation
+            .WithAnalyzers([new NamesAnalyzer(), new AgentsAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return
+        [
+            .. reported
+                .OrderBy(diagnostic => diagnostic.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+                .ThenBy(diagnostic => diagnostic.Location.SourceSpan.Start)
+                .ThenBy(diagnostic => diagnostic.Id, StringComparer.Ordinal),
+        ];
+    }
+
+    /// <summary>Gets diagnostics' ids, each with the source text where it is.</summary>
+    public static (string Id, string At)[] At(IEnumerable<Diagnostic> diagnostics) =>
+        [.. diagnostics.Select(diagnostic => (diagnostic.Id, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)))];
+
     public static SyntaxTree Parse(string source, string path) => CSharpSyntaxTree.ParseText(source, ParseOptions, path);
 
     private static CSharpCompilation Create(string assemblyName, string source, ImmutableArray<MetadataReference> references) =>
@@ -70,8 +91,7 @@ internal sealed record Generated(GeneratorDriver Driver, Compilation Output, Imm
     public string? Source => Result.GeneratedSources.Select(source => source.SourceText.ToString()).SingleOrDefault();
 
     /// <summary>Gets the generator's diagnostics, each with its id and the source text where it is.</summary>
-    public (string Id, string At)[] Diagnostics =>
-        [.. Result.Diagnostics.Select(diagnostic => (diagnostic.Id, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)))];
+    public (string Id, string At)[] Diagnostics => Generation.At(Result.Diagnostics);
 
     /// <summary>Gets the errors of the compilation with the generated source.</summary>
     public Diagnostic[] Errors => [.. Output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];

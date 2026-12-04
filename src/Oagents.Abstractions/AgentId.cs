@@ -24,7 +24,7 @@ namespace Oagents;
 public readonly partial struct AgentId : IEquatable<AgentId>, IParsable<AgentId>
 {
     /// <summary>The longest an agent type can be: 63 characters, the limit of a Kubernetes label value.</summary>
-    public const int MaxTypeLength = 63;
+    public const int MaxTypeLength = NamePatterns.AgentTypeMaxLength;
 
     /// <summary>The longest a key can be, in UTF-16 code units.</summary>
     public const int MaxKeyLength = 1024;
@@ -219,6 +219,6 @@ public readonly partial struct AgentId : IEquatable<AgentId>, IParsable<AgentId>
         cluster is not null && cluster.Length <= MaxClusterLength && DnsSubdomain().IsMatch(cluster)
         && cluster.Split('.').All(label => label.Length <= MaxTypeLength);
 
-    [GeneratedRegex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(NamePatterns.DnsSubdomain, RegexOptions.CultureInvariant)]
     private static partial Regex DnsSubdomain();
 }

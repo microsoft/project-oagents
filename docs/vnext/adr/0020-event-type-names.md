@@ -25,7 +25,7 @@ A compatible payload change keeps the type. A breaking change gets the next majo
 
 - Names are globally unique and follow the CloudEvents recommendation. Prefix subscriptions can select an organization or a domain (`com.contoso.marketing.*`).
 - Names are longer in code, YAML and dashboards.
-- An analyzer (P1-03) and the event-type registry (P1-04) enforce the convention.
+- An analyzer enforces the convention where code writes a name, and notes a name that doesn't end in a past-tense verb (P1-03); the event-type registry enforces it where an event type is registered (P1-04).
 
 ## Alternatives considered
 
@@ -34,4 +34,4 @@ A compatible payload change keeps the type. A breaking change gets the next majo
 
 ## Confirmation
 
-The marketing sample uses the convention and tests it (PM-01). The analyzer and the registry check every new event type.
+The marketing sample uses the convention and tests it (PM-01). The analyzer checks every event type name that code writes ([OAG0008, OAG0011](../diagnostics.md#oag0008)), and the registry every event type it registers.

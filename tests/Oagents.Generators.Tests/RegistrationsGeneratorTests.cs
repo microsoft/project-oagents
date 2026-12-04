@@ -285,6 +285,42 @@ public sealed class RegistrationsGeneratorTests
     }
 
     [Fact]
+    public void AHandlerThatOverridesOneSubscribesToItsPayloadsEventType()
+    {
+        var generated = Generation.Run(Generation.Compile("Contoso.Orders", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [EventType("com.contoso.orders.placed.v1")]
+            public sealed record OrderPlaced(string OrderId);
+
+            [JsonSerializable(typeof(OrderPlaced))]
+            public sealed class OrdersJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "OrdersJsonContext")}}
+            }
+
+            public abstract class OrdersAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                public abstract ValueTask HandleAsync(OrderPlaced order, EventContext context);
+            }
+
+            [Agent("billing")]
+            public sealed class BillingAgent(AgentContext context) : OrdersAgent(context)
+            {
+                [Subscribe]
+                public override ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Contains("SubscriptionKind.Type, \"com.contoso.orders.placed.v1\", \"billing\"", generated.Source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AChangeElsewhereLeavesTheGeneratedSourceAsItWas()
     {
         var compilation = Generation.Compile("Contoso.Orders", $$"""

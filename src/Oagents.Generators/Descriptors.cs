@@ -70,4 +70,85 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         helpLinkUri: HelpLinks + "oag0007");
+
+    public static readonly DiagnosticDescriptor InvalidEventType = new(
+        "OAG0008",
+        "Event type name that breaks the naming convention",
+        "'{0}' isn't an event type name: use the reverse-DNS name of the organization that defines the event, a dot-separated name ending in a past-tense verb, and the major version, such as 'com.contoso.orders.placed.v1'",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0008");
+
+    public static readonly DiagnosticDescriptor InvalidPrefix = new(
+        "OAG0009",
+        "Event type prefix that isn't whole segments",
+        "'{0}' isn't a prefix of event type names: use whole, dot-separated segments of them, ending with a dot, such as 'com.contoso.orders.'",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0009");
+
+    public static readonly DiagnosticDescriptor InvalidAgentType = new(
+        "OAG0010",
+        "Agent type that isn't a DNS subdomain",
+        "'{0}' isn't an agent type: use a DNS subdomain of at most 63 characters, such as 'billing' or 'marketing.writer'",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0010");
+
+    public static readonly DiagnosticDescriptor NotPastTense = new(
+        "OAG0011",
+        "Event type name that doesn't end in a past-tense verb",
+        "Event type '{0}' ends in '{1}', which doesn't look like a past-tense verb: an event's name says what happened, such as 'com.contoso.orders.placed.v1'",
+        Category,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0011");
+
+    public static readonly DiagnosticDescriptor AgentWithoutType = new(
+        "OAG0012",
+        "Agent class without [Agent]",
+        "'{0}' derives from Agent, but has no [Agent] to name its agent type: add one, such as [Agent(\"billing\")], or make the class abstract",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0012");
+
+    public static readonly DiagnosticDescriptor MisplacedAgentType = new(
+        "OAG0013",
+        "[Agent] on a class that can't be an agent",
+        "[Agent] on '{0}' names no agent, since {1}: put it on a class that derives from Agent, and is neither abstract nor generic",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0013");
+
+    public static readonly DiagnosticDescriptor HandlerLookAlike = new(
+        "OAG0014",
+        "Method that looks like a handler, but handles no events",
+        "'{0}' handles no events, since '{1}' doesn't implement IHandle<{2}>: add the interface, or rename the method",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0014");
+
+    public static readonly DiagnosticDescriptor SubscriptionWithoutHandler = new(
+        "OAG0015",
+        "Subscription to events that the agent can't handle",
+        "Agent '{0}' subscribes to {1}, but handles none of their payloads, nor AgentEvent, so their events would be dead-lettered: add a handler, or correct the subscription",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0015");
+
+    public static readonly DiagnosticDescriptor DurableStateFromServices = new(
+        "OAG0016",
+        "Agent that takes durable state from its services",
+        "Agent '{0}' takes durable state, '{1}', from its services: the runtime doesn't see its changes, which commit even when the handler that makes them throws; take it from AgentContext.State",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0016");
 }

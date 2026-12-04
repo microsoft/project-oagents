@@ -31,13 +31,11 @@ internal sealed class OagentsSymbols
             : null;
 
     /// <summary>Whether a type is an agent class that Orleans can activate: a concrete class that derives from <c>Agent</c>.</summary>
-    public bool IsAgentClass(INamedTypeSymbol type)
-    {
-        if (type is not { TypeKind: TypeKind.Class, IsAbstract: false })
-        {
-            return false;
-        }
+    public bool IsAgentClass(INamedTypeSymbol type) => type is { TypeKind: TypeKind.Class, IsAbstract: false } && DerivesFromAgent(type);
 
+    /// <summary>Whether a class derives from <c>Agent</c>, abstract or not.</summary>
+    public bool DerivesFromAgent(INamedTypeSymbol type)
+    {
         for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
             if (SymbolEqualityComparer.Default.Equals(baseType, _agent))
@@ -48,6 +46,10 @@ internal sealed class OagentsSymbols
 
         return false;
     }
+
+    /// <summary>Gets a class's <c>[Agent]</c>, if it has one.</summary>
+    public AttributeData? AgentAttributeOf(INamedTypeSymbol type) =>
+        type.GetAttributes().FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, _agentAttribute));
 
     /// <summary>Gets the agent type that a class's <c>[Agent]</c> names.</summary>
     public string? AgentType(INamedTypeSymbol type) => Argument(type, _agentAttribute);
@@ -66,22 +68,32 @@ internal sealed class OagentsSymbols
 
     /// <summary>Gets the payload types of an agent's handlers: each <c>IHandle&lt;T&gt;</c>'s, but the envelope.</summary>
     public IEnumerable<INamedTypeSymbol> HandledPayloads(INamedTypeSymbol agent) =>
+        HandlerPayloads(agent).OfType<INamedTypeSymbol>().Where(payload => !IsEnvelope(payload));
+
+    /// <summary>Gets the type arguments of every <c>IHandle&lt;T&gt;</c> that an agent implements, the envelope's included.</summary>
+    public IEnumerable<ITypeSymbol> HandlerPayloads(INamedTypeSymbol agent) =>
         agent.AllInterfaces
             .Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, _handle))
-            .Select(contract => contract.TypeArguments[0])
-            .OfType<INamedTypeSymbol>()
-            .Where(payload => !IsEnvelope(payload));
+            .Select(contract => contract.TypeArguments[0]);
 
-    /// <summary>Gets the payload type whose <c>IHandle&lt;T&gt;.HandleAsync</c> a method of an agent class implements, if any.</summary>
+    /// <summary>
+    /// Gets the payload type whose <c>IHandle&lt;T&gt;.HandleAsync</c> a method of an agent class implements, if any: itself,
+    /// or by overriding the method that does, such as an abstract handler.
+    /// </summary>
     public ITypeSymbol? PayloadOf(INamedTypeSymbol agent, IMethodSymbol method)
     {
         foreach (var contract in agent.AllInterfaces.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, _handle)))
         {
             foreach (var member in contract.GetMembers("HandleAsync"))
             {
-                if (SymbolEqualityComparer.Default.Equals(agent.FindImplementationForInterfaceMember(member), method))
+                // Roslyn finds the method that implements the interface, such as an abstract one, rather than the override that runs.
+                var implementation = agent.FindImplementationForInterfaceMember(member);
+                for (var current = method; current is not null; current = current.OverriddenMethod)
                 {
-                    return contract.TypeArguments[0];
+                    if (SymbolEqualityComparer.Default.Equals(implementation, current))
+                    {
+                        return contract.TypeArguments[0];
+                    }
                 }
             }
         }
@@ -102,18 +114,21 @@ internal static class Names
 
     public static string Display(ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
 
-    /// <summary>Gets the value of an attribute's one constructor argument, if it has one.</summary>
+    /// <summary>Gets the value of an attribute's one constructor argument, if it has one that isn't an array.</summary>
+    /// <remarks>An array's value is in <see cref="TypedConstant.Values"/>: reading its <see cref="TypedConstant.Value"/> throws.</remarks>
     public static object? Argument(AttributeData attribute) =>
-        attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value : null;
+        attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Kind != TypedConstantKind.Array
+            ? attribute.ConstructorArguments[0].Value
+            : null;
 
-    /// <summary>Gets the value of an attribute's named argument, if it sets it.</summary>
+    /// <summary>Gets the value of an attribute's named argument, if it sets it to one that isn't an array.</summary>
     public static object? Named(AttributeData attribute, string name)
     {
         foreach (var argument in attribute.NamedArguments)
         {
             if (argument.Key == name)
             {
-                return argument.Value.Value;
+                return argument.Value.Kind == TypedConstantKind.Array ? null : argument.Value.Value;
             }
         }
 

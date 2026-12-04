@@ -12,3 +12,12 @@ OAG0004 | Oagents | Error | Event type name of more than one payload type
 OAG0005 | Oagents | Error | Agent type of more than one agent class
 OAG0006 | Oagents | Warning | Event type without a JSON contract
 OAG0007 | Oagents | Warning | Event type with more than one JSON contract
+OAG0008 | Oagents | Error | Event type name that breaks the naming convention
+OAG0009 | Oagents | Error | Event type prefix that isn't whole segments
+OAG0010 | Oagents | Error | Agent type that isn't a DNS subdomain
+OAG0011 | Oagents | Info | Event type name that doesn't end in a past-tense verb
+OAG0012 | Oagents | Error | Agent class without [Agent]
+OAG0013 | Oagents | Error | [Agent] on a class that can't be an agent
+OAG0014 | Oagents | Warning | Method that looks like a handler, but handles no events
+OAG0015 | Oagents | Warning | Subscription to events that the agent can't handle
+OAG0016 | Oagents | Warning | Agent that takes durable state from its services

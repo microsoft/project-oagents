@@ -1,0 +1,161 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace Oagents.Generators;
+
+/// <summary>
+/// Checks agent classes: that they name their agent type (OAG0012, OAG0013), that their handlers are handlers (OAG0014),
+/// that they can handle the events they subscribe to (OAG0015), and that they keep their durable state where the runtime
+/// sees its changes (OAG0016).
+/// </summary>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class AgentsAnalyzer : DiagnosticAnalyzer
+{
+    // The durable state that Orleans gives through services, which commits with the journal whatever the handler does.
+    private static readonly string[] DurableStateTypes =
+    [
+        "Orleans.Durable.Journaling.IDurableValue`1",
+        "Orleans.Durable.Journaling.IDurableDictionary`2",
+        "Orleans.Durable.Journaling.IDurableList`1",
+        "Orleans.Durable.Journaling.IDurableQueue`1",
+        "Orleans.Durable.Journaling.IDurableSet`1",
+        "Orleans.Durable.Journaling.IDurableLog`1",
+        "Orleans.Durable.Journaling.IDurableTaskCompletionSource`1",
+        "Orleans.Durable.Journaling.IDurableStateManager",
+        "Orleans.Runtime.IPersistentState`1",
+    ];
+
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+    [
+        Descriptors.AgentWithoutType,
+        Descriptors.MisplacedAgentType,
+        Descriptors.HandlerLookAlike,
+        Descriptors.SubscriptionWithoutHandler,
+        Descriptors.DurableStateFromServices,
+    ];
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+        context.RegisterCompilationStartAction(static start =>
+        {
+            if (OagentsSymbols.From(start.Compilation) is not { } oagents
+                || start.Compilation.GetTypeByMetadataName("Oagents.EventContext") is not { } eventContext
+                || start.Compilation.GetTypeByMetadataName("Oagents.SubscribeAttribute") is not { } subscribe)
+            {
+                return;
+            }
+
+            var durable = DurableStateTypes
+                .Select(start.Compilation.GetTypeByMetadataName)
+                .OfType<INamedTypeSymbol>()
+                .ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            start.RegisterSymbolAction(context => Analyze(context, oagents, eventContext, subscribe, durable), SymbolKind.NamedType);
+        });
+    }
+
+    private static void Analyze(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol eventContext, INamedTypeSymbol subscribe, ImmutableHashSet<INamedTypeSymbol> durable)
+    {
+        if (context.Symbol is not INamedTypeSymbol { TypeKind: TypeKind.Class } type)
+        {
+            return;
+        }
+
+        var isAgent = oagents.DerivesFromAgent(type);
+        var agentAttribute = oagents.AgentAttributeOf(type);
+        if (agentAttribute is not null)
+        {
+            var reason = !isAgent ? "it doesn't derive from Agent" : type.IsAbstract ? "it's abstract" : Names.IsGeneric(type) ? "it's generic" : null;
+            if (reason is not null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.MisplacedAgentType, AttributeLocation(agentAttribute, context.CancellationToken), Names.Display(type), reason));
+            }
+        }
+        // A generic class can't be an agent (OAG0013), but it can be the base of one.
+        else if (isAgent && !type.IsAbstract && !Names.IsGeneric(type))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.AgentWithoutType, type.Locations.FirstOrDefault(), Names.Display(type)));
+        }
+
+        if (!isAgent)
+        {
+            return;
+        }
+
+        foreach (var parameter in type.InstanceConstructors.SelectMany(constructor => constructor.Parameters))
+        {
+            if (parameter.Type is INamedTypeSymbol parameterType
+                && (durable.Contains(parameterType.OriginalDefinition) || parameterType.AllInterfaces.Any(contract => durable.Contains(contract.OriginalDefinition))))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.DurableStateFromServices, parameter.Locations.FirstOrDefault(), Names.Display(type), parameter.Name));
+            }
+        }
+
+        // An abstract agent's handlers can implement the interfaces of the classes that derive from it.
+        if (type.IsAbstract)
+        {
+            return;
+        }
+
+        foreach (var method in type.GetMembers("HandleAsync").OfType<IMethodSymbol>())
+        {
+            if (method.Parameters.Length == 2
+                && SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, eventContext)
+                && oagents.PayloadOf(type, method) is null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.HandlerLookAlike, method.Locations.FirstOrDefault(), Names.Display(method), Names.Display(type), Names.Display(method.Parameters[0].Type)));
+            }
+        }
+
+        // Only an agent class's subscriptions subscribe it: the generator reports the others (OAG0001).
+        if (agentAttribute is not null)
+        {
+            AnalyzeSubscriptions(context, oagents, type, subscribe);
+        }
+    }
+
+    // A subscription the agent can't handle: only when the analyzer knows every event that the agent can. A handler of a
+    // payload without [EventType], such as AgentEvent or object, handles events whose names it doesn't know; and since
+    // IHandle<in TEvent> is contravariant, so does a handler of a class that others can derive from, which takes their events.
+    private static void AnalyzeSubscriptions(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol type, INamedTypeSymbol subscribe)
+    {
+        var handled = new List<string>();
+        foreach (var payload in oagents.HandlerPayloads(type))
+        {
+            if (oagents.EventType(payload) is not { } eventType || payload is { TypeKind: TypeKind.Class, IsSealed: false })
+            {
+                return;
+            }
+
+            handled.Add(eventType);
+        }
+
+        foreach (var attribute in type.GetAttributes().Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, subscribe)))
+        {
+            if (Names.Argument(attribute) is not string events)
+            {
+                continue;
+            }
+
+            // A name that isn't one is reported as such (OAG0008, OAG0009).
+            var prefix = Names.Named(attribute, "Prefix") is true;
+            if ((prefix ? OagentsNames.IsPrefix(events) : OagentsNames.IsEventType(events))
+                && !handled.Any(eventType => prefix ? eventType.StartsWith(events, StringComparison.Ordinal) : eventType == events))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.SubscriptionWithoutHandler,
+                    AttributeLocation(attribute, context.CancellationToken),
+                    Names.Display(type),
+                    prefix ? $"the event types that start with '{events}'" : $"'{events}'"));
+            }
+        }
+    }
+
+    private static Location AttributeLocation(AttributeData attribute, CancellationToken cancellationToken) =>
+        attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? Location.None;
+}

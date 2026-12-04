@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 
 namespace Oagents;
 
@@ -59,7 +58,7 @@ public sealed partial record Subscription
                 throw new ArgumentException(
                     $"'{eventType}' isn't an event type name: use reverse DNS, a name ending in a past-tense verb, and the major version, such as 'com.contoso.orders.placed.v1'.",
                     nameof(eventType));
-            case SubscriptionKind.Prefix when eventType is null || eventType.Length > MaxPrefixLength || !PrefixPattern().IsMatch(eventType):
+            case SubscriptionKind.Prefix when !EventTypeName.IsValidPrefix(eventType):
                 throw new ArgumentException(
                     $"'{eventType}' isn't an event type prefix: use whole, dot-separated segments of event type names ending with a dot, such as 'com.contoso.marketing.'.",
                     nameof(eventType));
@@ -135,9 +134,6 @@ public sealed partial record Subscription
     /// </param>
     /// <returns>The subscription.</returns>
     public static Subscription ForAgent(string eventType, AgentId agent, string? tenant = null) => new(SubscriptionKind.Fixed, eventType, agent.Type, agent.Key, tenant);
-
-    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*)*\\.\\z", RegexOptions.CultureInvariant)]
-    private static partial Regex PrefixPattern();
 }
 
 /// <summary>Adds and removes the subscriptions that the subscription registry holds, at run time.</summary>
