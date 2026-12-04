@@ -28,7 +28,8 @@ internal sealed record DeadLetterRecord(
     [property: Id(3)] byte[]? Payload,
     [property: Id(4)] string Reason,
     [property: Id(5)] int Attempts,
-    [property: Id(6)] DateTimeOffset DeadLetteredAt);
+    [property: Id(6)] DateTimeOffset DeadLetteredAt,
+    [property: Id(7)] string? Sender = null);
 
 /// <summary>
 /// The dead letters of one activation of an agent, which redrives and discards them with a journal write of its own. A write
@@ -40,6 +41,8 @@ internal sealed class DeadLettersExtension(
     GrainId grain,
     IMessagingDiagnostics diagnostics,
     IOutbox outbox,
+    SentEvents sent,
+    OrderedStreams ordering,
     IDurableStateManager state) : IDeadLettersExtension
 {
     public Task<DeadLetterRecord[]> GetAsync()
@@ -66,11 +69,28 @@ internal sealed class DeadLettersExtension(
                 letter.Reason,
                 letter.AttemptCount,
                 letter.DeadLetteredAt));
-        return Task.FromResult<DeadLetterRecord[]>([.. unhandled, .. undelivered]);
+        var missing = ordering.Missed.Select(entry => new DeadLetterRecord(
+            entry.Id,
+            DeadLetterKind.Missing,
+            Receiver: null,
+            Payload: null,
+            entry.Missed.First == entry.Missed.Last
+                ? $"Event {entry.Missed.First} of the ordered events that '{entry.Missed.Sender}' sends agent '{agent.Id}' never arrived: the agent gave up waiting for it, and went on with the later ones."
+                : $"Events {entry.Missed.First} to {entry.Missed.Last} of the ordered events that '{entry.Missed.Sender}' sends agent '{agent.Id}' never arrived: the agent gave up waiting for them, and went on with the later ones.",
+            Attempts: 0,
+            entry.Missed.MissedAt,
+            entry.Missed.Sender));
+        return Task.FromResult<DeadLetterRecord[]>([.. unhandled, .. undelivered, .. missing]);
     }
 
     public async Task<bool> RedriveAsync(string id)
     {
+        if (ordering.Missed.Any(entry => entry.Id == id))
+        {
+            throw new InvalidOperationException(
+                $"Dead letter '{id}' of agent '{agent.Id}' is of events that never reached it, so it can't be redriven: their sender's undelivered dead letters can have them.");
+        }
+
         if (!TryParse(id, out var messageId))
         {
             return false;
@@ -81,10 +101,11 @@ internal sealed class DeadLettersExtension(
             outbox.Send(EventEnvelopes.RedriveOf(unhandled.Message, grain, agent.Time.GetUtcNow()));
             diagnostics.RemoveInboxDeadLetter(messageId);
         }
-        else if (diagnostics.OutboxDeadLetters.FirstOrDefault(letter => letter.Message.Envelope.MessageId == messageId) is { Message.ReceiverId.IsDefault: false } undelivered)
+        else if (diagnostics.OutboxDeadLetters.FirstOrDefault(letter => letter.Message.Envelope.MessageId == messageId) is { Message.ReceiverId.IsDefault: false } undelivered
+            && agent.Runtime.Resolver.TryGetAgentId(undelivered.Message.ReceiverId, out var receiver))
         {
             // The same message again: the receiver's inbox recognizes it, if an attempt that the outbox gave up on reached it.
-            outbox.Send(undelivered.Message);
+            sent.Redrive(outbox, undelivered.Message, receiver);
             diagnostics.RemoveOutboxDeadLetter(messageId);
         }
         else
@@ -99,7 +120,8 @@ internal sealed class DeadLettersExtension(
 
     public async Task<bool> DiscardAsync(string id)
     {
-        if (!TryParse(id, out var messageId) || !(diagnostics.RemoveInboxDeadLetter(messageId) || diagnostics.RemoveOutboxDeadLetter(messageId)))
+        if (!ordering.RemoveMissed(id)
+            && (!TryParse(id, out var messageId) || !(diagnostics.RemoveInboxDeadLetter(messageId) || diagnostics.RemoveOutboxDeadLetter(messageId))))
         {
             return false;
         }
@@ -139,6 +161,7 @@ internal sealed class DeadLetters(IGrainFactory grains, AgentRuntime runtime) : 
             Kind = record.Kind,
             Agent = agent,
             Receiver = AgentId.TryParse(record.Receiver, out var receiver) ? receiver : null,
+            Sender = AgentId.TryParse(record.Sender, out var sender) ? sender : null,
             Event = Decode(record.Payload),
             Reason = record.Reason,
             Attempts = record.Attempts,

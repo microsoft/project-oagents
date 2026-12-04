@@ -8,6 +8,7 @@ using Oagents.Runtime.Tests.Agents;
 using Orleans.Configuration;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Journaling.Json;
+using Orleans.Durable.Messaging;
 using Orleans.Durable.Messaging.Configuration;
 using Orleans.Hosting;
 using Orleans.TestingHost;
@@ -42,12 +43,20 @@ public sealed class AgentCluster : IAsyncDisposable
     public IAgentIdResolver Resolver => Client.ServiceProvider.GetRequiredService<IAgentIdResolver>();
 
     /// <param name="messaging">Configures durable messaging after Oagents does, as an application would.</param>
+    /// <param name="oagents">Configures Oagents in the silos and the client, after the tests' own configuration.</param>
     public static async Task<AgentCluster> StartAsync(
         CancellationToken cancellationToken,
         IDeclarativeAgentTypes? declarativeTypes = null,
         short silos = 1,
-        Action<DurableMessagingOptions>? messaging = null)
+        Action<DurableMessagingOptions>? messaging = null,
+        Action<OagentsOptions>? oagents = null)
     {
+        void ConfigureAll(OagentsOptions options)
+        {
+            Configure(options);
+            oagents?.Invoke(options);
+        }
+
         var journals = new JournalRecorder(new VolatileJournalStorageProvider());
         var hooks = new TestHooks();
         var clusterId = $"oagents-{Guid.NewGuid():N}";
@@ -55,7 +64,7 @@ public sealed class AgentCluster : IAsyncDisposable
         builder.ConfigureSilo((_, silo) =>
         {
             silo.Configure<ClusterOptions>(options => (options.ClusterId, options.ServiceId) = (clusterId, clusterId));
-            silo.AddOagents(Configure);
+            silo.AddOagents(ConfigureAll);
             if (messaging is not null)
             {
                 silo.Services.Configure(messaging);
@@ -90,6 +99,22 @@ public sealed class AgentCluster : IAsyncDisposable
 
                 hooks.RegistryWaits.Enqueue(((TimeSpan)context.Request.GetArgument(2)!, Stopwatch.GetElapsedTime(started)));
             });
+            silo.AddIncomingGrainCallFilter(async context =>
+            {
+                if (!hooks.Withheld.IsEmpty
+                    && context.InterfaceMethod?.DeclaringType == typeof(IMessagingExtension)
+                    && context.Request.GetArgument(0) is InboxMessage message
+                    && message.Envelope.Subject == AgentEventProtobufFormat.MediaType)
+                {
+                    var @event = AgentEventProtobufFormat.Deserialize(message.Envelope.Payload);
+                    if (hooks.Withheld.Values.Any(withhold => withhold(context.TargetId, @event)))
+                    {
+                        throw new InvalidOperationException($"The test withholds event '{@event.Id}' from '{context.TargetId}'.");
+                    }
+                }
+
+                await context.Invoke();
+            });
             silo.UseInMemoryDurableJobs();
             silo.UseJsonJournalFormat(TestJsonContext.Default);
 
@@ -108,7 +133,7 @@ public sealed class AgentCluster : IAsyncDisposable
                 client.Services.AddSingleton(declarativeTypes);
             }
 
-            client.AddOagents(Configure);
+            client.AddOagents(ConfigureAll);
         });
 
         var cluster = builder.Build();
@@ -124,6 +149,9 @@ public sealed class AgentCluster : IAsyncDisposable
             .AddEventType(EventTypes.InvoiceIssued, TestJsonContext.Default.InvoiceIssued)
             .AddEventType(EventTypes.Reminded, TestJsonContext.Default.Reminded)
             .AddEventType(EventTypes.Audited, TestJsonContext.Default.Audited)
+            .AddEventType(EventTypes.StepTaken, TestJsonContext.Default.Step)
+            .AddEventType(EventTypes.TickCounted, TestJsonContext.Default.Tick)
+            .AddOrderedTopic(EventTypes.StepTaken)
             .Subscribe(EventTypes.InvoiceIssued, "ledger")
             .SetRetryPolicy("flaky", new RetryPolicy { MaxAttempts = 3, MaxDelay = TimeSpan.FromSeconds(1) })
             .SetRetryPolicy("flaky", EventTypes.Audited, RetryPolicy.None)
@@ -226,6 +254,18 @@ public sealed class TestHooks
 
     /// <summary>The waits for a change that the subscription registry ended: the longest each asked for, and how long it took.</summary>
     public ConcurrentQueue<(TimeSpan MaxWait, TimeSpan Took)> RegistryWaits { get; } = new();
+
+    /// <summary>
+    /// Deliveries that fail, before they reach their receiver's inbox, while any of these says so: the sender's outbox retries
+    /// them later. Each test names its own.
+    /// </summary>
+    public ConcurrentDictionary<string, Func<GrainId, AgentEvent, bool>> Withheld { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Set when a recorder handles tick 0, which waits until <see cref="Unjammed"/>.</summary>
+    public TaskCompletionSource RecorderJammed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The steps that the recorder fails, by its key and the step's number: how many attempts fail.</summary>
+    public ConcurrentDictionary<string, int> FailingSteps { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Each attempt the flaky agent makes at a note: the attempt's number, and when it started.</summary>
     public ConcurrentQueue<(string Note, int Attempt, DateTimeOffset At)> FlakyAttempts { get; } = new();

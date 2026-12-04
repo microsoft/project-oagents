@@ -8,6 +8,7 @@ public sealed class AgentTurnTests(AgentClusterFixture fixture) : IClassFixture<
 {
     private const string Inbox = "orleans.messaging.inbox";
     private const string Outbox = "orleans.messaging.outbox";
+    private const string SentDeliveries = "oagents.sent.deliveries";
 
     private AgentCluster Cluster => fixture.Cluster;
 
@@ -25,15 +26,23 @@ public sealed class AgentTurnTests(AgentClusterFixture fixture) : IClassFixture<
         var audited = await Eventually.ReadAsync(() => Audit("acme").GetSeenAsync(), seen => seen.Length > 0);
         Assert.StartsWith(EventTypes.InvoiceIssued, Assert.Single(audited), StringComparison.Ordinal);
 
-        // The billing agent's journal: the delivery's completion, the invoice, and both outgoing messages, in one write.
+        // The billing agent's journal: the delivery's completion, the invoice, and both outgoing events, in one write. The
+        // outbox journals a reference to each delivery, and the agent's sent events the event with its receiver.
         var journal = JournalEntry.Parse(Cluster.JournalOf(billing));
         var completion = Assert.Single(journal, change => change.State == Inbox && change.Kind == "complete");
         var turn = journal.Where(change => change.Write == completion.Write).ToArray();
         var invoice = Assert.Single(journal, change => change.State == "invoices");
         Assert.Equal(completion.Write, invoice.Write);
         Assert.Equal(("o-1", 42m), (invoice.Change[1].GetString(), invoice.Change[2].GetDecimal()));
-        Assert.Equal(2, turn.Count(change => change.State == Outbox && change.Kind == "enqueue"));
-        Assert.All(journal.Where(change => change.State == Outbox && change.Kind == "enqueue"), change => Assert.Equal(completion.Write, change.Write));
+        Assert.Equal(2, turn.Count(change => change.State == Outbox && change.Kind == "enqueueReference"));
+        Assert.Equal(2, turn.Count(change => change.State == SentDeliveries && change.Change[0].GetString() == "set"));
+        Assert.All(journal.Where(change => change.State == Outbox && change.Kind is "enqueue" or "enqueueReference"), change => Assert.Equal(completion.Write, change.Write));
+
+        // Once delivered, the deliveries go, with their outbox entries.
+        var removed = await Eventually.ReadAsync(
+            () => Task.FromResult(JournalEntry.Parse(Cluster.JournalOf(billing)).Count(change => change.State == SentDeliveries && change.Change[0].GetString() == "remove")),
+            count => count == 2);
+        Assert.Equal(2, removed);
 
         // A new activation recovers the state from the journal.
         await Cluster.Cluster.DeactivateAsync(Billing("acme"));
@@ -58,7 +67,8 @@ public sealed class AgentTurnTests(AgentClusterFixture fixture) : IClassFixture<
         var journal = JournalEntry.Parse(Cluster.JournalOf(new AgentId("billing", "globex")));
         var invoice = Assert.Single(journal, change => change.State == "invoices");
         Assert.Equal(7m, invoice.Change[2].GetDecimal());
-        Assert.Equal(2, journal.Count(change => change.State == Outbox && change.Kind == "enqueue"));
+        Assert.Equal(2, journal.Count(change => change.State == Outbox && change.Kind == "enqueueReference"));
+        Assert.Equal(2, journal.Count(change => change.State == SentDeliveries && change.Change[0].GetString() == "set"));
     }
 
     [Fact]

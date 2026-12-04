@@ -45,15 +45,21 @@ Oagents.DeadLetter.Reason.get -> string!
 Oagents.DeadLetter.Reason.init -> void
 Oagents.DeadLetter.Receiver.get -> Oagents.AgentId?
 Oagents.DeadLetter.Receiver.init -> void
+Oagents.DeadLetter.Sender.get -> Oagents.AgentId?
+Oagents.DeadLetter.Sender.init -> void
 Oagents.DeadLetterKind
+Oagents.DeadLetterKind.Missing = 2 -> Oagents.DeadLetterKind
 Oagents.DeadLetterKind.Undelivered = 1 -> Oagents.DeadLetterKind
 Oagents.DeadLetterKind.Unhandled = 0 -> Oagents.DeadLetterKind
 Oagents.Hosting.OagentsHostingExtensions
 Oagents.Hosting.OagentsOptions
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
 Oagents.Hosting.OagentsOptions.ClusterName.set -> void
 Oagents.Hosting.OagentsOptions.OagentsOptions() -> void
+Oagents.Hosting.OagentsOptions.Ordering.get -> Oagents.OrderingPolicy!
+Oagents.Hosting.OagentsOptions.Ordering.set -> void
 Oagents.Hosting.OagentsOptions.RetryPolicy.get -> Oagents.RetryPolicy!
 Oagents.Hosting.OagentsOptions.RetryPolicy.set -> void
 Oagents.Hosting.OagentsOptions.SetRetryPolicy(string! agentType, Oagents.RetryPolicy! policy) -> Oagents.Hosting.OagentsOptions!
@@ -68,6 +74,14 @@ Oagents.ISubscriptions
 Oagents.ISubscriptions.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.Subscription!>!>
 Oagents.ISubscriptions.SubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.ISubscriptions.UnsubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.OrderingPolicy
+Oagents.OrderingPolicy.<Clone>$() -> Oagents.OrderingPolicy!
+Oagents.OrderingPolicy.Equals(Oagents.OrderingPolicy? other) -> bool
+Oagents.OrderingPolicy.GapTimeout.get -> System.TimeSpan
+Oagents.OrderingPolicy.GapTimeout.init -> void
+Oagents.OrderingPolicy.MaxHeldEvents.get -> int
+Oagents.OrderingPolicy.MaxHeldEvents.init -> void
+Oagents.OrderingPolicy.OrderingPolicy() -> void
 Oagents.RetryPolicy
 Oagents.RetryPolicy.<Clone>$() -> Oagents.RetryPolicy!
 Oagents.RetryPolicy.Equals(Oagents.RetryPolicy? other) -> bool
@@ -101,6 +115,9 @@ const Oagents.Subscription.MaxPrefixLength = 255 -> int
 override Oagents.DeadLetter.Equals(object? obj) -> bool
 override Oagents.DeadLetter.GetHashCode() -> int
 override Oagents.DeadLetter.ToString() -> string!
+override Oagents.OrderingPolicy.Equals(object? obj) -> bool
+override Oagents.OrderingPolicy.GetHashCode() -> int
+override Oagents.OrderingPolicy.ToString() -> string!
 override Oagents.RetryPolicy.Equals(object? obj) -> bool
 override Oagents.RetryPolicy.GetHashCode() -> int
 override Oagents.RetryPolicy.ToString() -> string!
@@ -111,6 +128,9 @@ static Oagents.DeadLetter.operator !=(Oagents.DeadLetter? left, Oagents.DeadLett
 static Oagents.DeadLetter.operator ==(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
+static Oagents.OrderingPolicy.Default.get -> Oagents.OrderingPolicy!
+static Oagents.OrderingPolicy.operator !=(Oagents.OrderingPolicy? left, Oagents.OrderingPolicy? right) -> bool
+static Oagents.OrderingPolicy.operator ==(Oagents.OrderingPolicy? left, Oagents.OrderingPolicy? right) -> bool
 static Oagents.RetryPolicy.Default.get -> Oagents.RetryPolicy!
 static Oagents.RetryPolicy.None.get -> Oagents.RetryPolicy!
 static Oagents.RetryPolicy.operator !=(Oagents.RetryPolicy? left, Oagents.RetryPolicy? right) -> bool

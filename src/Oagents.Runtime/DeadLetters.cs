@@ -11,6 +11,13 @@ public enum DeadLetterKind
 
     /// <summary>The agent couldn't deliver an event it sent to its receiver, before the outbox's retry timeout.</summary>
     Undelivered = 1,
+
+    /// <summary>
+    /// Events of ordered topics that never reached the agent: it gave up waiting for them, and went on with the later events
+    /// of their sender (<see cref="OrderingPolicy"/>). It has no event, and can't be redriven; the sender's undelivered dead
+    /// letters can have it.
+    /// </summary>
+    Missing = 2,
 }
 
 /// <summary>An event that the runtime gave up on, which an agent keeps with the reason, to redrive or discard.</summary>
@@ -31,7 +38,13 @@ public sealed record DeadLetter
     /// </summary>
     public AgentId? Receiver { get; init; }
 
-    /// <summary>Gets the event, or <see langword="null"/> if the message that carried it isn't an event that reads.</summary>
+    /// <summary>Gets the agent that sent <see cref="DeadLetterKind.Missing"/> events, or <see langword="null"/> for other kinds.</summary>
+    public AgentId? Sender { get; init; }
+
+    /// <summary>
+    /// Gets the event, or <see langword="null"/> for missing events, or if the message that carried it isn't an event that
+    /// reads.
+    /// </summary>
     public AgentEvent? Event { get; init; }
 
     /// <summary>Gets why the runtime gave up.</summary>
@@ -47,9 +60,10 @@ public sealed record DeadLetter
 /// <summary>Finds, redrives and discards the events that agents gave up on.</summary>
 /// <remarks>
 /// <para>
-/// Each agent keeps its own dead letters, in its journal: those of the events it couldn't handle, and of the events it
-/// couldn't deliver. Durable messaging keeps them for 30 days, and at most 1,000 of each kind, by default; the
-/// <c>oagents.events.handled</c> metric counts them as they come, with the outcome <c>dead_lettered</c>.
+/// Each agent keeps its own dead letters, in its journal: those of the events it couldn't handle, of the events it couldn't
+/// deliver, and of the events of ordered topics that never reached it. It keeps them for 30 days, and at most 1,000 of each
+/// kind, by default, as durable messaging's options say; the <c>oagents.events.handled</c> metric counts the events it
+/// couldn't handle as they come, with the outcome <c>dead_lettered</c>, and <c>oagents.ordered.gaps</c> the missing ones.
 /// </para>
 /// <para>
 /// Redriving an unhandled event hands it to the agent again, at once and from its first attempt. Redriving an undelivered one
@@ -62,7 +76,7 @@ public interface IDeadLetters
     /// <summary>Gets an agent's dead letters.</summary>
     /// <param name="agent">The agent.</param>
     /// <param name="cancellationToken">Stops the wait for the agent's answer.</param>
-    /// <returns>The dead letters: unhandled events, then undelivered ones, oldest first.</returns>
+    /// <returns>The dead letters: unhandled events, then undelivered ones, then missing ones, oldest first.</returns>
     ValueTask<IReadOnlyList<DeadLetter>> GetAsync(AgentId agent, CancellationToken cancellationToken = default);
 
     /// <summary>Redrives one of an agent's dead letters, and takes it away.</summary>
@@ -70,6 +84,10 @@ public interface IDeadLetters
     /// <param name="id">The dead letter's <see cref="DeadLetter.Id"/>.</param>
     /// <param name="cancellationToken">Stops the wait for the agent's answer.</param>
     /// <returns><see langword="true"/> if the agent had the dead letter, and redrove it.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The dead letter is of <see cref="DeadLetterKind.Missing"/> events, which the agent never got; or its event has the
+    /// identity of a different one that the agent sent, which isn't delivered yet.
+    /// </exception>
     ValueTask<bool> RedriveAsync(AgentId agent, string id, CancellationToken cancellationToken = default);
 
     /// <summary>Discards one of an agent's dead letters.</summary>
