@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Oagents.Runtime.Tests.Agents;
 using Oagents.Runtime.Tests.Hosting;
+using Oagents.Testing;
 
 namespace Oagents.Runtime.Tests;
 
@@ -27,10 +28,10 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         }
 
         // The other events don't wait for the failed one, whose retries come a second or more apart.
-        var handled = await Eventually.ReadAsync(() => Flaky("retry").GetHandledAsync(), handled => handled.Length >= 5);
+        var handled = await Eventually.ReadAsync(() => Flaky("retry").GetHandledAsync(), handled => handled.Length >= 5, cancellationToken: CancellationToken);
         Assert.Equal(["ok-0 1", "ok-1 1", "ok-2 1", "ok-3 1", "ok-4 1"], handled.Order(StringComparer.Ordinal));
 
-        handled = await Eventually.ReadAsync(() => Flaky("retry").GetHandledAsync(), handled => handled.Length == 6);
+        handled = await Eventually.ReadAsync(() => Flaky("retry").GetHandledAsync(), handled => handled.Length == 6, cancellationToken: CancellationToken);
         Assert.Equal("fail-until-3 3", handled[^1]);
         var attempts = AttemptsAt("fail-until-3");
         Assert.Equal([1, 2, 3], attempts.Select(attempt => attempt.Attempt));
@@ -49,7 +50,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         await Cluster.Agents.SendAsync(flaky, new Reminded("ok-a"), CancellationToken);
         await Cluster.Agents.SendAsync(flaky, new Reminded("ok-b"), CancellationToken);
 
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Equal((DeadLetterKind.Unhandled, flaky, null, 3), (letter.Kind, letter.Agent, letter.Receiver, letter.Attempts));
         Assert.Equal("always", letter.Event?.GetData(TestJsonContext.Default.Reminded)?.Note);
         Assert.Contains("at 3 attempt(s)", letter.Reason, StringComparison.Ordinal);
@@ -64,7 +65,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         var flaky = new AgentId("flaky", "permanent");
         await Cluster.Agents.SendAsync(flaky, new Reminded("permanent"), CancellationToken);
 
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Equal(1, letter.Attempts);
         Assert.Contains("can never handle event", letter.Reason, StringComparison.Ordinal);
         Assert.Contains("PermanentFailureException: permanent can never be handled.", letter.Reason, StringComparison.Ordinal);
@@ -79,7 +80,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         var flaky = new AgentId("flaky", "stage-twice");
         await Cluster.Agents.SendAsync(flaky, new Reminded("stage-twice"), CancellationToken);
 
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Equal(1, letter.Attempts);
         Assert.Contains("can never handle event", letter.Reason, StringComparison.Ordinal);
         Assert.Contains("already staged a different event 'twin'", letter.Reason, StringComparison.Ordinal);
@@ -95,7 +96,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         var flaky = new AgentId("flaky", "audited");
         await Cluster.Agents.SendAsync(flaky, new Audited("a-1"), CancellationToken);
 
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Equal(1, letter.Attempts);
         Assert.Contains("at 1 attempt(s)", letter.Reason, StringComparison.Ordinal);
         Assert.Contains("can't audit a-1", letter.Reason, StringComparison.Ordinal);
@@ -107,7 +108,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         var flaky = new AgentId("flaky", "dirty");
         await Cluster.Agents.SendAsync(flaky, new Reminded("dirty-fail-until-2"), CancellationToken);
 
-        Assert.Equal(["dirty-fail-until-2 2"], await Eventually.ReadAsync(() => Flaky("dirty").GetHandledAsync(), handled => handled.Length > 0));
+        Assert.Equal(["dirty-fail-until-2 2"], await Eventually.ReadAsync(() => Flaky("dirty").GetHandledAsync(), handled => handled.Length > 0, cancellationToken: CancellationToken));
         Assert.Equal([1, 2], AttemptsAt("dirty-fail-until-2").Select(attempt => attempt.Attempt));
 
         // The first attempt's change never reached the journal: the runtime restarted the agent to discard it.
@@ -123,7 +124,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         var flaky = new AgentId("flaky", "partway");
         await Cluster.Agents.SendAsync(flaky, new Reminded("partway"), CancellationToken);
 
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Contains("The second item can never be had.", letter.Reason, StringComparison.Ordinal);
         Assert.Equal(1, letter.Attempts);
         Assert.Empty(await Flaky("partway").GetPartwayAsync());
@@ -138,7 +139,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         await Cluster.Agents.SendAsync(flaky, new Reminded("unwritable"), CancellationToken);
         await Cluster.Agents.SendAsync(flaky, new Reminded("ok-d"), CancellationToken);
 
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Equal(3, letter.Attempts);
         Assert.Contains("ArgumentException", letter.Reason, StringComparison.Ordinal);
         Assert.Equal(["ok-d 1"], await Flaky("unwritable").GetHandledAsync());
@@ -155,7 +156,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         await Cluster.Agents.SendAsync(flaky, new Reminded("ok-c"), CancellationToken);
 
         var letter = Assert.Single(await Eventually.ReadAsync(
-            () => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30)));
+            () => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken));
         Assert.Equal(3, letter.Attempts);
         Assert.Equal([1, 2, 3], AttemptsAt("dirty-always").Select(attempt => attempt.Attempt));
         Assert.Equal(0, await Flaky("dirty-doomed").GetChangesAsync());
@@ -168,13 +169,13 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
     {
         var flaky = new AgentId("flaky", "redrive");
         await Cluster.Agents.SendAsync(flaky, new Reminded("always-redrive"), CancellationToken);
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
 
         // Once what failed is fixed, the event is handled again, from its first attempt, and the dead letter is gone.
         Cluster.Hooks.Healed["always-redrive"] = true;
         Assert.True(await DeadLetters.RedriveAsync(flaky, letter.Id, CancellationToken));
         Assert.Empty(await DeadLetters.GetAsync(flaky, CancellationToken));
-        Assert.Equal(["always-redrive 1"], await Eventually.ReadAsync(() => Flaky("redrive").GetHandledAsync(), handled => handled.Length > 0));
+        Assert.Equal(["always-redrive 1"], await Eventually.ReadAsync(() => Flaky("redrive").GetHandledAsync(), handled => handled.Length > 0, cancellationToken: CancellationToken));
         Assert.Equal([1, 2, 3, 1], AttemptsAt("always-redrive").Select(attempt => attempt.Attempt));
 
         Assert.False(await DeadLetters.RedriveAsync(flaky, letter.Id, CancellationToken));
@@ -186,7 +187,7 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
     {
         var flaky = new AgentId("flaky", "discard");
         await Cluster.Agents.SendAsync(flaky, new Reminded("always-discard"), CancellationToken);
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(flaky, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
 
         Assert.True(await DeadLetters.DiscardAsync(flaky, letter.Id, CancellationToken));
         Assert.Empty(await DeadLetters.GetAsync(flaky, CancellationToken));
@@ -205,12 +206,12 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         // The gated agent doesn't activate until the test opens its gate, so the first event stays in the sender's outbox.
         var conflicting = new AgentId("conflicting", "c-1");
         await Cluster.Agents.SendAsync(conflicting, new Reminded("a"), CancellationToken);
-        Assert.Equal(["a"], await Eventually.ReadAsync(() => Conflicting("c-1").GetSentAsync(), sent => sent.Length > 0));
+        Assert.Equal(["a"], await Eventually.ReadAsync(() => Conflicting("c-1").GetSentAsync(), sent => sent.Length > 0, cancellationToken: CancellationToken));
 
         // The next turn sends a different event with the same identity, which the agent refuses where the handler stages it:
         // retrying can't change that, so the event is dead-lettered at once, and nothing restarts the agent.
         await Cluster.Agents.SendAsync(conflicting, new Reminded("b"), CancellationToken);
-        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0));
+        var letter = Assert.Single(await Eventually.ReadAsync(() => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0, cancellationToken: CancellationToken));
         Assert.Equal(1, letter.Attempts);
         Assert.Contains("can never handle event", letter.Reason, StringComparison.Ordinal);
         Assert.Contains("sent a different event 'fixed'", letter.Reason, StringComparison.Ordinal);
@@ -218,12 +219,12 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
 
         // A handler can catch the refusal, and go on.
         await Cluster.Agents.SendAsync(conflicting, new Reminded("catch-c"), CancellationToken);
-        Assert.Equal(["a", "refused catch-c"], await Eventually.ReadAsync(() => Conflicting("c-1").GetSentAsync(), sent => sent.Length > 1));
+        Assert.Equal(["a", "refused catch-c"], await Eventually.ReadAsync(() => Conflicting("c-1").GetSentAsync(), sent => sent.Length > 1, cancellationToken: CancellationToken));
         Assert.Single(await DeadLetters.GetAsync(conflicting, CancellationToken));
 
         // Once the gated agent opens, the first event reaches it alone.
         Cluster.Hooks.Gate.TrySetResult();
-        Assert.Equal([$"{EventTypes.Reminded} fixed"], await Eventually.ReadAsync(() => Gated("c-1").GetSeenAsync(), seen => seen.Length > 0));
+        Assert.Equal([$"{EventTypes.Reminded} fixed"], await Eventually.ReadAsync(() => Gated("c-1").GetSeenAsync(), seen => seen.Length > 0, cancellationToken: CancellationToken));
         await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken);
         Assert.Single(await Gated("c-1").GetSeenAsync());
     }
@@ -234,12 +235,12 @@ public sealed class ContainmentTests(AgentClusterFixture fixture) : IClassFixtur
         // The agent schedules itself an event for an hour later, which its own inbox holds until then.
         var conflicting = new AgentId("conflicting", "c-2");
         await Cluster.Agents.SendAsync(conflicting, new Reminded("self-a"), CancellationToken);
-        Assert.Equal(["self-a"], await Eventually.ReadAsync(() => Conflicting("c-2").GetSentAsync(), sent => sent.Length > 0));
+        Assert.Equal(["self-a"], await Eventually.ReadAsync(() => Conflicting("c-2").GetSentAsync(), sent => sent.Length > 0, cancellationToken: CancellationToken));
 
         // The next turn schedules a different event with the same identity, which its inbox refuses as the turn commits.
         await Cluster.Agents.SendAsync(conflicting, new Reminded("self-b"), CancellationToken);
         var letter = Assert.Single(await Eventually.ReadAsync(
-            () => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30)));
+            () => DeadLetters.GetAsync(conflicting, CancellationToken).AsTask(), letters => letters.Count > 0, TimeSpan.FromSeconds(30), cancellationToken: CancellationToken));
         Assert.Equal(2, letter.Attempts);
         Assert.Contains("couldn't send itself event 'fixed-self'", letter.Reason, StringComparison.Ordinal);
         Assert.Equal(2, Cluster.Hooks.AttemptsOf("conflicting", "self-b"));

@@ -32,7 +32,7 @@ internal sealed record HandlerFailure(string Reason, bool Permanent)
 /// handler runs again there: a failure that repeats is contained once it meets its record.
 /// </para>
 /// </remarks>
-internal sealed class ContainedFailures(TimeProvider time, IOptions<DurableMessagingOptions> messaging)
+internal sealed class ContainedFailures(AgentRuntime runtime, IOptions<DurableMessagingOptions> messaging)
 {
     private const int MostKept = 100_000;
     private static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(1);
@@ -45,14 +45,14 @@ internal sealed class ContainedFailures(TimeProvider time, IOptions<DurableMessa
 
     public void Add(GrainId agent, InboxMessage delivery, HandlerFailure failure)
     {
-        var now = time.GetUtcNow();
+        var now = runtime.Time.GetUtcNow();
         Sweep(now);
         _failures[(agent, delivery.Envelope.MessageId, delivery.SentAt)] = (failure, now);
     }
 
     public bool TryGet(GrainId agent, InboxMessage delivery, [NotNullWhen(true)] out HandlerFailure? failure)
     {
-        if (_failures.TryGetValue((agent, delivery.Envelope.MessageId, delivery.SentAt), out var kept) && time.GetUtcNow() - kept.At <= KeepFor)
+        if (_failures.TryGetValue((agent, delivery.Envelope.MessageId, delivery.SentAt), out var kept) && runtime.Time.GetUtcNow() - kept.At <= KeepFor)
         {
             failure = kept.Failure;
             return true;

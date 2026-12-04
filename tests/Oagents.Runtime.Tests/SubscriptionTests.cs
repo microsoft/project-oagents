@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Oagents.Runtime.Tests.Agents;
 using Oagents.Runtime.Tests.Hosting;
+using Oagents.Testing;
 using Orleans.Durable.Journaling;
 using Orleans.Runtime.Diagnostics;
 
@@ -32,8 +33,8 @@ public sealed class SubscriptionTests
         // subscription declared in code and the new one.
         await cluster.Agents.SendAsync(new AgentId("billing", "acme"), new OrderPlaced("o-1", "acme", 1m), CancellationToken);
         await cluster.Agents.PublishAsync(new InvoiceIssued("o-2", 2m), "globex", CancellationToken);
-        Assert.Equal(2, (await Eventually.ReadAsync(() => Audit(cluster, "fan-in").GetSeenAsync(), seen => seen.Length == 2)).Length);
-        Assert.Single(await Eventually.ReadAsync(() => Ledger(cluster, "acme").GetEntriesAsync(), entries => entries.Length > 0));
+        Assert.Equal(2, (await Eventually.ReadAsync(() => Audit(cluster, "fan-in").GetSeenAsync(), seen => seen.Length == 2, cancellationToken: CancellationToken)).Length);
+        Assert.Single(await Eventually.ReadAsync(() => Ledger(cluster, "acme").GetEntriesAsync(), entries => entries.Length > 0, cancellationToken: CancellationToken));
 
         await subscriptions.UnsubscribeAsync(fanIn, CancellationToken);
         await subscriptions.UnsubscribeAsync(fanIn, CancellationToken);
@@ -42,8 +43,8 @@ public sealed class SubscriptionTests
 
         await cluster.Agents.SendAsync(new AgentId("billing", "acme"), new OrderPlaced("o-3", "acme", 3m), CancellationToken);
         await cluster.Agents.PublishAsync(new InvoiceIssued("o-4", 4m), "globex", CancellationToken);
-        Assert.Equal(2, (await Eventually.ReadAsync(() => Ledger(cluster, "acme").GetEntriesAsync(), entries => entries.Length == 2)).Length);
-        Assert.Equal(2, (await Eventually.ReadAsync(() => Ledger(cluster, "globex").GetEntriesAsync(), entries => entries.Length == 2)).Length);
+        Assert.Equal(2, (await Eventually.ReadAsync(() => Ledger(cluster, "acme").GetEntriesAsync(), entries => entries.Length == 2, cancellationToken: CancellationToken)).Length);
+        Assert.Equal(2, (await Eventually.ReadAsync(() => Ledger(cluster, "globex").GetEntriesAsync(), entries => entries.Length == 2, cancellationToken: CancellationToken)).Length);
         Assert.Equal(2, (await Audit(cluster, "fan-in").GetSeenAsync()).Length);
     }
 
@@ -88,7 +89,7 @@ public sealed class SubscriptionTests
         for (var c = 0; c < 10; c++)
         {
             var customer = $"c-{c}";
-            Assert.Equal(25, (await Eventually.ReadAsync(() => Ledger(cluster, customer).GetEntriesAsync(), entries => entries.Length == 25)).Length);
+            Assert.Equal(25, (await Eventually.ReadAsync(() => Ledger(cluster, customer).GetEntriesAsync(), entries => entries.Length == 25, cancellationToken: CancellationToken)).Length);
         }
 
         // Only the processes' long polls reached the registry: each process's once a poll while the events flowed, however many.
@@ -134,7 +135,7 @@ public sealed class SubscriptionTests
         await stop.CancelAsync();
         await publisher;
 
-        var seen = await Eventually.ReadAsync(() => Audit(cluster, "load").GetSeenAsync(), seen => seen.Length >= lastHeld - firstHeld + 1);
+        var seen = await Eventually.ReadAsync(() => Audit(cluster, "load").GetSeenAsync(), seen => seen.Length >= lastHeld - firstHeld + 1, cancellationToken: CancellationToken);
         await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken);
         var numbers = (await Audit(cluster, "load").GetSeenAsync()).Select(entry => int.Parse(entry[(entry.LastIndexOf('-') + 1)..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         TestContext.Current.TestOutputHelper?.WriteLine(
@@ -198,9 +199,9 @@ public sealed class SubscriptionTests
 
         // Each process waits at the registry for the next change, and would hold its deactivation for a full poll.
         await EveryProcessWaitsAtTheRegistryAsync(cluster);
-        cluster.Journals.FailNextAppend[JournalId.FromGrainId(RegistryId)] = true;
+        cluster.Journals.Of(RegistryId).FailNextWrite();
         var error = await Assert.ThrowsAnyAsync<Exception>(() => subscriptions.SubscribeAsync(lost, CancellationToken).AsTask());
-        Assert.Contains("The journal store is unavailable.", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("The test fails this journal write, as if the journal store were unavailable.", error.ToString(), StringComparison.Ordinal);
 
         // The registry ends the polls and deactivates at once, and its next activation recovers the journal without the change.
         var recovering = Stopwatch.GetTimestamp();
@@ -228,7 +229,7 @@ public sealed class SubscriptionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => registry.WaitForChangeAsync(latest.Epoch, latest.Version, maxWait, stop.Token));
 
         var waits = await Eventually.ReadAsync(
-            () => Task.FromResult(cluster.Hooks.RegistryWaits.Where(wait => wait.MaxWait == maxWait).ToArray()), waits => waits.Length > 0);
+            () => Task.FromResult(cluster.Hooks.RegistryWaits.Where(wait => wait.MaxWait == maxWait).ToArray()), waits => waits.Length > 0, cancellationToken: CancellationToken);
         var took = Assert.Single(waits).Took;
         Assert.True(took < maxWait / 2, $"The registry held the wait for {Milliseconds(took)} ms after its caller stopped waiting.");
     }

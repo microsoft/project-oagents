@@ -1,0 +1,92 @@
+#nullable enable
+Oagents.Testing.Delivery
+Oagents.Testing.Delivery.<Clone>$() -> Oagents.Testing.Delivery!
+Oagents.Testing.Delivery.Deconstruct(out Oagents.AgentId Receiver, out Oagents.AgentEvent! Event) -> void
+Oagents.Testing.Delivery.Delivery(Oagents.AgentId Receiver, Oagents.AgentEvent! Event) -> void
+Oagents.Testing.Delivery.Equals(Oagents.Testing.Delivery? other) -> bool
+Oagents.Testing.Delivery.Event.get -> Oagents.AgentEvent!
+Oagents.Testing.Delivery.Event.init -> void
+Oagents.Testing.Delivery.Receiver.get -> Oagents.AgentId
+Oagents.Testing.Delivery.Receiver.init -> void
+Oagents.Testing.DeliveryLog
+Oagents.Testing.DeliveryLog.All.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.Delivery!>!
+Oagents.Testing.DeliveryLog.WaitForAsync(System.Func<Oagents.Testing.Delivery!, bool>! match, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.Delivery!>!
+Oagents.Testing.DeliveryLog.Withhold(System.Func<Oagents.Testing.Delivery!, bool>! withhold) -> System.IDisposable!
+Oagents.Testing.Eventually
+Oagents.Testing.JournalEntry
+Oagents.Testing.JournalEntry.<Clone>$() -> Oagents.Testing.JournalEntry!
+Oagents.Testing.JournalEntry.Change.get -> System.Text.Json.JsonElement
+Oagents.Testing.JournalEntry.Change.init -> void
+Oagents.Testing.JournalEntry.Command.get -> string?
+Oagents.Testing.JournalEntry.Deconstruct(out int Write, out string! State, out System.Text.Json.JsonElement Change) -> void
+Oagents.Testing.JournalEntry.Equals(Oagents.Testing.JournalEntry? other) -> bool
+Oagents.Testing.JournalEntry.JournalEntry(int Write, string! State, System.Text.Json.JsonElement Change) -> void
+Oagents.Testing.JournalEntry.Kind.get -> string?
+Oagents.Testing.JournalEntry.State.get -> string!
+Oagents.Testing.JournalEntry.State.init -> void
+Oagents.Testing.JournalEntry.Write.get -> int
+Oagents.Testing.JournalEntry.Write.init -> void
+Oagents.Testing.MetricRecorder
+Oagents.Testing.MetricRecorder.Dispose() -> void
+Oagents.Testing.MetricRecorder.Measurements.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.RecordedMeasurement!>!
+Oagents.Testing.MetricRecorder.MetricRecorder(Oagents.Testing.OagentsTestCluster! cluster) -> void
+Oagents.Testing.MetricRecorder.Observe(string! instrument, params (string! Name, string! Value)[]! tags) -> Oagents.Testing.RecordedMeasurement![]!
+Oagents.Testing.MetricRecorder.Of(string! instrument, params (string! Name, string! Value)[]! tags) -> Oagents.Testing.RecordedMeasurement![]!
+Oagents.Testing.OagentsTestCluster
+Oagents.Testing.OagentsTestCluster.AdvanceTimeAsync(System.TimeSpan duration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Oagents.Testing.OagentsTestCluster.Agents.get -> Oagents.IAgentClient!
+Oagents.Testing.OagentsTestCluster.Client.get -> Orleans.IClusterClient!
+Oagents.Testing.OagentsTestCluster.Cluster.get -> Orleans.TestingHost.InProcessTestCluster!
+Oagents.Testing.OagentsTestCluster.DeadLetters.get -> Oagents.IDeadLetters!
+Oagents.Testing.OagentsTestCluster.Deliveries.get -> Oagents.Testing.DeliveryLog!
+Oagents.Testing.OagentsTestCluster.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Oagents.Testing.OagentsTestCluster.Journals.get -> Oagents.Testing.RecordedJournals!
+Oagents.Testing.OagentsTestCluster.KillSiloHostingAsync(Oagents.AgentId agent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Oagents.Testing.OagentsTestCluster.StartSiloAsync() -> System.Threading.Tasks.Task<Orleans.TestingHost.InProcessSiloHandle!>!
+Oagents.Testing.OagentsTestCluster.StopSiloHostingAsync(Oagents.AgentId agent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Oagents.Testing.OagentsTestCluster.Time.get -> Microsoft.Extensions.Time.Testing.FakeTimeProvider!
+Oagents.Testing.OagentsTestClusterBuilder
+Oagents.Testing.OagentsTestClusterBuilder.ConfigureClient(System.Action<Orleans.Hosting.IClientBuilder!>! configure) -> Oagents.Testing.OagentsTestClusterBuilder!
+Oagents.Testing.OagentsTestClusterBuilder.ConfigureOagents(System.Action<Oagents.Hosting.OagentsOptions!>! configure) -> Oagents.Testing.OagentsTestClusterBuilder!
+Oagents.Testing.OagentsTestClusterBuilder.ConfigureSilo(System.Action<Orleans.Hosting.ISiloBuilder!>! configure) -> Oagents.Testing.OagentsTestClusterBuilder!
+Oagents.Testing.OagentsTestClusterBuilder.OagentsTestClusterBuilder() -> void
+Oagents.Testing.OagentsTestClusterBuilder.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.OagentsTestCluster!>!
+Oagents.Testing.OagentsTestClusterBuilder.UseFakeTime() -> Oagents.Testing.OagentsTestClusterBuilder!
+Oagents.Testing.OagentsTestClusterBuilder.WithSilos(int count) -> Oagents.Testing.OagentsTestClusterBuilder!
+Oagents.Testing.RecordedJournal
+Oagents.Testing.RecordedJournal.Entries.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.JournalEntry!>!
+Oagents.Testing.RecordedJournal.FailNextWrite() -> void
+Oagents.Testing.RecordedJournal.Id.get -> Orleans.Durable.Journaling.JournalId
+Oagents.Testing.RecordedJournal.Snapshots.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Oagents.Testing.RecordedJournal.Writes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Oagents.Testing.RecordedJournals
+Oagents.Testing.RecordedJournals.Of(Oagents.AgentId agent) -> Oagents.Testing.RecordedJournal!
+Oagents.Testing.RecordedJournals.Of(Orleans.Runtime.GrainId grain) -> Oagents.Testing.RecordedJournal!
+Oagents.Testing.RecordedMeasurement
+Oagents.Testing.RecordedMeasurement.<Clone>$() -> Oagents.Testing.RecordedMeasurement!
+Oagents.Testing.RecordedMeasurement.Deconstruct(out string! Instrument, out double Value, out System.Collections.Generic.IReadOnlyDictionary<string!, object?>! Tags) -> void
+Oagents.Testing.RecordedMeasurement.Equals(Oagents.Testing.RecordedMeasurement? other) -> bool
+Oagents.Testing.RecordedMeasurement.Instrument.get -> string!
+Oagents.Testing.RecordedMeasurement.Instrument.init -> void
+Oagents.Testing.RecordedMeasurement.RecordedMeasurement(string! Instrument, double Value, System.Collections.Generic.IReadOnlyDictionary<string!, object?>! Tags) -> void
+Oagents.Testing.RecordedMeasurement.Tag(string! name) -> string?
+Oagents.Testing.RecordedMeasurement.Tags.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
+Oagents.Testing.RecordedMeasurement.Tags.init -> void
+Oagents.Testing.RecordedMeasurement.Value.get -> double
+Oagents.Testing.RecordedMeasurement.Value.init -> void
+override Oagents.Testing.Delivery.Equals(object? obj) -> bool
+override Oagents.Testing.Delivery.GetHashCode() -> int
+override Oagents.Testing.Delivery.ToString() -> string!
+override Oagents.Testing.JournalEntry.Equals(object? obj) -> bool
+override Oagents.Testing.JournalEntry.GetHashCode() -> int
+override Oagents.Testing.JournalEntry.ToString() -> string!
+override Oagents.Testing.RecordedMeasurement.Equals(object? obj) -> bool
+override Oagents.Testing.RecordedMeasurement.GetHashCode() -> int
+override Oagents.Testing.RecordedMeasurement.ToString() -> string!
+static Oagents.Testing.Delivery.operator !=(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
+static Oagents.Testing.Delivery.operator ==(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
+static Oagents.Testing.Eventually.ReadAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! read, System.Func<T, bool>! done, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static Oagents.Testing.JournalEntry.operator !=(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
+static Oagents.Testing.JournalEntry.operator ==(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
+static Oagents.Testing.RecordedMeasurement.operator !=(Oagents.Testing.RecordedMeasurement? left, Oagents.Testing.RecordedMeasurement? right) -> bool
+static Oagents.Testing.RecordedMeasurement.operator ==(Oagents.Testing.RecordedMeasurement? left, Oagents.Testing.RecordedMeasurement? right) -> bool

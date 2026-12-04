@@ -128,8 +128,10 @@ internal sealed partial class OrderedStreams : IInboxMessageSink, IInboxHandler
     /// <summary>Gets how many events the agent holds.</summary>
     public int HeldCount => Volatile.Read(ref _heldCount);
 
-    /// <summary>Gets since when the agent's oldest gap waits for its event, or <see langword="null"/> if none does.</summary>
-    public DateTimeOffset? OldestGap => Volatile.Read(ref _oldestGap) is var ticks and > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+    /// <summary>Gets how long the agent's oldest gap has waited for its event, or <see langword="null"/> if none does.</summary>
+    public TimeSpan? OldestGapAge => Volatile.Read(ref _oldestGap) is var ticks and > 0
+        ? _runtime.Time.GetUtcNow() - new DateTimeOffset(ticks, TimeSpan.Zero)
+        : null;
 
     /// <summary>Gets the numbers the agent gave up on, oldest first.</summary>
     public IEnumerable<(string Id, MissedEvents Missed)> Missed =>

@@ -47,5 +47,6 @@
     <Project Path="tests/Oagents.Abstractions.Tests/Oagents.Abstractions.Tests.csproj" />
     <Project Path="tests/Oagents.Generators.Tests/Oagents.Generators.Tests.csproj" />
     <Project Path="tests/Oagents.Runtime.Tests/Oagents.Runtime.Tests.csproj" />
+    <Project Path="tests/Oagents.Testing.Tests/Oagents.Testing.Tests.csproj" />
   </Folder>
 </Solution>

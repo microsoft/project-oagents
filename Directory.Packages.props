@@ -58,6 +58,8 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <!-- The fake clock of Oagents.Testing's clusters, which drives agents' time and scheduled deliveries. -->
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
     <!-- The CNCF CloudEvents SDK: the envelope's conformance tests check Oagents' JSON and protobuf formats against its formatters. -->
     <PackageVersion Include="CloudNative.CloudEvents" Version="2.9.0" />
     <PackageVersion Include="CloudNative.CloudEvents.SystemTextJson" Version="2.9.0" />

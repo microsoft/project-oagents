@@ -1,11 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Test kit for Oagents applications: in-process test cluster, fake and replay chat clients, journal assertions and time control.</Description>
+    <Description>Test kit for Oagents applications: an in-process cluster that records journals and deliveries, injects faults, and controls time.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Oagents.Runtime\Oagents.Runtime.csproj" />
+    <PackageReference Include="Microsoft.Orleans.TestingHost" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Passes on the runtime's source generator, which a test project needs for agents of its own. -->
+    <ProjectReference Include="..\Oagents.Runtime\Oagents.Runtime.csproj" PrivateAssets="contentfiles;build" />
   </ItemGroup>
 
 </Project>

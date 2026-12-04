@@ -106,7 +106,10 @@ public sealed class AgentContext
     /// <summary>Gets the agent's logger.</summary>
     public ILogger Logger { get; }
 
-    /// <summary>Gets the clock that stamps the agent's events.</summary>
+    /// <summary>
+    /// Gets the clock that stamps the agent's events: durable time, the clock of Orleans' Durable Jobs, which retries,
+    /// scheduled events and inboxes wait on.
+    /// </summary>
     public TimeProvider Time => _runtime.Time;
 
     /// <summary>Stages an event to publish on its topic: the payload type's event type, and a subject.</summary>
