@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.AI;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Journaling.Json;
 
@@ -19,6 +20,16 @@ public sealed record Ponged(string Note, int Pings, int Attempt);
 [EventType("com.contoso.kit.reminded.v1")]
 public sealed record Reminded(string Note);
 
+/// <summary>Asks a writer for a draft of a brief.</summary>
+[EventType("com.contoso.kit.briefed.v1")]
+public sealed record Briefed(string Brief);
+
+/// <summary>A writer's draft, which the model wrote.</summary>
+[EventType("com.contoso.kit.drafted.v1")]
+public sealed record Drafted(string Draft);
+
+[JsonSerializable(typeof(Briefed))]
+[JsonSerializable(typeof(Drafted))]
 [JsonSerializable(typeof(Pinged))]
 [JsonSerializable(typeof(Ponged))]
 [JsonSerializable(typeof(Reminded))]
@@ -65,11 +76,25 @@ public sealed class PongerAgent(AgentContext context) : Agent(context), IHandle<
     }
 }
 
-/// <summary>Takes pongs, which the tests find among the deliveries.</summary>
+/// <summary>Has the model draft each brief, and sends the draft to the sink of its own key.</summary>
+[Agent("writer")]
+public sealed class WriterAgent(AgentContext context, IChatClient model) : Agent(context), IHandle<Briefed>
+{
+    public async ValueTask HandleAsync(Briefed brief, EventContext context)
+    {
+        ChatMessage[] conversation = [new(ChatRole.System, "You write drafts of marketing briefs."), new(ChatRole.User, brief.Brief)];
+        var draft = await model.GetResponseAsync(conversation, cancellationToken: context.CancellationToken);
+        context.Send(new AgentId("sink", Context.Id.Key), new Drafted(draft.Text));
+    }
+}
+
+/// <summary>Takes pongs and drafts, which the tests find among the deliveries.</summary>
 [Agent("sink")]
-public sealed class SinkAgent(AgentContext context) : Agent(context), IHandle<Ponged>
+public sealed class SinkAgent(AgentContext context) : Agent(context), IHandle<Ponged>, IHandle<Drafted>
 {
     public ValueTask HandleAsync(Ponged pong, EventContext context) => ValueTask.CompletedTask;
+
+    public ValueTask HandleAsync(Drafted draft, EventContext context) => ValueTask.CompletedTask;
 }
 
 internal static class Kit
@@ -79,7 +104,7 @@ internal static class Kit
         new OagentsTestClusterBuilder().ConfigureSilo(silo => silo.UseJsonJournalFormat(KitJsonContext.Default));
 
     /// <summary>Whether a delivery is a pong to a sink.</summary>
-    public static bool IsPong(Delivery delivery) => delivery.Receiver.Type == "sink";
+    public static bool IsPong(Delivery delivery) => delivery.Receiver.Type == "sink" && delivery.Event.Type == "com.contoso.kit.ponged.v1";
 
     public static Ponged PongOf(Delivery delivery) => delivery.Event.GetData(KitJsonContext.Default.Ponged)!;
 }

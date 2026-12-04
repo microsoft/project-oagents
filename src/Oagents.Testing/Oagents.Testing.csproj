@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Test kit for Oagents applications: an in-process cluster that records journals and deliveries, injects faults, and controls time.</Description>
+    <Description>Test kit for Oagents applications: an in-process cluster that records journals and deliveries, injects faults, and controls time; and a fake chat client that answers from scripts.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.TestingHost" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />

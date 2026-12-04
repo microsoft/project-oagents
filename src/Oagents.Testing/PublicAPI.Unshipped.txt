@@ -13,6 +13,18 @@ Oagents.Testing.DeliveryLog.All.get -> System.Collections.Generic.IReadOnlyList<
 Oagents.Testing.DeliveryLog.WaitForAsync(System.Func<Oagents.Testing.Delivery!, bool>! match, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.Delivery!>!
 Oagents.Testing.DeliveryLog.Withhold(System.Func<Oagents.Testing.Delivery!, bool>! withhold) -> System.IDisposable!
 Oagents.Testing.Eventually
+Oagents.Testing.FakeChatClient
+Oagents.Testing.FakeChatClient.Dispose() -> void
+Oagents.Testing.FakeChatClient.FakeChatClient() -> void
+Oagents.Testing.FakeChatClient.FakeChatClient(System.Func<Oagents.Testing.RecordedChatRequest!, Oagents.Testing.ScriptedResponse?>! answer) -> void
+Oagents.Testing.FakeChatClient.GetResponseAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, Microsoft.Extensions.AI.ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.AI.ChatResponse!>!
+Oagents.Testing.FakeChatClient.GetService(System.Type! serviceType, object? serviceKey = null) -> object?
+Oagents.Testing.FakeChatClient.GetStreamingResponseAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, Microsoft.Extensions.AI.ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Microsoft.Extensions.AI.ChatResponseUpdate!>!
+Oagents.Testing.FakeChatClient.RecordsRequests.get -> bool
+Oagents.Testing.FakeChatClient.RecordsRequests.init -> void
+Oagents.Testing.FakeChatClient.Requests.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.RecordedChatRequest!>!
+Oagents.Testing.FakeChatClient.Script(System.Func<Oagents.Testing.RecordedChatRequest!, bool>! match, params System.Collections.Generic.IEnumerable<Oagents.Testing.ScriptedResponse!>! answers) -> Oagents.Testing.FakeChatClient!
+Oagents.Testing.FakeChatClient.Script(params System.Collections.Generic.IEnumerable<Oagents.Testing.ScriptedResponse!>! answers) -> Oagents.Testing.FakeChatClient!
 Oagents.Testing.JournalEntry
 Oagents.Testing.JournalEntry.<Clone>$() -> Oagents.Testing.JournalEntry!
 Oagents.Testing.JournalEntry.Change.get -> System.Text.Json.JsonElement
@@ -53,6 +65,17 @@ Oagents.Testing.OagentsTestClusterBuilder.OagentsTestClusterBuilder() -> void
 Oagents.Testing.OagentsTestClusterBuilder.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.OagentsTestCluster!>!
 Oagents.Testing.OagentsTestClusterBuilder.UseFakeTime() -> Oagents.Testing.OagentsTestClusterBuilder!
 Oagents.Testing.OagentsTestClusterBuilder.WithSilos(int count) -> Oagents.Testing.OagentsTestClusterBuilder!
+Oagents.Testing.RecordedChatRequest
+Oagents.Testing.RecordedChatRequest.<Clone>$() -> Oagents.Testing.RecordedChatRequest!
+Oagents.Testing.RecordedChatRequest.Deconstruct(out System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>! Messages, out Microsoft.Extensions.AI.ChatOptions? Options, out bool Streaming) -> void
+Oagents.Testing.RecordedChatRequest.Equals(Oagents.Testing.RecordedChatRequest? other) -> bool
+Oagents.Testing.RecordedChatRequest.Messages.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>!
+Oagents.Testing.RecordedChatRequest.Messages.init -> void
+Oagents.Testing.RecordedChatRequest.Options.get -> Microsoft.Extensions.AI.ChatOptions?
+Oagents.Testing.RecordedChatRequest.Options.init -> void
+Oagents.Testing.RecordedChatRequest.RecordedChatRequest(System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>! Messages, Microsoft.Extensions.AI.ChatOptions? Options, bool Streaming) -> void
+Oagents.Testing.RecordedChatRequest.Streaming.get -> bool
+Oagents.Testing.RecordedChatRequest.Streaming.init -> void
 Oagents.Testing.RecordedJournal
 Oagents.Testing.RecordedJournal.Entries.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.JournalEntry!>!
 Oagents.Testing.RecordedJournal.FailNextWrite() -> void
@@ -74,12 +97,16 @@ Oagents.Testing.RecordedMeasurement.Tags.get -> System.Collections.Generic.IRead
 Oagents.Testing.RecordedMeasurement.Tags.init -> void
 Oagents.Testing.RecordedMeasurement.Value.get -> double
 Oagents.Testing.RecordedMeasurement.Value.init -> void
+Oagents.Testing.ScriptedResponse
 override Oagents.Testing.Delivery.Equals(object? obj) -> bool
 override Oagents.Testing.Delivery.GetHashCode() -> int
 override Oagents.Testing.Delivery.ToString() -> string!
 override Oagents.Testing.JournalEntry.Equals(object? obj) -> bool
 override Oagents.Testing.JournalEntry.GetHashCode() -> int
 override Oagents.Testing.JournalEntry.ToString() -> string!
+override Oagents.Testing.RecordedChatRequest.Equals(object? obj) -> bool
+override Oagents.Testing.RecordedChatRequest.GetHashCode() -> int
+override Oagents.Testing.RecordedChatRequest.ToString() -> string!
 override Oagents.Testing.RecordedMeasurement.Equals(object? obj) -> bool
 override Oagents.Testing.RecordedMeasurement.GetHashCode() -> int
 override Oagents.Testing.RecordedMeasurement.ToString() -> string!
@@ -88,5 +115,14 @@ static Oagents.Testing.Delivery.operator ==(Oagents.Testing.Delivery? left, Oage
 static Oagents.Testing.Eventually.ReadAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! read, System.Func<T, bool>! done, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
 static Oagents.Testing.JournalEntry.operator !=(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
 static Oagents.Testing.JournalEntry.operator ==(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
+static Oagents.Testing.RecordedChatRequest.operator !=(Oagents.Testing.RecordedChatRequest? left, Oagents.Testing.RecordedChatRequest? right) -> bool
+static Oagents.Testing.RecordedChatRequest.operator ==(Oagents.Testing.RecordedChatRequest? left, Oagents.Testing.RecordedChatRequest? right) -> bool
 static Oagents.Testing.RecordedMeasurement.operator !=(Oagents.Testing.RecordedMeasurement? left, Oagents.Testing.RecordedMeasurement? right) -> bool
 static Oagents.Testing.RecordedMeasurement.operator ==(Oagents.Testing.RecordedMeasurement? left, Oagents.Testing.RecordedMeasurement? right) -> bool
+static Oagents.Testing.ScriptedResponse.Fail(System.Exception! exception) -> Oagents.Testing.ScriptedResponse!
+static Oagents.Testing.ScriptedResponse.From(Microsoft.Extensions.AI.ChatResponse! response) -> Oagents.Testing.ScriptedResponse!
+static Oagents.Testing.ScriptedResponse.From(System.Func<Oagents.Testing.RecordedChatRequest!, Microsoft.Extensions.AI.ChatResponse!>! answer) -> Oagents.Testing.ScriptedResponse!
+static Oagents.Testing.ScriptedResponse.Text(string! text) -> Oagents.Testing.ScriptedResponse!
+static Oagents.Testing.ScriptedResponse.ToolCall(string! name, System.Collections.Generic.IDictionary<string!, object?>? arguments = null, string? callId = null) -> Oagents.Testing.ScriptedResponse!
+static Oagents.Testing.ScriptedResponse.implicit operator Oagents.Testing.ScriptedResponse?(Microsoft.Extensions.AI.ChatResponse? response) -> Oagents.Testing.ScriptedResponse?
+static Oagents.Testing.ScriptedResponse.implicit operator Oagents.Testing.ScriptedResponse?(string? text) -> Oagents.Testing.ScriptedResponse?
