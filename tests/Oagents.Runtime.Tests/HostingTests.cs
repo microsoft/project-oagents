@@ -122,4 +122,16 @@ public sealed class HostingTests
         var refused = Assert.Throws<InvalidOperationException>(() => new EventTypeMap(options.EventTypes));
         Assert.Contains("a payload type has one name", refused.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ATopicIsOrderedOrAStreamTopicNotBoth()
+    {
+        const string Topic = "com.contoso.billing.invoiced.v1";
+
+        var ordered = Assert.Throws<InvalidOperationException>(() => new OagentsOptions().AddOrderedTopic(Topic).AddStreamTopic(Topic));
+        var streamed = Assert.Throws<InvalidOperationException>(() => new OagentsOptions().AddStreamTopic(Topic).AddOrderedTopic(Topic));
+
+        Assert.Contains("not both", ordered.Message, StringComparison.Ordinal);
+        Assert.Contains("not both", streamed.Message, StringComparison.Ordinal);
+    }
 }

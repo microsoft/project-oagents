@@ -39,6 +39,15 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override void Publish(AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
+        if (agent.Runtime.IsStream(outgoing.Type))
+        {
+            // The stream transport's publisher hands the event to the stream, which delivers it to the topic's subscribers.
+            Stage([agent.Runtime.Stream is null
+                ? throw new StagingException($"Event type '{outgoing.Type}' is a stream topic, but this silo has no stream transport to publish it: add one, such as with AddNatsStreams.")
+                : Message(StreamAgents.PublisherOf(outgoing), outgoing)]);
+            return;
+        }
+
         Stage([.. agent.Runtime.Routing.Current.Resolve(outgoing.Type, outgoing.Subject, outgoing.TenantId).Select(receiver => Message(receiver, outgoing))]);
     }
 

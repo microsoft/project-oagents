@@ -142,10 +142,14 @@ internal sealed partial class RoutingTables(IOptions<OagentsOptions> options, IG
 
     private readonly IReadOnlyList<Subscription> _declared = options.Value.Subscriptions;
     private readonly Lock _update = new();
+    private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private RoutingTable _current = RoutingTable.Initial(options.Value.Subscriptions);
 
     /// <summary>The table that publishing in this process routes with now.</summary>
     public RoutingTable Current => Volatile.Read(ref _current);
+
+    /// <summary>Completes once the table has the registry's subscriptions: until then, it has only those declared in code.</summary>
+    public Task Loaded => _loaded.Task;
 
     private ISubscriptionRegistry Registry => grains.GetGrain<ISubscriptionRegistry>(SubscriptionRegistryGrain.Key);
 
@@ -221,6 +225,8 @@ internal sealed partial class RoutingTables(IOptions<OagentsOptions> options, IG
                 Volatile.Write(ref _current, RoutingTable.Create(_declared, snapshot.Epoch, snapshot.Version, snapshot.Subscriptions));
             }
         }
+
+        _loaded.TrySetResult();
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The subscription registry has been unavailable for {Failures} attempts: this process routes with the subscriptions it read last.")]

@@ -1,0 +1,22 @@
+#nullable enable
+Oagents.Hosting.NatsStreamsHostingExtensions
+Oagents.Streams.Nats.NatsStreamOptions
+Oagents.Streams.Nats.NatsStreamOptions.AckWait.get -> System.TimeSpan
+Oagents.Streams.Nats.NatsStreamOptions.AckWait.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.Concurrency.get -> int
+Oagents.Streams.Nats.NatsStreamOptions.Concurrency.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.DuplicateWindow.get -> System.TimeSpan
+Oagents.Streams.Nats.NatsStreamOptions.DuplicateWindow.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.MaxAckPending.get -> int
+Oagents.Streams.Nats.NatsStreamOptions.MaxAckPending.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.MaxAge.get -> System.TimeSpan
+Oagents.Streams.Nats.NatsStreamOptions.MaxAge.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.NatsStreamOptions() -> void
+Oagents.Streams.Nats.NatsStreamOptions.Provision.get -> bool
+Oagents.Streams.Nats.NatsStreamOptions.Provision.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.Replicas.get -> int
+Oagents.Streams.Nats.NatsStreamOptions.Replicas.set -> void
+Oagents.Streams.Nats.NatsStreamOptions.Url.get -> string!
+Oagents.Streams.Nats.NatsStreamOptions.Url.set -> void
+static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsStreams(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
+static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsStreams(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!

@@ -5,8 +5,8 @@ using Oagents.Runtime;
 namespace Oagents.Hosting;
 
 /// <summary>
-/// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions and ordered topics that code
-/// declares, and how failed handlers are retried.
+/// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions, ordered topics and stream topics that
+/// code declares, and how failed handlers are retried.
 /// </summary>
 /// <remarks>
 /// <para>Silos and clients share the event types and subscriptions, so configure them the same way in both.</para>
@@ -24,6 +24,7 @@ public sealed class OagentsOptions
     private readonly List<Subscription> _subscriptions = [];
     private readonly Dictionary<(string AgentType, string? EventType), RetryPolicy> _retryPolicies = [];
     private readonly HashSet<string> _orderedTopics = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _streamTopics = new(StringComparer.Ordinal);
     private readonly HashSet<Type> _registrations = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
@@ -133,7 +134,46 @@ public sealed class OagentsOptions
     public OagentsOptions AddOrderedTopic(string eventType)
     {
         CheckEventType(eventType);
+        if (_streamTopics.Contains(eventType))
+        {
+            throw new InvalidOperationException($"'{eventType}' is a stream topic, which a stream delivers in any order: a topic is ordered or a stream topic, not both.");
+        }
+
         _orderedTopics.Add(eventType);
+        return this;
+    }
+
+    /// <summary>
+    /// Publishes an event type's events through a stream, such as NATS JetStream's, which delivers them to the topic's
+    /// subscribers, rather than from the publisher's outbox to each subscriber's inbox.
+    /// </summary>
+    /// <param name="eventType">The event type name.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
+    /// <exception cref="InvalidOperationException">The event type is an ordered topic.</exception>
+    /// <remarks>
+    /// <para>
+    /// A stream suits topics with many events, or with producers and consumers outside the cluster: external systems publish
+    /// to the stream, and the stream keeps the events for others to read. Silos and clients need a stream transport, such as
+    /// <c>AddNatsStreams</c> from <c>Oagents.Streams.Nats</c>.
+    /// </para>
+    /// <para>
+    /// A client's publish returns once the stream has the event, and fails if the stream refuses it. An agent's publish
+    /// commits with its turn, as any event it sends does: its outbox hands the event to the stream, and tries again until the
+    /// stream has it, or dead-letters it, as undelivered, once its outbox gives up. The stream's consumer then hands each event
+    /// to one of the silos' dispatchers, which sends it to each of the topic's subscribers then, through its own outbox: every
+    /// subscriber gets it once, as from any publisher. Its events aren't ordered.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddStreamTopic(string eventType)
+    {
+        CheckEventType(eventType);
+        if (_orderedTopics.Contains(eventType))
+        {
+            throw new InvalidOperationException($"'{eventType}' is an ordered topic, which a stream would deliver in any order: a topic is ordered or a stream topic, not both.");
+        }
+
+        _streamTopics.Add(eventType);
         return this;
     }
 
@@ -190,8 +230,9 @@ public sealed class OagentsOptions
     /// <exception cref="InvalidOperationException">An assembly with agents has no registrations: the generator didn't build it.</exception>
     internal void AddAgentAssemblies(IEnumerable<Type> grainClasses)
     {
+        // The runtime's own agents, such as the streams' dispatcher, declare nothing with attributes.
         foreach (var assembly in grainClasses
-            .Where(type => type.IsAssignableTo(typeof(Agent)))
+            .Where(type => type.IsAssignableTo(typeof(Agent)) && type.Assembly != typeof(Agent).Assembly)
             .Select(type => type.Assembly)
             .Distinct()
             .OrderBy(assembly => assembly.FullName, StringComparer.Ordinal))
@@ -222,6 +263,9 @@ public sealed class OagentsOptions
 
     /// <summary>Whether an event type's events are ordered.</summary>
     internal bool IsOrdered(string eventType) => _orderedTopics.Contains(eventType);
+
+    /// <summary>Whether an event type's events are published through a stream.</summary>
+    internal bool IsStream(string eventType) => _streamTopics.Contains(eventType);
 
     /// <summary>The policy for an agent type's handler of an event type: the handler's, the agent type's, or the default.</summary>
     internal RetryPolicy RetryPolicyFor(string agentType, string eventType) =>
