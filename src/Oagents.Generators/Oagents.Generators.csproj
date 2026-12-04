@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>The Oagents source generator: registers the event types and subscriptions that an assembly declares with attributes.</Description>
+    <Description>Oagents' source generator and analyzers: registers the event types and subscriptions that an assembly declares with attributes, and checks names, agent classes, handlers and agents' state.</Description>
     <!-- Compilers load generators on .NET Standard 2.0. -->
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsRoslynComponent>true</IsRoslynComponent>
@@ -14,6 +14,11 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The patterns of Oagents' names, which the analyzers check with as the runtime does. -->
+    <Compile Include="..\Oagents.Abstractions\Internal\NamePatterns.cs" Link="NamePatterns.cs" />
   </ItemGroup>
 
   <ItemGroup>

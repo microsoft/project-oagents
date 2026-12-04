@@ -43,8 +43,10 @@ public sealed class RetryPolicyTests
         Assert.Same(agentType, options.RetryPolicyFor("billing", "com.contoso.orders.cancelled.v1"));
         Assert.Same(fallback, options.RetryPolicyFor("ledger", "com.contoso.orders.placed.v1"));
 
+#pragma warning disable OAG0008, OAG0010 // The runtime's own checks of the names that the analyzers check at compile time.
         Assert.Throws<ArgumentException>(() => options.SetRetryPolicy("Billing!", agentType));
         Assert.Throws<ArgumentException>(() => options.SetRetryPolicy("billing", "orders", handler));
+#pragma warning restore OAG0008, OAG0010
         Assert.Throws<ArgumentNullException>(() => options.SetRetryPolicy("billing", null!));
         Assert.Throws<ArgumentNullException>(() => options.RetryPolicy = null!);
     }

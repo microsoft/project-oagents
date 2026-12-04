@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Oagents.Internal;
 
 namespace Oagents;
 
@@ -16,13 +17,22 @@ namespace Oagents;
 /// </remarks>
 public static partial class EventTypeName
 {
-    /// <summary>The longest an event type name can be.</summary>
-    public const int MaxLength = 255;
+    /// <summary>The longest an event type name, or a prefix of one, can be.</summary>
+    public const int MaxLength = NamePatterns.EventTypeMaxLength;
 
     /// <summary>Whether <paramref name="name"/> is an event type name.</summary>
     /// <param name="name">The candidate name.</param>
     /// <returns><see langword="true"/> if it is one.</returns>
     public static bool IsValid([NotNullWhen(true)] string? name) => name is not null && name.Length <= MaxLength && Pattern().IsMatch(name);
+
+    /// <summary>
+    /// Whether <paramref name="prefix"/> is a prefix of event type names, which a prefix subscription matches: whole
+    /// segments of them, ending with a dot, such as <c>com.contoso.marketing.</c>.
+    /// </summary>
+    /// <param name="prefix">The candidate prefix.</param>
+    /// <returns><see langword="true"/> if it is one.</returns>
+    public static bool IsValidPrefix([NotNullWhen(true)] string? prefix) =>
+        prefix is not null && prefix.Length <= MaxLength && PrefixPattern().IsMatch(prefix);
 
     /// <summary>Splits an event type name into its name without the version, and its major version.</summary>
     /// <param name="name">The event type name, such as <c>com.contoso.marketing.article.drafted.v2</c>.</param>
@@ -44,6 +54,9 @@ public static partial class EventTypeName
         return true;
     }
 
-    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*){2,}\\.v[1-9][0-9]{0,8}\\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(NamePatterns.EventType, RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();
+
+    [GeneratedRegex(NamePatterns.EventTypePrefix, RegexOptions.CultureInvariant)]
+    private static partial Regex PrefixPattern();
 }

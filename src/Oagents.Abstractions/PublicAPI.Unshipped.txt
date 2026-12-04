@@ -129,6 +129,7 @@ static Oagents.AgentId.TryParseSource(string? source, out string? cluster, out O
 static Oagents.AgentId.operator !=(Oagents.AgentId left, Oagents.AgentId right) -> bool
 static Oagents.AgentId.operator ==(Oagents.AgentId left, Oagents.AgentId right) -> bool
 static Oagents.EventTypeName.IsValid(string? name) -> bool
+static Oagents.EventTypeName.IsValidPrefix(string? prefix) -> bool
 static Oagents.EventTypeName.TryParse(string? name, out string? baseName, out int majorVersion) -> bool
 static Oagents.TopicId.IsValidSource(string? source) -> bool
 static Oagents.TopicId.Parse(string! s) -> Oagents.TopicId
