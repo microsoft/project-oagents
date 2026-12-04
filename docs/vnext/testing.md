@@ -1,6 +1,6 @@
 # Testing Oagents applications
 
-> **Status:** v0.1 · **Date:** 2026-12-04 · the test cluster (P1-12, part 1); scripted chat clients follow (P1-12, part 2)
+> **Status:** v0.2 · **Date:** 2026-12-04 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
@@ -9,7 +9,8 @@
 - every write of every agent's journal, with the state that each entry changes;
 - faults: deliveries withheld, journal writes failed, and silos killed or stopped where an agent is active;
 - durable time, which is the agents' time, on a fake clock that only the test advances;
-- the measurements of Oagents' instruments.
+- the measurements of Oagents' instruments;
+- a fake chat client, which answers from scripts, and records the requests it gets.
 
 Oagents' own runtime tests run on it.
 
@@ -117,6 +118,48 @@ using var metrics = new MetricRecorder(cluster);
 // …
 Assert.Single(metrics.Of("oagents.events.handled", ("oagents.agent.type", "billing"), ("oagents.outcome", "completed")));
 ```
+
+## Chat clients
+
+`FakeChatClient` is an `IChatClient` that answers from scripts, and records the requests it gets: a model for tests, and for an application's deterministic mode, which runs without one, such as the marketing sample's in CI.
+
+```csharp
+var model = new FakeChatClient()
+    .Script("Hello!")                                                // the client's own script
+    .Script(request => request.Options?.Instructions == WriterInstructions,
+        "Meet Contoso Stride.", "Meet Contoso Stride, revised.");    // a script for the writer's requests
+
+await using var cluster = await new OagentsTestClusterBuilder()
+    .ConfigureSilo(silo => silo.Services.AddSingleton<IChatClient>(model))
+    .StartAsync(cancellationToken);
+// …
+Assert.Equal(2, model.Requests.Count(request => request.Options?.Instructions == WriterInstructions));
+```
+
+A script answers requests in order, an answer each. A script for the requests that match a condition, such as an agent's, answers them before the client's own script, which answers the rest: the first script, in the order they were added, that matches a request and has an answer left answers it. So once a request's scripts run out, the client's own script answers it. A request that no script answers gets the answer of the function that the client was created with, if it has one; otherwise, or if the function has no answer for it, it fails with an `InvalidOperationException` that says which request it was.
+
+| Answer | What the request gets |
+|---|---|
+| Text, or `ScriptedResponse.Text(text)` | The assistant's message. |
+| `ScriptedResponse.ToolCall(name, arguments)` | A call of a tool, whose id, unless given, is `call-`, the number of messages in the request, and a digest of their roles, text, and the ids of the calls and results in them: the same whichever client answers the request, and different for a conversation's later requests, even when its provider keeps it, and gets only the new messages. The same message sent twice in such a conversation gets the same id. The caller runs the tool, and sends its result in the next request. |
+| A `ChatResponse`, or `ScriptedResponse.From(response)` | The response: such as one that calls several tools, or says how many tokens it used. |
+| `ScriptedResponse.From(request => …)` | The response that the function makes of the request. |
+| `ScriptedResponse.Fail(exception)` | The exception that the provider's client would throw: such as the OpenAI SDK's `ClientResultException` with status 429, when the model throttles its callers. |
+
+**Scripts or a function.** A script is the client's state: it suits a test whose silos share one client, as the test cluster's in-process silos can, and whose model calls each happen once. A function answers from the request alone, so a request gets the same answer whichever client, process or attempt it comes to. An application's deterministic mode needs that, since each silo has a client of its own, and an agent can move to another; and so does a test whose handlers can run again after a fault, and call the model again.
+
+```csharp
+// The scenario's answer to each call, found by what the request carries, such as the agent's instructions and the call's
+// number: the same in every silo, and after a retry.
+var model = new FakeChatClient(request => scenario.Answer(AgentOf(request), CallOf(request)))
+{
+    RecordsRequests = false,   // nobody reads them in a deployment, and they add up
+};
+```
+
+**As a model answers.** It answers asynchronously, and each request with a copy of its answer, which holds the values that the script does. Its response, messages, text, tool calls and usage are its own, so a caller can change them, as M.E.AI's tool loop marks the calls it ran and adds their usage up, without changing the next answer; its other contents, and the values of its properties, are the script's. A streamed answer comes a word at a time, among its other contents in their order, so a reader sees it as it streams; text with citations comes whole. A conversation that a model provider would reject fails, without taking an answer: a tool call needs its result in the tool messages that follow the message that made it, before any other message, even when a tool loop marked the call informational once it ran it; and a result needs its call. A call that the provider ran itself has its result after it in the same message. A request with a conversation id isn't checked, since a provider that keeps the conversation gets only what's new to it.
+
+`Requests` holds every request the client got, answered or not: its messages, its options as they were when it got them, and whether it streamed. The test cluster's silos are in the test's process, so they can share one client, which records every agent's requests: it's safe to share.
 
 ## With xUnit
 
