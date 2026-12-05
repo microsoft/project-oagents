@@ -17,6 +17,7 @@ internal sealed class OagentsInstruments
     public const string OperationTag = "oagents.operation";
     public const string StageTag = "oagents.ephemeral.stage";
     public const string DropReasonTag = "oagents.ephemeral.reason";
+    public const string RequestTypeTag = "oagents.request.type";
 
     /// <summary>Where a silo publishes its agents' events of ephemeral topics, after their turns.</summary>
     public const string PublishStage = "publish";
@@ -39,6 +40,10 @@ internal sealed class OagentsInstruments
     private readonly Counter<long> _gaps;
     private readonly Counter<long> _ephemeralPublished;
     private readonly Counter<long> _ephemeralDropped;
+    private readonly Counter<long> _requests;
+    private readonly Histogram<double> _requestDuration;
+    private readonly Histogram<double> _requestWait;
+    private readonly UpDownCounter<long> _overdueRequests;
 
     // The agents that hold events of ordered topics, or wait for one, which the gauges read; and every agent type that has,
     // which they report as 0 when none does.
@@ -83,6 +88,24 @@ internal sealed class OagentsInstruments
             "oagents.ephemeral.dropped",
             "{event}",
             "Events of ephemeral topics that this process dropped where it saw them: as it published its agents', as it delivered them to subscribers, or as it read them for a watch. A delivery that failed may have arrived.");
+        _requests = Meter.CreateCounter<long>(
+            "oagents.requests.answered",
+            "{request}",
+            "Requests that agents took up, by how it ended: answered, no_handler, unreadable, failed, unavailable or cancelled.");
+        _requestDuration = Meter.CreateHistogram(
+            "oagents.request.duration",
+            "s",
+            "How long agents took to answer requests, from their arrival, the wait for the agent's turn included.",
+            advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = DurationBuckets });
+        _requestWait = Meter.CreateHistogram(
+            "oagents.request.wait",
+            "s",
+            "How long requests waited for their agent's turn, while its handlers ran: an alarm when it nears the requests' deadline.",
+            advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = DurationBuckets });
+        _overdueRequests = Meter.CreateUpDownCounter<long>(
+            "oagents.requests.overdue",
+            "{request}",
+            "Request handlers that run on after their requests gave up on them, as they didn't stop when cancelled: one keeps its agent's turn until it returns, and one that doesn't return within another deadline restarts its agent.");
         Meter.CreateObservableGauge(
             "oagents.ordered.held",
             ObserveHeld,
@@ -128,6 +151,20 @@ internal sealed class OagentsInstruments
     // type from outside, which could be anything, isn't a tag's value.
     public void EphemeralDropped(string stage, string reason, string? eventType, long count = 1) =>
         _ephemeralDropped.Add(count, new(StageTag, stage), new(DropReasonTag, reason), new(EventTypeTag, eventType ?? string.Empty));
+
+    // The request type is a registered one, or none: an unknown request's type, which could be anything, isn't a tag's value.
+    public void Answered(string agentType, string? requestType, string outcome, TimeSpan duration)
+    {
+        KeyValuePair<string, object?>[] tags = [new(AgentTypeTag, agentType), new(RequestTypeTag, requestType ?? string.Empty), new(OutcomeTag, outcome)];
+        _requests.Add(1, tags);
+        _requestDuration.Record(duration.TotalSeconds, tags);
+    }
+
+    public void RequestWait(string agentType, string requestType, TimeSpan wait) =>
+        _requestWait.Record(wait.TotalSeconds, new(AgentTypeTag, agentType), new(RequestTypeTag, requestType));
+
+    public void Overdue(string agentType, string requestType, long change) =>
+        _overdueRequests.Add(change, new(AgentTypeTag, agentType), new(RequestTypeTag, requestType));
 
     /// <summary>Has the gauges read an agent's reorder buffer, while it holds events or waits for one.</summary>
     public void Track(OrderedStreams streams)

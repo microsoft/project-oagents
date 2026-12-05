@@ -9,14 +9,25 @@ internal sealed class OagentsSymbols
     private readonly INamedTypeSymbol _agentAttribute;
     private readonly INamedTypeSymbol _eventTypeAttribute;
     private readonly INamedTypeSymbol _handle;
+    private readonly INamedTypeSymbol _handleRequest;
+    private readonly INamedTypeSymbol _interleaveAttribute;
     private readonly INamedTypeSymbol _agentEvent;
 
-    private OagentsSymbols(INamedTypeSymbol agent, INamedTypeSymbol agentAttribute, INamedTypeSymbol eventTypeAttribute, INamedTypeSymbol handle, INamedTypeSymbol agentEvent)
+    private OagentsSymbols(
+        INamedTypeSymbol agent,
+        INamedTypeSymbol agentAttribute,
+        INamedTypeSymbol eventTypeAttribute,
+        INamedTypeSymbol handle,
+        INamedTypeSymbol handleRequest,
+        INamedTypeSymbol interleaveAttribute,
+        INamedTypeSymbol agentEvent)
     {
         _agent = agent;
         _agentAttribute = agentAttribute;
         _eventTypeAttribute = eventTypeAttribute;
         _handle = handle;
+        _handleRequest = handleRequest;
+        _interleaveAttribute = interleaveAttribute;
         _agentEvent = agentEvent;
     }
 
@@ -26,8 +37,10 @@ internal sealed class OagentsSymbols
         && compilation.GetTypeByMetadataName("Oagents.AgentAttribute") is { } agentAttribute
         && compilation.GetTypeByMetadataName("Oagents.EventTypeAttribute") is { } eventTypeAttribute
         && compilation.GetTypeByMetadataName("Oagents.IHandle`1") is { } handle
+        && compilation.GetTypeByMetadataName("Oagents.IHandleRequest`2") is { } handleRequest
+        && compilation.GetTypeByMetadataName("Oagents.InterleaveAttribute") is { } interleaveAttribute
         && compilation.GetTypeByMetadataName("Oagents.AgentEvent") is { } agentEvent
-            ? new OagentsSymbols(agent, agentAttribute, eventTypeAttribute, handle, agentEvent)
+            ? new OagentsSymbols(agent, agentAttribute, eventTypeAttribute, handle, handleRequest, interleaveAttribute, agentEvent)
             : null;
 
     /// <summary>Whether a type is an agent class that Orleans can activate: a concrete class that derives from <c>Agent</c>.</summary>
@@ -80,25 +93,80 @@ internal sealed class OagentsSymbols
     /// Gets the payload type whose <c>IHandle&lt;T&gt;.HandleAsync</c> a method of an agent class implements, if any: itself,
     /// or by overriding the method that does, such as an abstract handler.
     /// </summary>
-    public ITypeSymbol? PayloadOf(INamedTypeSymbol agent, IMethodSymbol method)
+    public ITypeSymbol? PayloadOf(INamedTypeSymbol agent, IMethodSymbol method) => ImplementedBy(agent, method, _handle)?.TypeArguments[0];
+
+    /// <summary>
+    /// Gets the requests an agent answers: each <c>IHandleRequest&lt;TRequest, TResponse&gt;</c>'s type arguments, and the
+    /// method that implements its <c>HandleAsync</c>, if Roslyn finds one.
+    /// </summary>
+    public IEnumerable<(ITypeSymbol Request, ITypeSymbol Response, IMethodSymbol? Implementation)> Requests(INamedTypeSymbol agent) =>
+        agent.AllInterfaces
+            .Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, _handleRequest))
+            .Select(contract => (
+                contract.TypeArguments[0],
+                contract.TypeArguments[1],
+                (IMethodSymbol?)contract.GetMembers("HandleAsync").Select(agent.FindImplementationForInterfaceMember).OfType<IMethodSymbol>().FirstOrDefault()));
+
+    /// <summary>
+    /// Gets the request type whose <c>IHandleRequest&lt;TRequest, TResponse&gt;.HandleAsync</c> a method of an agent class
+    /// implements, if any: itself, or by overriding the method that does.
+    /// </summary>
+    public ITypeSymbol? RequestOf(INamedTypeSymbol agent, IMethodSymbol method) => ImplementedBy(agent, method, _handleRequest)?.TypeArguments[0];
+
+    /// <summary>Gets a method's <c>[Interleave]</c>, if it has one.</summary>
+    public AttributeData? InterleaveAttributeOf(IMethodSymbol method) =>
+        method.GetAttributes().FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, _interleaveAttribute));
+
+    /// <summary>
+    /// Whether an agent answers a request while it handles an event: the method that implements the request's
+    /// <c>HandleAsync</c>, or one of the agent's that overrides it, has <c>[Interleave]</c>.
+    /// </summary>
+    public bool Interleaves(INamedTypeSymbol agent, IMethodSymbol implementation)
     {
-        foreach (var contract in agent.AllInterfaces.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, _handle)))
+        for (var type = agent; type is not null; type = type.BaseType)
+        {
+            foreach (var method in type.GetMembers(implementation.Name).OfType<IMethodSymbol>())
+            {
+                if (InterleaveAttributeOf(method) is not null && Overrides(method, implementation))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // The interface of a generic definition, such as IHandle<T>, whose HandleAsync a method of an agent class implements.
+    private static INamedTypeSymbol? ImplementedBy(INamedTypeSymbol agent, IMethodSymbol method, INamedTypeSymbol definition)
+    {
+        foreach (var contract in agent.AllInterfaces.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, definition)))
         {
             foreach (var member in contract.GetMembers("HandleAsync"))
             {
                 // Roslyn finds the method that implements the interface, such as an abstract one, rather than the override that runs.
-                var implementation = agent.FindImplementationForInterfaceMember(member);
-                for (var current = method; current is not null; current = current.OverriddenMethod)
+                if (agent.FindImplementationForInterfaceMember(member) is IMethodSymbol implementation && Overrides(method, implementation))
                 {
-                    if (SymbolEqualityComparer.Default.Equals(implementation, current))
-                    {
-                        return contract.TypeArguments[0];
-                    }
+                    return contract;
                 }
             }
         }
 
         return null;
+    }
+
+    // Whether a method is another, or overrides it.
+    private static bool Overrides(IMethodSymbol method, IMethodSymbol other)
+    {
+        for (var current = method; current is not null; current = current.OverriddenMethod)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, other))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? Argument(ISymbol symbol, INamedTypeSymbol attributeClass) =>
@@ -110,7 +178,16 @@ internal sealed class OagentsSymbols
 /// <summary>How the generator names types: for code, and for messages.</summary>
 internal static class Names
 {
+    // Without nullable reference annotations, as the fully qualified format is, and with tuples as the ValueTuples they are.
+    private static readonly SymbolDisplayFormat KeyFormat = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
+
     public static string Code(ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+    /// <summary>
+    /// Gets what identifies a type at run time: types that differ only in nullable reference annotations or tuple element
+    /// names, such as <c>string</c> and <c>string?</c>, are one.
+    /// </summary>
+    public static string Key(ITypeSymbol type) => type.ToDisplayString(KeyFormat);
 
     public static string Display(ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
 

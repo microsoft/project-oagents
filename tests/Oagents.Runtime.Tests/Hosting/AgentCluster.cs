@@ -42,12 +42,14 @@ public sealed class AgentCluster : IAsyncDisposable
 
     /// <param name="messaging">Configures durable messaging after Oagents does, as an application would.</param>
     /// <param name="oagents">Configures Oagents in the silos and the client, after the tests' own configuration.</param>
+    /// <param name="configureSilo">Configures each silo, after the tests' own configuration.</param>
     public static async Task<AgentCluster> StartAsync(
         CancellationToken cancellationToken,
         IDeclarativeAgentTypes? declarativeTypes = null,
         short silos = 1,
         Action<DurableMessagingOptions>? messaging = null,
-        Action<OagentsOptions>? oagents = null)
+        Action<OagentsOptions>? oagents = null,
+        Action<ISiloBuilder>? configureSilo = null)
     {
         var hooks = new TestHooks();
         var builder = new OagentsTestClusterBuilder()
@@ -95,6 +97,11 @@ public sealed class AgentCluster : IAsyncDisposable
         if (oagents is not null)
         {
             builder.ConfigureOagents(oagents);
+        }
+
+        if (configureSilo is not null)
+        {
+            builder.ConfigureSilo(configureSilo);
         }
 
         if (declarativeTypes is not null)
@@ -174,6 +181,16 @@ public sealed class TestHooks
 
     /// <summary>When the slow agent's handlers start and end.</summary>
     public ConcurrentQueue<string> Timeline { get; } = new();
+
+    /// <summary>The tally agent's holds, by name: its handler waits for the test to release one.</summary>
+    public ConcurrentDictionary<string, TaskCompletionSource> Holds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Set when the tally agent's handler waits for a hold, by the hold's name.</summary>
+    public ConcurrentDictionary<string, TaskCompletionSource> Holdings { get; } = new(StringComparer.Ordinal);
+
+    public TaskCompletionSource HoldOf(string hold) => Holds.GetOrAdd(hold, static _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    public TaskCompletionSource HoldingOf(string hold) => Holdings.GetOrAdd(hold, static _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 
     /// <summary>Counts an attempt to handle an event, and returns its number.</summary>
     public int Attempt(string agent, string eventId) => _attempts.AddOrUpdate($"{agent} {eventId}", 1, static (_, count) => count + 1);

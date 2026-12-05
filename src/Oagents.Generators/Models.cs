@@ -15,17 +15,49 @@ internal sealed record Target(bool HasRuntime, string ClassName);
 /// </summary>
 internal sealed record DeclaredEventType(string Type, string DisplayType, string? EventType, string? JsonContext, LocationInfo? Location, DiagnosticInfo? Problem);
 
-/// <summary>A JSON context of the compilation that its registrations can use, and the types it lists.</summary>
+/// <summary>A JSON context of the compilation that its registrations can use, and the types it lists, as they are at run time.</summary>
 internal sealed record JsonContextDeclaration(string Context, EquatableArray<string> Listed);
 
-/// <summary>An agent class: its agent type, and the payloads with <c>[EventType]</c> that it handles from other assemblies.</summary>
-internal sealed record AgentDeclaration(string AgentType, string Class, string DisplayClass, LocationInfo? Location, EquatableArray<HandledPayload> Handled);
+/// <summary>
+/// An agent class: its agent type, the payloads with <c>[EventType]</c> that it handles or answers from other assemblies, and
+/// the requests it answers.
+/// </summary>
+internal sealed record AgentDeclaration(
+    string AgentType,
+    string Class,
+    string DisplayClass,
+    LocationInfo? Location,
+    EquatableArray<HandledPayload> Handled,
+    EquatableArray<AnsweredRequest> Requests);
 
 /// <summary>
 /// A payload from another assembly that an agent handles, with the JSON contexts of its own assembly that list it, that the
 /// compilation can use, and that its <c>[EventType]</c> allows.
 /// </summary>
 internal sealed record HandledPayload(string Type, string DisplayType, string EventType, EquatableArray<string> Contexts);
+
+/// <summary>
+/// A request type that an agent answers: the request, its event type name and the JSON context of its contract if its
+/// <c>[EventType]</c> names them, the response, where the response's JSON contract can come from, in order, and whether the
+/// agent answers it while it handles an event.
+/// </summary>
+internal sealed record AnsweredRequest(
+    string Request,
+    string DisplayRequest,
+    string? EventType,
+    string? RequestContext,
+    string Response,
+    string ResponseKey,
+    string DisplayResponse,
+    EquatableArray<ContractSource> ResponseContracts,
+    bool Interleave);
+
+/// <summary>
+/// An assembly whose JSON contexts can have a response's contract: the compilation's own, whose contexts the registrations
+/// find, or another's, with those of its contexts that the compilation can use that list the response, and that list the
+/// request.
+/// </summary>
+internal sealed record ContractSource(bool Local, EquatableArray<string> Contexts, EquatableArray<string> RequestContexts);
 
 /// <summary>The subscriptions that one declaration's <c>[Subscribe]</c>s make, and their problems.</summary>
 internal sealed record SubscriptionDeclarations(EquatableArray<SubscriptionModel> Subscriptions, EquatableArray<DiagnosticInfo> Diagnostics);
@@ -36,10 +68,18 @@ internal sealed record SubscriptionModel(string Kind, string EventType, string A
 /// <summary>An event type to register: its name, its payload type, and the JSON context with its contract.</summary>
 internal sealed record EventTypeRegistration(string EventType, string Type, string Context);
 
+/// <summary>A request type to register: its payload type, its response type, and the JSON context with the response's contract.</summary>
+internal sealed record RequestTypeRegistration(string Request, string Response, string Context);
+
+/// <summary>A request type that an agent type answers while it handles an event.</summary>
+internal sealed record InterleaveRegistration(string AgentType, string RequestType);
+
 /// <summary>What the compilation registers, and the problems the generator found.</summary>
 internal sealed record RegistrationsModel(
     Target Target,
     EquatableArray<EventTypeRegistration> EventTypes,
+    EquatableArray<RequestTypeRegistration> RequestTypes,
+    EquatableArray<InterleaveRegistration> Interleaves,
     EquatableArray<SubscriptionModel> Subscriptions,
     EquatableArray<DiagnosticInfo> Diagnostics);
 

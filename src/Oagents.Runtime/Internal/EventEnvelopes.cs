@@ -49,6 +49,21 @@ internal static class EventEnvelopes
     public static string EventKeyOf(AgentEvent @event) =>
         Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes($"{@event.Source}\0{@event.Id}")).AsSpan(0, 16));
 
+    /// <summary>
+    /// An event, or a request, that the runtime created from a payload while an agent handled <paramref name="cause"/>: it
+    /// records what caused it, and carries over the context, starting a correlation with the cause's id if it has none.
+    /// </summary>
+    public static AgentEvent CausedBy(AgentEvent outgoing, AgentEvent cause) => outgoing with
+    {
+        CausationId = cause.Id,
+        CorrelationId = cause.CorrelationId ?? cause.Id,
+        TenantId = cause.TenantId,
+        SessionId = cause.SessionId,
+        Actor = cause.Actor,
+        TraceParent = cause.TraceParent,
+        TraceState = cause.TraceState,
+    };
+
     public static Envelope ToEnvelope(AgentEvent @event, AgentId receiver) => new()
     {
         MessageId = MessageIdOf(@event, receiver),

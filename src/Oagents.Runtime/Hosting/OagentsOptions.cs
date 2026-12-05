@@ -27,6 +27,8 @@ public sealed class OagentsOptions
     private readonly HashSet<string> _streamTopics = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ephemeralTopics = new(StringComparer.Ordinal);
     private readonly HashSet<Type> _registrations = [];
+    private readonly List<RequestType> _requestTypes = [];
+    private readonly HashSet<(string AgentType, string RequestType)> _interleaved = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
 
@@ -40,6 +42,8 @@ public sealed class OagentsOptions
     internal IReadOnlyList<EventType> EventTypes => _eventTypes;
 
     internal IReadOnlyList<Subscription> Subscriptions => _subscriptions;
+
+    internal IReadOnlyList<RequestType> RequestTypes => _requestTypes;
 
     /// <summary>
     /// Gets or sets how the runtime retries an event whose handler throws, unless a policy is set for the agent type or the
@@ -85,6 +89,60 @@ public sealed class OagentsOptions
         }
 
         _eventTypes.Add(new EventType<TEvent>(eventType, jsonTypeInfo));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a request type: a payload type, registered with an event type name, whose requests agents answer with a
+    /// <typeparamref name="TResponse"/>, through <see cref="IHandleRequest{TRequest, TResponse}"/>.
+    /// </summary>
+    /// <typeparam name="TRequest">The request's payload type, which <see cref="AddEventType{TEvent}"/> or its <see cref="EventTypeAttribute"/> names.</typeparam>
+    /// <typeparam name="TResponse">The response's type.</typeparam>
+    /// <param name="responseJsonTypeInfo">The response's JSON contract, such as from a source-generated JSON context.</param>
+    /// <returns>These options.</returns>
+    /// <remarks>
+    /// <para>
+    /// The Oagents source generator registers the request types that an assembly's agents answer, with the JSON contract of
+    /// the context that lists the response in its own assembly, or else in the request's. A request type has one response
+    /// type; registered again, it keeps its first registration, so one registered in code keeps its own contract.
+    /// </para>
+    /// <para>
+    /// A request type is for asks only: publishing or sending its payload throws, and it can't be a topic, ordered, a stream
+    /// topic or ephemeral. The runtime checks it, and that the payload type has an event type name, when it starts.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddRequestType<TRequest, TResponse>(JsonTypeInfo<TResponse> responseJsonTypeInfo)
+        where TRequest : notnull
+    {
+        ArgumentNullException.ThrowIfNull(responseJsonTypeInfo);
+        if (typeof(TRequest) == typeof(AgentEvent))
+        {
+            throw new ArgumentException("An AgentEvent is an envelope, not a request.", nameof(TRequest));
+        }
+
+        _requestTypes.Add(new RequestType<TRequest, TResponse>(responseJsonTypeInfo));
+        return this;
+    }
+
+    /// <summary>
+    /// Lets an agent type answer requests of a type while it handles an event, rather than waiting for its turn: for a
+    /// read-only query that must answer while a handler awaits, such as an AI agent's status during a model call.
+    /// </summary>
+    /// <param name="agentType">The agent type.</param>
+    /// <param name="requestType">The request type's event type name.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException"><paramref name="agentType"/> or <paramref name="requestType"/> isn't valid.</exception>
+    /// <remarks>
+    /// <see cref="InterleaveAttribute"/> on a request handler registers this through the source generator. An interleaved
+    /// request reads the state as it finds it: its last turn's, since handlers change state after their asynchronous work,
+    /// unless a handler changes it before an await. So a request handler that reads, awaits, and reads again can see two
+    /// turns' state: read everything before the first await.
+    /// </remarks>
+    public OagentsOptions InterleaveRequests(string agentType, string requestType)
+    {
+        CheckAgentType(agentType);
+        CheckEventType(requestType);
+        _interleaved.Add((agentType, requestType));
         return this;
     }
 
@@ -324,20 +382,31 @@ public sealed class OagentsOptions
     /// <summary>Whether an event type's events are published best effort, through an ephemeral transport.</summary>
     internal bool IsEphemeral(string eventType) => _ephemeralTopics.Contains(eventType);
 
+    /// <summary>Whether an agent type answers requests of a type while it handles an event.</summary>
+    internal bool Interleaves(string agentType, string requestType) => _interleaved.Contains((agentType, requestType));
+
+    /// <summary>What kind of topic an event type is, if it's ordered, a stream topic or ephemeral: "an ordered", "a stream", "an ephemeral".</summary>
+    internal string? TopicOf(string eventType) =>
+        IsOrdered(eventType) ? "an ordered" : IsStream(eventType) ? "a stream" : IsEphemeral(eventType) ? "an ephemeral" : null;
+
     /// <summary>The policy for an agent type's handler of an event type: the handler's, the agent type's, or the default.</summary>
     internal RetryPolicy RetryPolicyFor(string agentType, string eventType) =>
         _retryPolicies.GetValueOrDefault((agentType, eventType)) ?? _retryPolicies.GetValueOrDefault((agentType, null)) ?? _retryPolicy;
 
     private OagentsOptions SetRetryPolicyFor(string agentType, string? eventType, RetryPolicy policy)
     {
+        CheckAgentType(agentType);
+        ArgumentNullException.ThrowIfNull(policy);
+        _retryPolicies[(agentType, eventType)] = policy;
+        return this;
+    }
+
+    private static void CheckAgentType(string agentType)
+    {
         if (!AgentId.IsValidType(agentType))
         {
             throw new ArgumentException($"'{agentType}' isn't an agent type: a DNS subdomain, such as 'billing' or 'marketing.writer'.", nameof(agentType));
         }
-
-        ArgumentNullException.ThrowIfNull(policy);
-        _retryPolicies[(agentType, eventType)] = policy;
-        return this;
     }
 
     private static void CheckEventType(string eventType)

@@ -49,6 +49,21 @@ Oagents.AgentId.Equals(Oagents.AgentId other) -> bool
 Oagents.AgentId.Key.get -> string!
 Oagents.AgentId.ToSource(string! cluster) -> string!
 Oagents.AgentId.Type.get -> string!
+Oagents.AgentRequestContext
+Oagents.AgentRequestContext.AgentRequestContext() -> void
+Oagents.AgentRequestException
+Oagents.AgentRequestException.Agent.get -> Oagents.AgentId
+Oagents.AgentRequestException.AgentRequestException() -> void
+Oagents.AgentRequestException.AgentRequestException(Oagents.AgentId agent, string! requestType, Oagents.AgentRequestFailure failure, string! message, System.Exception? innerException = null) -> void
+Oagents.AgentRequestException.AgentRequestException(string? message) -> void
+Oagents.AgentRequestException.AgentRequestException(string? message, System.Exception? innerException) -> void
+Oagents.AgentRequestException.Failure.get -> Oagents.AgentRequestFailure
+Oagents.AgentRequestException.RequestType.get -> string?
+Oagents.AgentRequestFailure
+Oagents.AgentRequestFailure.Failed = 2 -> Oagents.AgentRequestFailure
+Oagents.AgentRequestFailure.NoHandler = 0 -> Oagents.AgentRequestFailure
+Oagents.AgentRequestFailure.Unavailable = 3 -> Oagents.AgentRequestFailure
+Oagents.AgentRequestFailure.Unreadable = 1 -> Oagents.AgentRequestFailure
 Oagents.EventContext
 Oagents.EventContext.EventContext() -> void
 Oagents.EventTypeAttribute
@@ -68,20 +83,24 @@ Oagents.IEventWatch
 Oagents.IHandle<TEvent>
 Oagents.IHandle<TEvent>.HandleAsync(TEvent event, Oagents.EventContext! context) -> System.Threading.Tasks.ValueTask
 Oagents.IHandleRequest<TRequest, TResponse>
-Oagents.IHandleRequest<TRequest, TResponse>.HandleAsync(TRequest request, Oagents.RequestContext! context) -> System.Threading.Tasks.ValueTask<TResponse>
+Oagents.IHandleRequest<TRequest, TResponse>.HandleAsync(TRequest request, Oagents.AgentRequestContext! context) -> System.Threading.Tasks.ValueTask<TResponse>
 Oagents.PermanentFailureException
 Oagents.PermanentFailureException.PermanentFailureException() -> void
 Oagents.PermanentFailureException.PermanentFailureException(string? message) -> void
 Oagents.PermanentFailureException.PermanentFailureException(string? message, System.Exception? innerException) -> void
-Oagents.RequestContext
-Oagents.RequestContext.RequestContext() -> void
 Oagents.TopicId
 Oagents.TopicId.Equals(Oagents.TopicId other) -> bool
 Oagents.TopicId.Source.get -> string!
 Oagents.TopicId.TopicId() -> void
 Oagents.TopicId.TopicId(string! type, string! source) -> void
 Oagents.TopicId.Type.get -> string!
+abstract Oagents.AgentRequestContext.Agent.get -> Oagents.AgentId
+abstract Oagents.AgentRequestContext.AskAsync<TRequest, TResponse>(Oagents.AgentId target, TRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TResponse>
+abstract Oagents.AgentRequestContext.Caller.get -> Oagents.AgentId?
+abstract Oagents.AgentRequestContext.CancellationToken.get -> System.Threading.CancellationToken
+abstract Oagents.AgentRequestContext.Request.get -> Oagents.AgentEvent!
 abstract Oagents.EventContext.Agent.get -> Oagents.AgentId
+abstract Oagents.EventContext.AskAsync<TRequest, TResponse>(Oagents.AgentId target, TRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TResponse>
 abstract Oagents.EventContext.Attempt.get -> int
 abstract Oagents.EventContext.CancellationToken.get -> System.Threading.CancellationToken
 abstract Oagents.EventContext.Event.get -> Oagents.AgentEvent!
@@ -89,9 +108,6 @@ abstract Oagents.EventContext.Publish(Oagents.AgentEvent! event) -> void
 abstract Oagents.EventContext.Publish<TEvent>(TEvent event, string? subject = null) -> void
 abstract Oagents.EventContext.Send(Oagents.AgentId target, Oagents.AgentEvent! event) -> void
 abstract Oagents.EventContext.Send<TEvent>(Oagents.AgentId target, TEvent event) -> void
-abstract Oagents.RequestContext.Agent.get -> Oagents.AgentId
-abstract Oagents.RequestContext.Caller.get -> Oagents.AgentId?
-abstract Oagents.RequestContext.CancellationToken.get -> System.Threading.CancellationToken
 const Oagents.AgentEvent.JsonContentType = "application/json" -> string!
 const Oagents.AgentEvent.SpecVersion = "1.0" -> string!
 const Oagents.AgentEventJsonFormat.MediaType = "application/cloudevents+json" -> string!

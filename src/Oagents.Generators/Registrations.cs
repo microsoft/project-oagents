@@ -72,6 +72,68 @@ internal static class Registrations
             }
         }
 
+        // The request types that the compilation's agents answer: one response type each, with its one JSON contract.
+        var requestTypes = new List<RequestTypeRegistration>();
+        var answered = agents
+            .OrderBy(agent => agent.Class, StringComparer.Ordinal)
+            .SelectMany(agent => agent.Requests.Select(request => (Agent: agent, Request: request)))
+            .ToList();
+        foreach (var requests in answered.GroupBy(entry => entry.Request.Request, StringComparer.Ordinal))
+        {
+            // Responses that differ only in nullable annotations or tuple names are one type at run time.
+            var first = requests.First().Request;
+            var responses = requests
+                .GroupBy(entry => entry.Request.ResponseKey, StringComparer.Ordinal)
+                .Select(response => response.First().Request.DisplayResponse)
+                .OrderBy(response => response, StringComparer.Ordinal)
+                .ToList();
+            if (responses.Count > 1)
+            {
+                var all = string.Join(", ", responses.Select(response => $"'{response}'"));
+                diagnostics.AddRange(requests
+                    .Select(entry => entry.Agent)
+                    .Distinct()
+                    .Select(agent => DiagnosticInfo.Create(Descriptors.SharedRequestType, agent.Location, first.DisplayRequest, all)));
+                continue;
+            }
+
+            // The first assembly with contexts that list the response decides: the response's own, then the request's. Of
+            // several, the one that the request's [EventType] names, or else those that list the request too, are preferred,
+            // as a framework's type such as string is often listed in more than one.
+            var location = requests.First().Agent.Location;
+            var listed = first.ResponseContracts
+                .Select(source =>
+                {
+                    var contexts = source.Local ? Local(first.ResponseKey) : source.Contexts;
+                    IReadOnlyList<string> preferred = first.RequestContext is { } named ? [named] : source.Local ? Local(first.Request) : source.RequestContexts;
+                    var narrowed = contexts.Where(preferred.Contains).ToEquatableArray();
+                    return contexts.Count > 1 && narrowed.Count > 0 ? narrowed : contexts;
+                })
+                .FirstOrDefault(found => found.Count > 0);
+            switch (listed.Count)
+            {
+                case 0:
+                    diagnostics.Add(DiagnosticInfo.Create(Descriptors.MissingResponseContract, location, first.DisplayRequest, first.DisplayResponse));
+                    break;
+                case 1:
+                    requestTypes.Add(new RequestTypeRegistration(first.Request, first.Response, listed[0]));
+                    break;
+                default:
+                    var listing = string.Join(", ", listed.Select(context => $"'{context.Replace("global::", string.Empty)}'"));
+                    diagnostics.Add(DiagnosticInfo.Create(Descriptors.AmbiguousResponseContract, location, first.DisplayRequest, first.DisplayResponse, listing));
+                    break;
+            }
+        }
+
+        // An interleaved request needs its event type's name: the analyzer reports a request without one (OAG0019).
+        var interleaves = answered
+            .Where(entry => entry.Request.Interleave && entry.Request.EventType is not null)
+            .Select(entry => new InterleaveRegistration(entry.Agent.AgentType, entry.Request.EventType!))
+            .Distinct()
+            .OrderBy(interleave => interleave.AgentType, StringComparer.Ordinal)
+            .ThenBy(interleave => interleave.RequestType, StringComparer.Ordinal)
+            .ToEquatableArray();
+
         foreach (var shared in agents.GroupBy(agent => agent.AgentType, StringComparer.Ordinal))
         {
             var classes = shared.GroupBy(agent => agent.Class, StringComparer.Ordinal).Select(group => group.First()).OrderBy(agent => agent.Class, StringComparer.Ordinal).ToList();
@@ -87,6 +149,8 @@ internal static class Registrations
         return new RegistrationsModel(
             target,
             eventTypes.OrderBy(eventType => eventType.EventType, StringComparer.Ordinal).ToEquatableArray(),
+            requestTypes.OrderBy(requestType => requestType.Request, StringComparer.Ordinal).ToEquatableArray(),
+            interleaves,
             subscriptions
                 .SelectMany(declaration => declaration.Subscriptions)
                 .Distinct()

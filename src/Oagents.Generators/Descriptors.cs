@@ -151,4 +151,40 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         helpLinkUri: HelpLinks + "oag0016");
+
+    public static readonly DiagnosticDescriptor MissingResponseContract = new(
+        "OAG0017",
+        "Request type without a JSON contract for its response",
+        "Request type '{0}' isn't registered, since no JSON context that this assembly can use lists its response '{1}', in the response's assembly or the request's: list it with [JsonSerializable] in a JsonSerializerContext of either, public if other assemblies answer the request, or register the request type in code with OagentsOptions.AddRequestType in every process and suppress this warning here",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0017");
+
+    public static readonly DiagnosticDescriptor AmbiguousResponseContract = new(
+        "OAG0018",
+        "Request type with more than one JSON contract for its response",
+        "Request type '{0}' isn't registered, since more than one JSON context lists its response '{1}', {2}, and none of them alone lists the request too: list the response in one, or name the request's context with its [EventType(..., JsonContext = typeof(...))], and list the response there",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0018");
+
+    public static readonly DiagnosticDescriptor UnregisteredInterleave = new(
+        "OAG0019",
+        "[Interleave] that interleaves no requests",
+        "[Interleave] on '{0}' interleaves no requests, since {1}",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0019");
+
+    public static readonly DiagnosticDescriptor SharedRequestType = new(
+        "OAG0020",
+        "Request type answered with more than one response type",
+        "Request type '{0}' is answered with more than one response type, {1}, so it isn't registered: a request type has one response type",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0020");
 }

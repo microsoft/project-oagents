@@ -30,6 +30,15 @@ public sealed class HostingTests
 
         Assert.Equal(
             [
+                (AskTypes.Tallied, typeof(Tallied)),
+                (AskTypes.GetAnswers, typeof(GetAnswers)),
+                (AskTypes.WhoAsked, typeof(WhoAsked)),
+                (AskTypes.Misbehave, typeof(Misbehave)),
+                (AskTypes.Relayed, typeof(Relayed)),
+                (AskTypes.GetReceipt, typeof(GetReceipt)),
+                (AskTypes.Strayed, typeof(Strayed)),
+                (AskTypes.PeekTally, typeof(PeekTally)),
+                (AskTypes.GetTally, typeof(GetTally)),
                 (EventTypes.Reminded, typeof(Reminded)),
                 (EventTypes.InvoiceIssued, typeof(InvoiceIssued)),
                 (EventTypes.Audited, typeof(Audited)),
@@ -42,6 +51,19 @@ public sealed class HostingTests
             options.EventTypes.Select(eventType => (eventType.Name, eventType.PayloadType)));
         Assert.Same(TestJsonContext.Default.Reminded, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);
         Assert.Equal([Subscription.ForType(EventTypes.InvoiceIssued, "ledger")], options.Subscriptions);
+        Assert.Equal(
+            [
+                (typeof(GetAnswers), typeof(AskerView[])),
+                (typeof(GetReceipt), typeof(Receipt)),
+                (typeof(GetTally), typeof(TallyView)),
+                (typeof(Misbehave), typeof(string)),
+                (typeof(PeekTally), typeof(TallyView)),
+                (typeof(WhoAsked), typeof(AskerView)),
+            ],
+            options.RequestTypes.Select(requestType => (requestType.PayloadType, requestType.ResponseType)));
+        Assert.Same(TestJsonContext.Default.TallyView, RequestTypes(options).Get<GetTally, TallyView>().ResponseJsonTypeInfo);
+        Assert.True(options.Interleaves("tally", AskTypes.PeekTally));
+        Assert.False(options.Interleaves("tally", AskTypes.GetTally));
     }
 
     [Fact]
@@ -146,6 +168,35 @@ public sealed class HostingTests
     }
 
     [Fact]
+    public void ARequestTypeHasAnEventTypeNameAndOneResponseTypeAndIsNoTopic()
+    {
+        var unnamed = Assert.Throws<InvalidOperationException>(() => RequestTypes(new OagentsOptions().AddRequestType<LedgerEntry, string>(TestJsonContext.Default.String)));
+        var twice = Assert.Throws<InvalidOperationException>(
+            () => RequestTypes(new OagentsOptions().AddRequestType<GetTally, string>(TestJsonContext.Default.String).AddAssembly(typeof(TallyAgent).Assembly)));
+        var topic = Assert.Throws<InvalidOperationException>(() => RequestTypes(new OagentsOptions().AddOrderedTopic(AskTypes.GetTally).AddAssembly(typeof(TallyAgent).Assembly)));
+
+        Assert.Equal(
+            "Oagents.Runtime.Tests.Agents.LedgerEntry is registered as a request type, but has no event type name: give it one with [EventType], or register it with OagentsOptions.AddEventType.",
+            unnamed.Message);
+        Assert.Equal(
+            $"Request type '{AskTypes.GetTally}' is registered with the responses System.String and Oagents.Runtime.Tests.Agents.TallyView: a request type has one response type.",
+            twice.Message);
+        Assert.Equal($"'{AskTypes.GetTally}' is a request type, which agents ask and never publish, so it can't be an ordered topic too.", topic.Message);
+    }
+
+    [Fact]
+    public void ARequestTypeRegisteredInCodeKeepsItsResponsesJsonContract()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = TestJsonContext.Default };
+        var contract = (JsonTypeInfo<TallyView>)web.GetTypeInfo(typeof(TallyView));
+
+        var options = new OagentsOptions().AddRequestType<GetTally, TallyView>(contract).AddAssembly(typeof(TallyAgent).Assembly);
+
+        Assert.Same(contract, RequestTypes(options).Get<GetTally, TallyView>().ResponseJsonTypeInfo);
+        Assert.Throws<ArgumentException>(() => options.AddRequestType<AgentEvent, string>(TestJsonContext.Default.String));
+    }
+
+    [Fact]
     public void ATopicIsOrderedOrAStreamTopicNotBoth()
     {
         const string Topic = "com.contoso.billing.invoiced.v1";
@@ -156,4 +207,6 @@ public sealed class HostingTests
         Assert.Contains("not both", ordered.Message, StringComparison.Ordinal);
         Assert.Contains("not both", streamed.Message, StringComparison.Ordinal);
     }
+
+    private static RequestTypeMap RequestTypes(OagentsOptions options) => new(options.RequestTypes, new EventTypeMap(options.EventTypes), options.TopicOf);
 }

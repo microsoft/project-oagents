@@ -59,9 +59,11 @@ Oagents.Hosting.OagentsOptions.AddAssembly(System.Reflection.Assembly! assembly)
 Oagents.Hosting.OagentsOptions.AddEphemeralTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddRequestType<TRequest, TResponse>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse>! responseJsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddStreamTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
 Oagents.Hosting.OagentsOptions.ClusterName.set -> void
+Oagents.Hosting.OagentsOptions.InterleaveRequests(string! agentType, string! requestType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.OagentsOptions() -> void
 Oagents.Hosting.OagentsOptions.Ordering.get -> Oagents.OrderingPolicy!
 Oagents.Hosting.OagentsOptions.Ordering.set -> void
@@ -82,6 +84,8 @@ Oagents.ISubscriptions
 Oagents.ISubscriptions.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.Subscription!>!>
 Oagents.ISubscriptions.SubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.ISubscriptions.UnsubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.InterleaveAttribute
+Oagents.InterleaveAttribute.InterleaveAttribute() -> void
 Oagents.OrderingPolicy
 Oagents.OrderingPolicy.<Clone>$() -> Oagents.OrderingPolicy!
 Oagents.OrderingPolicy.Equals(Oagents.OrderingPolicy? other) -> bool

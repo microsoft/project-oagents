@@ -19,7 +19,7 @@ internal static class RegistrationsWriter
             .AppendLine()
             .AppendLine("namespace Oagents.Generated")
             .AppendLine("{")
-            .AppendLine("    /// <summary>Registers the event types and subscriptions that this assembly declares with attributes.</summary>")
+            .AppendLine("    /// <summary>Registers the event types, request types and subscriptions that this assembly declares with attributes.</summary>")
             .AppendLine($"    [global::System.CodeDom.Compiler.GeneratedCode(\"Oagents.Generators\", \"{Version}\")]")
             .AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]")
             .AppendLine($"    internal sealed class {name} : global::Oagents.Hosting.IOagentsRegistrations")
@@ -27,28 +27,39 @@ internal static class RegistrationsWriter
             .AppendLine("        public void Register(global::Oagents.Hosting.OagentsOptions options)")
             .AppendLine("        {");
 
-        foreach (var eventType in model.EventTypes)
-        {
-            code.AppendLine($"            options.AddEventType({Literal(eventType.EventType)}, Contract<{eventType.Type}>({eventType.Context}.Default));");
-        }
+        // The groups of registrations, a blank line apart.
+        List<string[]> groups =
+        [
+            [.. model.EventTypes.Select(eventType =>
+                $"options.AddEventType({Literal(eventType.EventType)}, Contract<{eventType.Type}>({eventType.Context}.Default));")],
+            [.. model.RequestTypes.Select(requestType =>
+                $"options.AddRequestType<{requestType.Request}, {requestType.Response}>(Contract<{requestType.Response}>({requestType.Context}.Default));")],
+            [.. model.Interleaves.Select(interleave => $"options.InterleaveRequests({Literal(interleave.AgentType)}, {Literal(interleave.RequestType)});")],
+            [.. model.Subscriptions.Select(subscription =>
+                $"options.Subscribe(new global::Oagents.Subscription(global::Oagents.SubscriptionKind.{subscription.Kind}, {Literal(subscription.EventType)}, {Literal(subscription.AgentType)}, {Literal(subscription.Key)}, {Literal(subscription.Tenant)}));")],
+        ];
 
-        if (model.EventTypes.Count > 0 && model.Subscriptions.Count > 0)
+        var first = true;
+        foreach (var group in groups.Where(group => group.Length > 0))
         {
-            code.AppendLine();
-        }
+            if (!first)
+            {
+                code.AppendLine();
+            }
 
-        foreach (var subscription in model.Subscriptions)
-        {
-            code.AppendLine(
-                $"            options.Subscribe(new global::Oagents.Subscription(global::Oagents.SubscriptionKind.{subscription.Kind}, {Literal(subscription.EventType)}, {Literal(subscription.AgentType)}, {Literal(subscription.Key)}, {Literal(subscription.Tenant)}));");
+            first = false;
+            foreach (var line in group)
+            {
+                code.AppendLine($"            {line}");
+            }
         }
 
         code.AppendLine("        }");
-        if (model.EventTypes.Count > 0)
+        if (model.EventTypes.Count > 0 || model.RequestTypes.Count > 0)
         {
+            // Without a constraint, for a response that's a nullable value type.
             code.AppendLine()
-                .AppendLine("        private static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> Contract<T>(global::System.Text.Json.Serialization.JsonSerializerContext context)")
-                .AppendLine("            where T : notnull =>")
+                .AppendLine("        private static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> Contract<T>(global::System.Text.Json.Serialization.JsonSerializerContext context) =>")
                 .AppendLine("            context.GetTypeInfo(typeof(T)) as global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>")
                 .AppendLine("                ?? throw new global::System.InvalidOperationException($\"{context.GetType()} has no JSON contract for {typeof(T)}.\");");
         }

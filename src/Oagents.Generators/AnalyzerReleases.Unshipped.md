@@ -21,3 +21,7 @@ OAG0013 | Oagents | Error | [Agent] on a class that can't be an agent
 OAG0014 | Oagents | Warning | Method that looks like a handler, but handles no events
 OAG0015 | Oagents | Warning | Subscription to events that the agent can't handle
 OAG0016 | Oagents | Warning | Agent that takes durable state from its services
+OAG0017 | Oagents | Warning | Request type without a JSON contract for its response
+OAG0018 | Oagents | Warning | Request type with more than one JSON contract for its response
+OAG0019 | Oagents | Warning | [Interleave] that interleaves no requests
+OAG0020 | Oagents | Error | Request type answered with more than one response type

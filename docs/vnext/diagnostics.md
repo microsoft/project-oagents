@@ -1,19 +1,20 @@
 # Oagents diagnostics
 
-> **Status:** v0.2 · **Date:** 2026-12-04 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03)
+> **Status:** v0.3 · **Date:** 2026-12-05 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08)
 
-Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types and subscriptions that an assembly declares with attributes:
+Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types and subscriptions that an assembly declares with attributes:
 
-- the payload types with `[EventType]` that the assembly declares, and those its agents handle from other assemblies, each with its JSON contract;
+- the payload types with `[EventType]` that the assembly declares, and those its agents handle or answer from other assemblies, each with its JSON contract;
+- the request types that its agents answer, `IHandleRequest<TRequest, TResponse>`, each with its response's JSON contract, and those they answer while they handle an event, whose handlers have `[Interleave]`;
 - its agents' `[Subscribe]`s.
 
 Every assembly that references the runtime has registrations, even with nothing to register. Silos and clients add them for every assembly whose agents Orleans finds, and `OagentsOptions.AddAssembly` adds another assembly's. An assembly with agents but no registrations was built without the generator, so the runtime refuses it when it starts: its attributes would otherwise be lost.
 
-When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
+When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
 
 - names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), and event types defined with a name that doesn't say what happened (OAG0011);
-- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); and with durable state that the runtime doesn't see (OAG0016).
+- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); and with `[Interleave]`s that interleave nothing (OAG0019).
 
 Oagents' APIs name the parameters that take names `eventType`, `prefix` and `agentType`, which is how the analyzers find them. They don't check the candidates of predicates, which return a `bool` for any string, such as `EventTypeName.IsValid` and `IDeclarativeAgentTypes.Contains`.
 
@@ -37,6 +38,10 @@ They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig
 | [OAG0014](#oag0014) | Method that looks like a handler, but handles no events | Warning |
 | [OAG0015](#oag0015) | Subscription to events that the agent can't handle | Warning |
 | [OAG0016](#oag0016) | Agent that takes durable state from its services | Warning |
+| [OAG0017](#oag0017) | Request type without a JSON contract for its response | Warning |
+| [OAG0018](#oag0018) | Request type with more than one JSON contract for its response | Warning |
+| [OAG0019](#oag0019) | [Interleave] that interleaves no requests | Warning |
+| [OAG0020](#oag0020) | Request type answered with more than one response type | Error |
 
 ## OAG0001
 
@@ -325,3 +330,92 @@ public sealed class BillingAgent(AgentContext context) : Agent(context)
     private readonly IDurableDictionary<string, decimal> _balances = context.State.GetOrAddDictionary<string, decimal>("balances");
 }
 ```
+
+## OAG0017
+
+**Request type without a JSON contract for its response** (warning)
+
+The generator registers each request type that an assembly's agents answer with its response's JSON contract: the `JsonSerializerContext` that lists the response with `[JsonSerializable]`, in the response's own assembly, or an array's element's. A response of the framework's, such as `string`, `int` or `IReadOnlyList<CampaignView>`, has no such context, so the generator then takes it from the request's assembly. As for payloads (OAG0006), every assembly that registers the request type, in every process, gives its response the same contract; the registering assembly must be able to use the context.
+
+When neither assembly has such a context, the generator doesn't register the request type, and asking it throws where it's asked: the asker reads the response with the contract.
+
+```csharp
+[EventType("com.contoso.campaigns.view.requested.v1")]
+public sealed record GetCampaign(string Id);
+
+public sealed record CampaignView(string Id, string Status);
+
+[Agent("campaign-board")]
+public sealed class CampaignBoard(AgentContext context) : Agent(context), IHandleRequest<GetCampaign, CampaignView> // OAG0017: no JSON context lists CampaignView
+{
+    public ValueTask<CampaignView> HandleAsync(GetCampaign request, AgentRequestContext context) => …;
+}
+```
+
+**Fix:** list the response in a context of its assembly, or of the request's, public if other assemblies answer the request:
+
+```csharp
+[JsonSerializable(typeof(GetCampaign))]
+[JsonSerializable(typeof(CampaignView))]
+public sealed partial class CampaignsJsonContext : JsonSerializerContext;
+```
+
+If you can't change those assemblies, register the request type in code, with `OagentsOptions.AddRequestType`, in every process alike, and suppress the warning where it's reported.
+
+## OAG0018
+
+**Request type with more than one JSON contract for its response** (warning)
+
+When more than one context of the assembly that has the response's contract lists the response, the generator takes the one that the request's `[EventType]` names with `JsonContext`, or else the one that lists the request too. A framework's type such as `string` is often listed in more than one context, such as one for an agent's journaled state, so the context of the request is the one that goes with it. When neither picks one context, the generator can't choose, so it doesn't register the request type.
+
+**Fix:** list the response in one context, or name the request's context, and list the response there:
+
+```csharp
+[EventType("com.contoso.campaigns.status.requested.v1", JsonContext = typeof(CampaignsJsonContext))]
+public sealed record GetStatus(string Id);
+
+[JsonSerializable(typeof(GetStatus))]
+[JsonSerializable(typeof(string))]
+public sealed partial class CampaignsJsonContext : JsonSerializerContext;
+```
+
+If you can't change those assemblies, register the request type in code, with `OagentsOptions.AddRequestType`, in every process alike, and suppress the warning where it's reported. A contract registered in code comes before the generator's.
+
+## OAG0019
+
+**[Interleave] that interleaves no requests** (warning)
+
+`[Interleave]` lets an agent answer a request type while it handles an event, rather than waiting for its turn. The generator registers it by the agent type and the request type's name, with `OagentsOptions.InterleaveRequests`, so it goes on an agent class's implementation of `IHandleRequest<TRequest, TResponse>.HandleAsync`, or an override of one, whose request has `[EventType]`. The analyzer reports it anywhere else, or on the handler of a request without `[EventType]`, whose name the generator can't know.
+
+```csharp
+[Agent("campaign-board")]
+public sealed class CampaignBoard(AgentContext context) : Agent(context), IHandle<CampaignRequested>
+{
+    [Interleave] // OAG0019: it handles events, not requests
+    public ValueTask HandleAsync(CampaignRequested requested, EventContext context) => …;
+}
+```
+
+**Fix:** put it on a request handler of the agent class, and name the request type with `[EventType]`; or, for a request type named in code, register the interleaving in code with `OagentsOptions.InterleaveRequests`, and suppress the warning where it's reported.
+
+## OAG0020
+
+**Request type answered with more than one response type** (error)
+
+A request type has one response type, which its askers read: the runtime refuses to start with two. The generator reports each agent class of the assembly that answers the same request type with a different response type, and registers none of them.
+
+```csharp
+[Agent("campaign-board")]
+public sealed class CampaignBoard(AgentContext context) : Agent(context), IHandleRequest<GetCampaign, CampaignView> // OAG0020
+{
+    public ValueTask<CampaignView> HandleAsync(GetCampaign request, AgentRequestContext context) => …;
+}
+
+[Agent("archive")]
+public sealed class Archive(AgentContext context) : Agent(context), IHandleRequest<GetCampaign, string> // OAG0020
+{
+    public ValueTask<string> HandleAsync(GetCampaign request, AgentRequestContext context) => …;
+}
+```
+
+**Fix:** answer the request type with one response type, or give one of them a request type of its own.

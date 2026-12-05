@@ -36,15 +36,22 @@ internal static class JsonContracts
             .OfType<ITypeSymbol>();
 
     /// <summary>Gets the contexts of a referenced payload's own assembly that list it, and that the compilation can use.</summary>
-    public static EquatableArray<string> InAssemblyOf(INamedTypeSymbol payload, Compilation compilation) =>
-        s_referenced.GetValue(payload.ContainingAssembly, static assembly => new AssemblyContexts(Find(assembly)))
+    public static EquatableArray<string> InAssemblyOf(INamedTypeSymbol payload, Compilation compilation) => InAssembly(payload.ContainingAssembly, payload, compilation);
+
+    /// <summary>
+    /// Gets the contexts of a referenced assembly that list a type, as it is at run time (<see cref="Names.Key"/>), and that
+    /// the compilation can use.
+    /// </summary>
+    public static EquatableArray<string> InAssembly(IAssemblySymbol assembly, ITypeSymbol type, Compilation compilation)
+    {
+        var key = Names.Key(type);
+        return s_referenced.GetValue(assembly, static assembly => new AssemblyContexts(Find(assembly)))
             .Contexts
-            .Where(context =>
-                context.Listed.Any(listed => SymbolEqualityComparer.Default.Equals(listed, payload))
-                && compilation.IsSymbolAccessibleWithin(context.Type, compilation.Assembly))
+            .Where(context => context.Listed.Contains(key) && compilation.IsSymbolAccessibleWithin(context.Type, compilation.Assembly))
             .Select(context => Names.Code(context.Type))
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToEquatableArray();
+    }
 
     private static ImmutableArray<AssemblyContext> Find(IAssemblySymbol assembly)
     {
@@ -70,7 +77,7 @@ internal static class JsonContracts
                 var type = types.Pop();
                 if (type.TypeKind == TypeKind.Class && IsContext(type))
                 {
-                    found.Add(new AssemblyContext(type, [.. Listed(type.GetAttributes())]));
+                    found.Add(new AssemblyContext(type, [.. Listed(type.GetAttributes()).Select(Names.Key)]));
                 }
 
                 foreach (var nested in type.GetTypeMembers())
@@ -83,7 +90,7 @@ internal static class JsonContracts
         return found.ToImmutable();
     }
 
-    private sealed record AssemblyContext(INamedTypeSymbol Type, ImmutableArray<ITypeSymbol> Listed);
+    private sealed record AssemblyContext(INamedTypeSymbol Type, ImmutableArray<string> Listed);
 
     private sealed class AssemblyContexts(ImmutableArray<AssemblyContext> contexts)
     {
