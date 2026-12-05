@@ -1,7 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>.NET Aspire hosting integration for Oagents: run silos, the gateway and their dependencies from an AppHost.</Description>
+    <Description>The Aspire hosting integration for Oagents: an AppHost runs an Oagents cluster's silos and clients, with the membership store, journals and NATS that they share.</Description>
+    <PackageTags>$(PackageTags);aspire;hosting</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Orleans" />
+    <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Checks a cluster's name as the runtime does, with no dependency of its own. -->
+    <ProjectReference Include="..\Oagents.Abstractions\Oagents.Abstractions.csproj" />
+  </ItemGroup>
 
 </Project>

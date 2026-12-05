@@ -28,4 +28,13 @@ public sealed class NamesTests
             (string[])[names.SubjectPrefix, names.QuarantinePrefix, names.TapPrefix],
             prefix => Assert.False(names.EphemeralPrefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(names.EphemeralPrefix, StringComparison.Ordinal)));
     }
+
+    [Theory]
+    [InlineData("nats://nats:p4ss@localhost:4222", "nats://***@localhost:4222")]
+    [InlineData("nats://t0ken@localhost:4222", "nats://***@localhost:4222")]
+    [InlineData("nats://a:1@one:4222,nats://b:2@two:4222", "nats://***@one:4222,nats://***@two:4222")]
+    [InlineData("tls://u:p%40ss@nats.messaging:4222/", "tls://***@nats.messaging:4222/")]
+    [InlineData("nats://localhost:4222", "nats://localhost:4222")]
+    [InlineData("localhost:4222", "localhost:4222")]
+    public void ANatsUrlInAMessageLeavesOutItsCredentials(string url, string redacted) => Assert.Equal(redacted, NatsStreams.Redact(url));
 }

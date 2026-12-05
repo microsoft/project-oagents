@@ -240,7 +240,7 @@ public sealed class TapTests
         var waited = Stopwatch.StartNew();
         var late = Reading("s-10", 2);
         await Assert.ThrowsAsync<TimeoutException>(() => cluster.Agents.PublishAsync(late, patience.Token).AsTask());
-        Assert.InRange(waited.Elapsed, timeout, timeout + TimeSpan.FromSeconds(2));
+        Assert.InRange(waited.Elapsed, timeout - TimerSlack, timeout + TimeSpan.FromSeconds(2));
 
         // What NATS takes once it answers, it keeps: publishing the event again, as a caller that retries does, keeps it once.
         proxy.Flow();

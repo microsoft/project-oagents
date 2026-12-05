@@ -1,0 +1,17 @@
+#nullable enable
+Aspire.Hosting.OagentsClusterExtensions
+Oagents.Aspire.Hosting.OagentsCluster
+Oagents.Aspire.Hosting.OagentsCluster.Clustering.get -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.IResourceWithConnectionString!>?
+Oagents.Aspire.Hosting.OagentsCluster.Journals.get -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.IResourceWithConnectionString!>?
+Oagents.Aspire.Hosting.OagentsCluster.Name.get -> string!
+Oagents.Aspire.Hosting.OagentsCluster.Nats.get -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.IResourceWithConnectionString!>?
+Oagents.Aspire.Hosting.OagentsCluster.Orleans.get -> Aspire.Hosting.Orleans.OrleansService!
+Oagents.Aspire.Hosting.OagentsClusterClient
+Oagents.Aspire.Hosting.OagentsClusterClient.Cluster.get -> Oagents.Aspire.Hosting.OagentsCluster!
+static Aspire.Hosting.OagentsClusterExtensions.AddOagents(this Aspire.Hosting.IDistributedApplicationBuilder! builder, string! name) -> Oagents.Aspire.Hosting.OagentsCluster!
+static Aspire.Hosting.OagentsClusterExtensions.AsClient(this Oagents.Aspire.Hosting.OagentsCluster! cluster) -> Oagents.Aspire.Hosting.OagentsClusterClient!
+static Aspire.Hosting.OagentsClusterExtensions.WithClustering(this Oagents.Aspire.Hosting.OagentsCluster! cluster, Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.IResourceWithConnectionString!>! store) -> Oagents.Aspire.Hosting.OagentsCluster!
+static Aspire.Hosting.OagentsClusterExtensions.WithJournals(this Oagents.Aspire.Hosting.OagentsCluster! cluster, Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.IResourceWithConnectionString!>! store) -> Oagents.Aspire.Hosting.OagentsCluster!
+static Aspire.Hosting.OagentsClusterExtensions.WithNats(this Oagents.Aspire.Hosting.OagentsCluster! cluster, Aspire.Hosting.ApplicationModel.IResourceBuilder<Aspire.Hosting.ApplicationModel.IResourceWithConnectionString!>! nats) -> Oagents.Aspire.Hosting.OagentsCluster!
+static Aspire.Hosting.OagentsClusterExtensions.WithReference<T>(this Aspire.Hosting.ApplicationModel.IResourceBuilder<T>! builder, Oagents.Aspire.Hosting.OagentsCluster! cluster) -> Aspire.Hosting.ApplicationModel.IResourceBuilder<T>!
+static Aspire.Hosting.OagentsClusterExtensions.WithReference<T>(this Aspire.Hosting.ApplicationModel.IResourceBuilder<T>! builder, Oagents.Aspire.Hosting.OagentsClusterClient! client) -> Aspire.Hosting.ApplicationModel.IResourceBuilder<T>!

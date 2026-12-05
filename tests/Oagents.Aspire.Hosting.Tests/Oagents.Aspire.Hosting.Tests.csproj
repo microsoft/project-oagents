@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Nats" />
+    <PackageReference Include="Aspire.Hosting.Redis" />
+    <!-- Aspire.Hosting.Nats checks NATS' health with NATS.Net 2.8.2 or later, as in the starter's AppHost. -->
+    <PackageReference Include="NATS.Net" VersionOverride="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Oagents.Aspire.Hosting\Oagents.Aspire.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>

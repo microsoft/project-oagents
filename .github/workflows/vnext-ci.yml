@@ -45,3 +45,5 @@ jobs:
         run: dotnet test --solution Oagents.slnx --configuration Release --no-build
         env:
           OAGENTS_NATS_URL: nats://localhost:4222
+          # The starter's AppHost test runs Redis and NATS in Docker, with the Aspire CLI bundle that the AppHost's build set up through dnx.
+          OAGENTS_ASPIRE: "1"

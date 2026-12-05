@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The starter's agents and events, which its silos host and its clients send and watch.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Oagents.Runtime\Oagents.Runtime.csproj" />
+    <!-- Registers the events and subscriptions that the agents declare with attributes; the Oagents.Runtime package carries it. -->
+    <ProjectReference Include="..\..\..\src\Oagents.Generators\Oagents.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

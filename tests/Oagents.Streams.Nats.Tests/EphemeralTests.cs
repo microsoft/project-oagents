@@ -142,7 +142,9 @@ public sealed class EphemeralTests
         await NatsServer.SkipUnlessAvailableAsync();
         await using var proxy = new NatsProxy(NatsServer.Url);
         await using var streams = new TestStreams();
-        await using var cluster = await EphemeralCluster(streams, options => options.Url = proxy.Url).StartAsync(CancellationToken);
+        // The URL carries credentials, as Aspire's connection strings do, which NATS takes when it doesn't ask for them.
+        var url = proxy.Url.Replace("nats://", "nats://oagents:s3cret@", StringComparison.Ordinal);
+        await using var cluster = await EphemeralCluster(streams, options => options.Url = url).StartAsync(CancellationToken);
         using var metrics = new MetricRecorder(cluster);
         await using var watch = await cluster.Agents.WatchAsync(ProgressedType, CancellationToken);
         await using var reader = watch.GetAsyncEnumerator(CancellationToken);
@@ -150,14 +152,17 @@ public sealed class EphemeralTests
         await cluster.Agents.SendAsync(runner, new ProgressRequested(1), CancellationToken);
         Assert.Equal(0, (await NextAsync(reader)).GetData(StreamsJsonContext.Default.Progressed)!.Step);
 
-        // NATS goes away: a client's publish fails at once; an agent's turn commits, and its progress is dropped.
+        // NATS goes away: a client's publish fails at once, naming NATS without the URL's credentials; an agent's turn
+        // commits, and its progress is dropped.
         proxy.Down();
         var client = cluster.Client.ServiceProvider.GetRequiredService<NatsStreams>();
         var silo = cluster.Cluster.Silos[0].ServiceProvider.GetRequiredService<NatsStreams>();
         await Eventually.ReadAsync(() => Task.FromResult((client.ConnectionState, silo.ConnectionState)), states => states == (NatsConnectionState.Reconnecting, NatsConnectionState.Reconnecting), TimeSpan.FromSeconds(10), CancellationToken);
         var waited = Stopwatch.StartNew();
-        await Assert.ThrowsAsync<NatsException>(() => cluster.Agents.PublishAsync(Progress("r-4", 1), CancellationToken).AsTask());
+        var refused = await Assert.ThrowsAsync<NatsException>(() => cluster.Agents.PublishAsync(Progress("r-4", 1), CancellationToken).AsTask());
         Assert.InRange(waited.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        Assert.Contains($"NATS at {proxy.Url.Replace("nats://", "nats://***@", StringComparison.Ordinal)} is away", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cret", refused.Message, StringComparison.Ordinal);
 
         var away = new ProgressRequested(2);
         await cluster.Agents.SendAsync(runner, away, CancellationToken);

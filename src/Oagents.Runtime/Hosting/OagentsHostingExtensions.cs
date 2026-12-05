@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,9 @@ namespace Oagents.Hosting;
 /// <summary>Adds the Oagents runtime to Orleans silos and clients.</summary>
 public static class OagentsHostingExtensions
 {
+    // The configuration's key for the cluster's name, such as from the environment variable Oagents__ClusterName.
+    private const string ClusterNameKey = "Oagents:ClusterName";
+
     /// <summary>Hosts agents in the silo: journaled state, durable messaging, and the event types and subscriptions.</summary>
     /// <param name="builder">The silo builder.</param>
     /// <param name="configure">Configures the runtime: the same event types and subscriptions as the cluster's clients.</param>
@@ -78,6 +82,16 @@ public static class OagentsHostingExtensions
     private static void AddShared(IServiceCollection services, Action<OagentsOptions>? configure)
     {
         var options = services.AddOptions<OagentsOptions>();
+
+        // The cluster's name can come from configuration, as an Aspire AppHost or a deployment's environment gives it, before
+        // the code's configuration, which can set it too.
+        options.Configure<IServiceProvider>(static (options, services) =>
+        {
+            if (services.GetService<IConfiguration>()?[ClusterNameKey] is { Length: > 0 } name)
+            {
+                options.ClusterName = name;
+            }
+        });
         if (configure is not null)
         {
             options.Configure(configure);

@@ -32,7 +32,8 @@ public sealed class OagentsOptions
 
     /// <summary>
     /// Gets or sets the cluster's name, in the source of every event its agents publish: <c>oagents://{cluster}/{type}/{key}</c>.
-    /// A DNS subdomain, such as <c>prod</c> or <c>oagents.eu-west</c>; <c>local</c> by default.
+    /// A DNS subdomain, such as <c>prod</c> or <c>oagents.eu-west</c>: by default, the configuration's
+    /// <c>Oagents:ClusterName</c>, which an Aspire AppHost sets, or <c>local</c>.
     /// </summary>
     public string ClusterName { get; set; } = "local";
 

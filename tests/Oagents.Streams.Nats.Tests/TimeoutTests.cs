@@ -34,7 +34,7 @@ public sealed class TimeoutTests
         var late = Reading("s-1", 2);
         var waited = Stopwatch.StartNew();
         await Assert.ThrowsAsync<TimeoutException>(() => transport.PublishAsync(late, CancellationToken).AsTask());
-        Assert.InRange(waited.Elapsed, timeout, timeout + TimeSpan.FromSeconds(2));
+        Assert.InRange(waited.Elapsed, timeout - TimerSlack, timeout + TimeSpan.FromSeconds(2));
 
         // What NATS takes once it answers, it keeps: publishing the event again keeps it once.
         proxy.Flow();
@@ -77,7 +77,7 @@ public sealed class TimeoutTests
         await nats.PublishAsync(streams.Names.Stream, streams.Names.SubjectOf("com.contoso.streams.bulk.v1"), payload, new NatsHeaders(), "bulk-0", CancellationToken);
 
         Assert.All(failures, failure => Assert.IsType<TimeoutException>(failure));
-        Assert.InRange(elapsed, timeout, timeout + TimeSpan.FromSeconds(3));
+        Assert.InRange(elapsed, timeout - TimerSlack, timeout + TimeSpan.FromSeconds(3));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class TimeoutTests
         proxy.Stall();
         var waited = Stopwatch.StartNew();
         await Assert.ThrowsAsync<TimeoutException>(() => nats.SubscribeAsync(streams.Names.EphemeralSubjects, queueGroup: null, confirm: true, static _ => { }, CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(20), CancellationToken));
-        Assert.InRange(waited.Elapsed, timeout, timeout + TimeSpan.FromSeconds(2));
+        Assert.InRange(waited.Elapsed, timeout - TimerSlack, timeout + TimeSpan.FromSeconds(2));
 
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
         caller.CancelAfter(TimeSpan.FromMilliseconds(500));

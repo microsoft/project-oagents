@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>The starter's silo: an Orleans silo that hosts its agents, with its membership and journals in Redis, and its ephemeral topics on NATS.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.StackExchange.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Clustering.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Durable.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Server" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Oagents.Streams.Nats\Oagents.Streams.Nats.csproj" />
+    <ProjectReference Include="..\Starter.Agents\Starter.Agents.csproj" />
+    <ProjectReference Include="..\Starter.ServiceDefaults\Starter.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>
