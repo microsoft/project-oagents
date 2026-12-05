@@ -35,7 +35,10 @@ public static class MarketingTargets
     };
 
     // Stages register their target factories here as they land.
-    private static readonly Dictionary<MarketingTargetKind, Func<CancellationToken, Task<IMarketingTarget>>> Factories = new();
+    private static readonly Dictionary<MarketingTargetKind, Func<CancellationToken, Task<IMarketingTarget>>> Factories = new()
+    {
+        [MarketingTargetKind.InProcess] = InProcessTarget.StartAsync,
+    };
 
     /// <summary>The target selected by <see cref="TargetVariable"/>.</summary>
     public static MarketingTargetKind Selected

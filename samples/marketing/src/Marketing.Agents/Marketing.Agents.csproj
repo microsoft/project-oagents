@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The marketing sample's agents: writer, auditor, graphic designer, community manager and campaign board, keyed by campaign.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <!-- The model's structured answers, such as the auditor's verdicts. -->
+    <PackageReference Include="Microsoft.Extensions.AI" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Marketing.Contracts\Marketing.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Oagents.Runtime\Oagents.Runtime.csproj" />
+    <!-- Registers the events, subscriptions and request that the agents declare with attributes; the Oagents.Runtime package carries it. -->
+    <ProjectReference Include="..\..\..\..\src\Oagents.Generators\Oagents.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

@@ -12,6 +12,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Marketing.Contracts\Marketing.Contracts.csproj" />
+    <!-- The InProcess target: the agents, with the deterministic mode's model, in the Oagents test cluster. -->
+    <ProjectReference Include="..\..\src\Marketing.Agents\Marketing.Agents.csproj" />
+    <ProjectReference Include="..\..\src\Marketing.Deterministic\Marketing.Deterministic.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Oagents.Testing\Oagents.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

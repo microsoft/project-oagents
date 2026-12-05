@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Marketing.AcceptanceTests.Targets;
 using Marketing.Contracts;
 
 namespace Marketing.AcceptanceTests;
@@ -71,6 +72,14 @@ public sealed record MarketingScenario(
         events.Add(new SocialPostDrafted(campaignId, Script.CommunityManager.Single()));
         return events;
     }
+
+    /// <summary>The events of a correct run as the agents accept them: each of <see cref="ExpectedEvents"/> once by each of its consumers.</summary>
+    public IReadOnlyList<AcceptedEvent> ExpectedDeliveries(string campaignId) =>
+    [
+        .. from marketingEvent in ExpectedEvents(campaignId)
+           from consumer in EventCatalog.V1.Single(descriptor => descriptor.PayloadType == marketingEvent.GetType()).Consumers
+           select AcceptedEvent.Of(consumer, marketingEvent),
+    ];
 
     /// <summary>Asserts what every settled run guarantees, scripted or with a real model.</summary>
     public void AssertInvariants(CampaignView view)

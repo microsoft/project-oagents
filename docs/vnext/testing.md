@@ -1,6 +1,6 @@
 # Testing Oagents applications
 
-> **Status:** v0.3 · **Date:** 2026-12-05 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08)
+> **Status:** v0.4 · **Date:** 2026-12-05 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
@@ -165,6 +165,8 @@ var model = new FakeChatClient(request => scenario.Answer(AgentOf(request), Call
     RecordsRequests = false,   // nobody reads them in a deployment, and they add up
 };
 ```
+
+The marketing sample's deterministic mode is such a client: [`ScriptedModel`](../../samples/marketing/src/Marketing.Deterministic/ScriptedModel.cs) knows the agent by the instructions that its request starts with, and the answer by the campaign's brief or the revision that the request is about.
 
 **As a model answers.** It answers asynchronously, and each request with a copy of its answer, which holds the values that the script does. Its response, messages, text, tool calls and usage are its own, so a caller can change them, as M.E.AI's tool loop marks the calls it ran and adds their usage up, without changing the next answer; its other contents, and the values of its properties, are the script's. A streamed answer comes a word at a time, among its other contents in their order, so a reader sees it as it streams; text with citations comes whole. A conversation that a model provider would reject fails, without taking an answer: a tool call needs its result in the tool messages that follow the message that made it, before any other message, even when a tool loop marked the call informational once it ran it; and a result needs its call. A call that the provider ran itself has its result after it in the same message. A request with a conversation id isn't checked, since a provider that keeps the conversation gets only what's new to it.
 

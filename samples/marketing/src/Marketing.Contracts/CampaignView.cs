@@ -1,6 +1,14 @@
 using System.Text.Json.Serialization;
+using Oagents;
 
 namespace Marketing.Contracts;
+
+/// <summary>
+/// Asks a campaign's board, the <c>campaign-board</c> agent keyed by the campaign, for its <see cref="CampaignView"/>: or
+/// <see langword="null"/> while the board has no request for the campaign.
+/// </summary>
+[EventType("com.contoso.marketing.campaign-view.requested.v1")]
+public sealed record GetCampaign;
 
 /// <summary>Where a campaign stands, derived from the content of its <see cref="CampaignView"/>.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CampaignStatus>))]

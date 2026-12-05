@@ -4,4 +4,9 @@
     <Description>Event catalog and campaign view of the canonical Oagents marketing sample.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Names the events' types, which the agents and every client of theirs register: Orleans-free, as the contracts are. -->
+    <ProjectReference Include="..\..\..\..\src\Oagents.Abstractions\Oagents.Abstractions.csproj" />
+  </ItemGroup>
+
 </Project>
