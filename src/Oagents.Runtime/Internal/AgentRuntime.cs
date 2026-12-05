@@ -42,6 +42,7 @@ internal sealed class AgentRuntime
 
         ClusterName = value.ClusterName;
         EventTypes = new EventTypeMap(value.EventTypes);
+        Requests = new RequestTypeMap(value.RequestTypes, EventTypes, value.TopicOf);
         Routing = routing;
         Resolver = resolver;
         Time = time;
@@ -57,6 +58,9 @@ internal sealed class AgentRuntime
     public string ClientSource { get; }
 
     public EventTypeMap EventTypes { get; }
+
+    /// <summary>The registered request types, which agents ask, and answer.</summary>
+    public RequestTypeMap Requests { get; }
 
     /// <summary>The process's routing table, which publishing reads, and calls no grain.</summary>
     public RoutingTables Routing { get; }
@@ -90,6 +94,15 @@ internal sealed class AgentRuntime
 
     /// <summary>Whether an event type's events are published best effort, through the ephemeral transport.</summary>
     public bool IsEphemeral(string eventType) => _options.IsEphemeral(eventType);
+
+    /// <summary>Whether an agent type answers requests of a type while it handles an event.</summary>
+    public bool Interleaves(string agentType, string requestType) => _options.Interleaves(agentType, requestType);
+
+    /// <summary>Why an event can't be published nor sent, if its type is a request type, which agents ask; or <see langword="null"/>.</summary>
+    public string? RequestError(AgentEvent @event) =>
+        Requests.IsRequest(@event.Type)
+            ? $"Event '{@event.Id}' from '{@event.Source}' is of request type '{@event.Type}', which agents ask with AskAsync, never publish nor send: publish an event of a type of its own."
+            : null;
 
     /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
     public AgentEvent CreateEvent<T>(T payload, string source, string? subject)

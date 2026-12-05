@@ -30,4 +30,16 @@ internal static partial class DispatchLog
         Level = LogLevel.Error,
         Message = "Agent {Agent} couldn't commit its turn for event {EventId} from {Source} of type {EventType}, so the runtime restarts the agent to discard the turn, and then dead-letters the event.")]
     public static partial void CommitFailed(ILogger logger, Exception exception, AgentId agent, string eventId, string source, string eventType);
+
+    [LoggerMessage(
+        EventId = 1005,
+        Level = LogLevel.Warning,
+        Message = "Agent {Agent} failed to answer request {RequestId} from {Source} of type {RequestType}: the asker gets an AgentRequestException with the exception's type and message.")]
+    public static partial void RequestFailed(ILogger logger, Exception exception, AgentId agent, string requestId, string source, string requestType);
+
+    [LoggerMessage(
+        EventId = 1006,
+        Level = LogLevel.Error,
+        Message = "Agent {Agent}'s handler of request {RequestId} from {Source} of type {RequestType} didn't return within a deadline after the request gave up on it, as it didn't stop when cancelled: the runtime restarts the agent, which only a restart frees from it.")]
+    public static partial void RequestHandlerStuck(ILogger logger, AgentId agent, string requestId, string source, string requestType);
 }

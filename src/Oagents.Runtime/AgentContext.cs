@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Oagents.Runtime;
+using Orleans.Configuration;
 using Orleans.Durable.Journaling;
 using Orleans.Durable.Messaging;
 using Orleans.Durable.Messaging.Configuration;
@@ -31,9 +33,23 @@ namespace Oagents;
 /// <see cref="RetryPolicy"/> says, and handles the agent's other events meanwhile. Once the attempts run out, or at once
 /// for a <see cref="PermanentFailureException"/>, it dead-letters the event, where <see cref="IDeadLetters"/> finds it.
 /// </para>
+/// <para>
+/// The agent answers requests (<see cref="IHandleRequest{TRequest, TResponse}"/>) between its events' turns: a request waits
+/// for the handler that runs to return, unless the agent type interleaves its type (<see cref="InterleaveAttribute"/>), and
+/// gives up a little before Orleans' response timeout, <c>SiloMessagingOptions.ResponseTimeout</c>, or when the silo stops.
+/// A request handler only reads: changing the agent's state or staging events throws. One that doesn't stop when its
+/// request gives up keeps the agent's turn until it returns, and the runtime restarts the agent if it doesn't return
+/// within another deadline.
+/// </para>
 /// </remarks>
 public sealed class AgentContext
 {
+    /// <summary>The most requests that wait for the agent's turn at once: those beyond it aren't answered.</summary>
+    internal const int MaxWaitingRequests = 1000;
+
+    /// <summary>The most interleaved requests that run at once: those beyond it aren't answered.</summary>
+    internal const int MaxInterleavedRequests = 100;
+
     private readonly AgentRuntime _runtime;
     private readonly IOutbox _outbox;
     private readonly GrainId _grainId;
@@ -41,6 +57,23 @@ public sealed class AgentContext
     private readonly SentEvents _sent;
     private readonly OrderedStreams _ordering;
     private readonly IEphemeralOutbox? _ephemeral;
+    private readonly IGrainContext _grain;
+    private readonly IGrainFactory _grains;
+
+    // An event's turn, or a request's, holds the gate: so the agent's requests see each turn's state whole, as it ends.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeSpan _deadline;
+    private readonly CancellationToken _stopping;
+
+    // Cancelled when the agent restarts to be rid of a request handler that doesn't return: its requests stop waiting.
+    private readonly CancellationTokenSource _restarting = new();
+    private int _waiting;
+
+    // The interleaved requests whose handlers run, which a continuation on the thread pool counts down.
+    private int _interleaving;
+
+    // Why the agent doesn't answer requests: a turn failed, and the inbox restarts the agent to discard the turn's changes.
+    private string? _fence;
     private AgentTurn? _turn;
 
     internal AgentContext(IServiceProvider services)
@@ -55,6 +88,10 @@ public sealed class AgentContext
 
         Id = id;
         _grainId = grain.GrainId;
+        _grain = grain;
+        _grains = services.GetRequiredService<IGrainFactory>();
+        _deadline = DeadlineOf(services.GetRequiredService<IOptions<SiloMessagingOptions>>().Value.ResponseTimeout);
+        _stopping = services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
         _failures = services.GetRequiredService<ContainedFailures>();
         Source = id.ToSource(_runtime.ClusterName);
         State = new AgentState(services.GetRequiredService<IDurableStateManager>(), services.GetRequiredService<JournalValues>());
@@ -93,9 +130,11 @@ public sealed class AgentContext
                 return Task.CompletedTask;
             });
 
-        // As durable messaging installs its own, so that IDeadLetters reaches the agent's dead letters through it.
+        // As durable messaging installs its own, so that IDeadLetters reaches the agent's dead letters through it, and asks
+        // reach the agent's request handlers.
         grain.SetComponent<IDeadLettersExtension>(new DeadLettersExtension(
             this, grain.GrainId, services.GetRequiredService<IMessagingDiagnostics>(), _outbox, _sent, _ordering, state));
+        grain.SetComponent<IAgentRequestsExtension>(new AgentRequestsExtension(this));
     }
 
     /// <summary>Gets the agent's id.</summary>
@@ -158,8 +197,16 @@ public sealed class AgentContext
     /// <exception cref="InvalidOperationException">The agent isn't handling an event.</exception>
     public void Schedule(AgentEvent @event, DateTimeOffset at) => CurrentTurn.Schedule(@event, at);
 
-    private AgentTurn CurrentTurn => _turn ?? throw new InvalidOperationException(
-        $"Agent '{Id}' isn't handling an event: an agent stages events only in a handler, which commits them with its state.");
+    private AgentTurn CurrentTurn
+    {
+        get
+        {
+            // A request that interleaves with a handler runs while the handler's turn is current.
+            CheckNotAnswering();
+            return _turn ?? throw new InvalidOperationException(
+                $"Agent '{Id}' isn't handling an event: an agent stages events only in a handler, which commits them with its state.");
+        }
+    }
 
     internal AgentRuntime Runtime => _runtime;
 
@@ -168,12 +215,318 @@ public sealed class AgentContext
     /// <summary>Gets the events the agent sent other agents that aren't delivered yet.</summary>
     internal SentEvents Sent => _sent;
 
+    /// <summary>Gets how many requests wait for the agent's turn.</summary>
+    internal int Waiting => _waiting;
+
+    /// <summary>Gets how many interleaved requests' handlers run.</summary>
+    internal int Interleaving => Volatile.Read(ref _interleaving);
+
+    /// <summary>Gets whether a turn failed, so that the agent answers no request until the inbox restarts it.</summary>
+    internal bool Fenced => _fence is not null;
+
+    /// <summary>Throws in a request handler's flow, which only reads.</summary>
+    /// <exception cref="InvalidOperationException">The current flow answers a request.</exception>
+    internal void CheckNotAnswering()
+    {
+        if (State.Changes.Answering)
+        {
+            throw new InvalidOperationException($"Agent '{Id}' is answering a request, which only reads: the agent's event handlers stage events.");
+        }
+    }
+
     /// <summary>
-    /// Handles one event from the inbox, and stages its outcome: the turn's events and the delivery's completion, or, if the
-    /// handler throws, the delivery's completion and a copy of it that retries the event later, or a dead letter. An event of
-    /// an ordered topic that came early is held instead, and one that came late is dead-lettered.
+    /// Handles one event from the inbox, in a turn of its own, and stages its outcome: the turn's events and the delivery's
+    /// completion, or, if the handler throws, the delivery's completion and a copy of it that retries the event later, or a
+    /// dead letter. An event of an ordered topic that came early is held instead, and one that came late is dead-lettered.
     /// </summary>
     internal async ValueTask HandleAsync(IInboxHandlerContext inbox, object agent, CancellationToken cancellationToken)
+    {
+        var delivery = new Delivery(inbox);
+        var entered = false;
+        try
+        {
+            await _gate.WaitAsync(cancellationToken);
+            entered = true;
+            await AdmitAsync(delivery, agent, cancellationToken);
+        }
+        catch (Exception) when (!delivery.Ended)
+        {
+            // A delivery that ends without an outcome fails the inbox, which restarts the agent from its journal: until then,
+            // its state can hold the turn's changes, so it answers no request, fenced before the requests that wait go on.
+            _fence ??= $"Agent '{Id}' is recovering from a failed turn: ask again.";
+            throw;
+        }
+        finally
+        {
+            if (entered)
+            {
+                _gate.Release();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Answers a request, in a turn of its own, after the handler that runs returns, unless the agent type interleaves the
+    /// request's type; or says why the agent couldn't. The request gives up at its deadline: when its asker cancels it, when
+    /// the silo stops, or a little before Orleans' response timeout, so that the asker hears why rather than timing out.
+    /// </summary>
+    internal async Task<AgentAnswer> AnswerAsync(byte[] message, CancellationToken cancellationToken)
+    {
+        var started = _runtime.Time.GetTimestamp();
+        RequestType? requestType = null;
+        AgentAnswer? answer = null;
+        try
+        {
+            AgentEvent request;
+            try
+            {
+                request = AgentEventProtobufFormat.Deserialize(message);
+            }
+            catch (FormatException exception)
+            {
+                return answer = AgentAnswer.Not(
+                    AgentAnswerKind.Unreadable, $"Agent '{Id}' got a request that isn't an event in the CloudEvents protobuf format: {exception.Message}");
+            }
+
+            if (!_runtime.Requests.TryGet(request.Type, out requestType))
+            {
+                return answer = AgentAnswer.Not(
+                    AgentAnswerKind.Unreadable,
+                    $"Agent '{Id}' got request '{request.Id}' from '{request.Source}' of type '{request.Type}', which isn't a request type where the agent runs: register it in the agent's silos as in the asker's process.");
+            }
+
+            if (_grain.GrainInstance is not { } agent)
+            {
+                return answer = AgentAnswer.Not(AgentAnswerKind.Unavailable, $"Agent '{Id}' has no instance to answer request '{request.Id}': ask again.");
+            }
+
+            if (!requestType.CanAnswer(agent))
+            {
+                return answer = AgentAnswer.Not(
+                    AgentAnswerKind.NoHandler,
+                    $"Agent '{Id}' has no handler for request '{request.Id}' of type '{request.Type}': its class doesn't implement IHandleRequest<{requestType.PayloadType.Name}, {requestType.ResponseType.Name}>.");
+            }
+
+            object payload;
+            try
+            {
+                payload = requestType.Event.Decode(request);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return answer = AgentAnswer.Not(
+                    AgentAnswerKind.Unreadable, $"Request '{request.Id}' from '{request.Source}' has a payload that isn't a {requestType.PayloadType.Name}: {exception.Message}");
+            }
+
+            return answer = await AnswerInTurnAsync(agent, request, requestType, payload, cancellationToken);
+        }
+        finally
+        {
+            var outcome = answer?.Kind switch
+            {
+                AgentAnswerKind.Answered => "answered",
+                AgentAnswerKind.NoHandler => "no_handler",
+                AgentAnswerKind.Unreadable => "unreadable",
+                AgentAnswerKind.Unavailable => "unavailable",
+                null when cancellationToken.IsCancellationRequested => "cancelled",
+                _ => "failed",
+            };
+            _runtime.Instruments.Answered(Id.Type, requestType?.Name, outcome, _runtime.Time.GetElapsedTime(started));
+        }
+    }
+
+    /// <summary>Asks another agent, from a handler of the agent's events or requests: caused by the event or the request.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// <typeparamref name="TRequest"/> isn't a request type with <typeparamref name="TResponse"/> as its response, or the
+    /// target is the agent itself.
+    /// </exception>
+    internal async ValueTask<TResponse> AskAsync<TRequest, TResponse>(
+        AgentId target, TRequest request, AgentEvent cause, CancellationToken handling, CancellationToken cancellationToken)
+        where TRequest : notnull
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var requestType = _runtime.Requests.Get<TRequest, TResponse>();
+        if (target == Id)
+        {
+            throw new InvalidOperationException(
+                $"Agent '{Id}' can't ask itself: it reads its own state, and a request waits for the turn that its handler holds.");
+        }
+
+        var asked = EventEnvelopes.CausedBy(_runtime.CreateEvent(request, Source, subject: null), cause);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(handling, cancellationToken);
+        return await Asks.AskAsync(_grains, _runtime, target, asked, requestType, linked.Token);
+    }
+
+    // Nine tenths of Orleans' response timeout, within which the asker expects the answer: none, if it has none.
+    private static TimeSpan DeadlineOf(TimeSpan responseTimeout) =>
+        responseTimeout > TimeSpan.Zero && responseTimeout < TimeSpan.FromMilliseconds(int.MaxValue) ? responseTimeout * 0.9 : Timeout.InfiniteTimeSpan;
+
+    private async Task<AgentAnswer> AnswerInTurnAsync(object agent, AgentEvent request, RequestType requestType, object payload, CancellationToken cancellationToken)
+    {
+        // The request's own token, which its handler sees: its asker cancelling it, the silo stopping or the agent restarting,
+        // or its deadline.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopping, _restarting.Token);
+        if (_deadline != Timeout.InfiniteTimeSpan)
+        {
+            deadline.CancelAfter(_deadline);
+        }
+
+        var interleaves = _runtime.Interleaves(Id.Type, requestType.Name);
+        var entered = false;
+        var handedOver = false;
+        try
+        {
+            if (interleaves)
+            {
+                if (Volatile.Read(ref _interleaving) >= MaxInterleavedRequests)
+                {
+                    return AgentAnswer.Not(AgentAnswerKind.Unavailable, $"Agent '{Id}' runs {MaxInterleavedRequests} interleaved requests already: ask again later.");
+                }
+            }
+            else
+            {
+                if (_waiting >= MaxWaitingRequests)
+                {
+                    return AgentAnswer.Not(AgentAnswerKind.Unavailable, $"Agent '{Id}' has {_waiting} requests waiting for its turn already: ask again later.");
+                }
+
+                var waiting = _runtime.Time.GetTimestamp();
+                _waiting++;
+                try
+                {
+                    await _gate.WaitAsync(deadline.Token);
+                    entered = true;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    return NotInTime(request, waiting: true);
+                }
+                finally
+                {
+                    _waiting--;
+                    _runtime.Instruments.RequestWait(Id.Type, requestType.Name, _runtime.Time.GetElapsedTime(waiting));
+                }
+            }
+
+            // A turn failed while the request waited: its handler would read the turn's changes, which the restart discards.
+            if (_fence is { } fence)
+            {
+                return AgentAnswer.Not(AgentAnswerKind.Unavailable, fence);
+            }
+
+            var answering = AnswerReadOnlyAsync(requestType, agent, payload, new AgentRequest(this, request, deadline.Token)).AsTask();
+            if (interleaves)
+            {
+                Interlocked.Increment(ref _interleaving);
+                _ = answering.ContinueWith(
+                    _ => Interlocked.Decrement(ref _interleaving),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+
+            byte[] response;
+            try
+            {
+                response = await answering.WaitAsync(deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                return NotInTime(request, waiting: false);
+            }
+            catch (Exception) when (_fence is { } failing && !cancellationToken.IsCancellationRequested)
+            {
+                // A handler that interleaves can fail on what a failed turn left, or as the agent restarts: no fault of its own.
+                return AgentAnswer.Not(AgentAnswerKind.Unavailable, failing);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                DispatchLog.RequestFailed(Logger, exception, Id, request.Id, request.Source, request.Type);
+                return AgentAnswer.Not(
+                    AgentAnswerKind.Failed,
+                    $"Agent '{Id}' failed to answer request '{request.Id}' of type '{request.Type}': {exception.GetType().FullName}: {exception.Message}");
+            }
+            finally
+            {
+                if (!answering.IsCompleted)
+                {
+                    handedOver = entered;
+                    _ = RunOnAsync(answering, request, requestType.Name, entered);
+                }
+            }
+
+            // For a request that interleaves, a turn can fail while it runs, and leave changes in the state that the restart
+            // discards: the answer could have read them.
+            return _fence is { } failed ? AgentAnswer.Not(AgentAnswerKind.Unavailable, failed) : AgentAnswer.Of(response);
+        }
+        finally
+        {
+            if (entered && !handedOver)
+            {
+                _gate.Release();
+            }
+        }
+    }
+
+    // A handler that runs on after its request gave up on it, as it hadn't stopped when cancelled. It keeps the agent's turn,
+    // if it had it, until it returns, so the agent's next turns and requests wait for it, as for a handler of its events. If
+    // it doesn't return within another deadline, only a restart frees the agent from it.
+    private async Task RunOnAsync(Task answering, AgentEvent request, string requestType, bool turn)
+    {
+        _runtime.Instruments.Overdue(Id.Type, requestType, 1);
+        try
+        {
+            await (_deadline == Timeout.InfiniteTimeSpan ? answering : answering.WaitAsync(_deadline));
+        }
+        catch (TimeoutException) when (!answering.IsCompleted)
+        {
+            Restart(request);
+            return;
+        }
+        catch (Exception)
+        {
+            // It failed after its request gave up on it: no one awaits it any more.
+        }
+        finally
+        {
+            _runtime.Instruments.Overdue(Id.Type, requestType, -1);
+        }
+
+        if (turn)
+        {
+            _gate.Release();
+        }
+    }
+
+    // Restarts the agent, which only a restart frees from a handler that doesn't return: the requests that wait for its turn
+    // stop waiting, and the next activation recovers from the journal, which the handler, only reading, never changed.
+    private void Restart(AgentEvent request)
+    {
+        _fence ??= $"Agent '{Id}' is restarting, since the handler of request '{request.Id}' didn't return after the request gave up on it: ask again.";
+        DispatchLog.RequestHandlerStuck(Logger, Id, request.Id, request.Source, request.Type);
+        _restarting.Cancel();
+        _grain.Deactivate(new DeactivationReason(
+            DeactivationReasonCode.ApplicationError,
+            $"The handler of request '{request.Id}' of agent '{Id}' didn't return after the request gave up on it."));
+    }
+
+    // In an async method of its own, whose flow the answering ends with: what the request handler runs, it runs answering.
+    private async ValueTask<byte[]> AnswerReadOnlyAsync(RequestType requestType, object agent, object payload, AgentRequestContext context)
+    {
+        State.Changes.Answering = true;
+        return await requestType.AnswerAsync(agent, payload, context);
+    }
+
+    private AgentAnswer NotInTime(AgentEvent request, bool waiting) => AgentAnswer.Not(
+        AgentAnswerKind.Unavailable,
+        _fence ?? (_stopping.IsCancellationRequested
+            ? $"Agent '{Id}' is stopping, so it didn't answer request '{request.Id}': ask again."
+            : waiting
+                ? $"Agent '{Id}' didn't get a turn for request '{request.Id}' within {_deadline}, while its handlers ran: ask again later."
+                : $"Agent '{Id}' didn't answer request '{request.Id}' within {_deadline}."));
+
+    // Admits an event to the agent: ordered topics' events in their order.
+    private async ValueTask AdmitAsync(IInboxHandlerContext inbox, object agent, CancellationToken cancellationToken)
     {
         switch (_ordering.Admit(inbox.Message, out var sender, out var sequence))
         {
@@ -365,4 +718,24 @@ public sealed class AgentContext
 
     // A delivery's place in an ordered topic: its sender, and its number in the sender's sequence.
     private readonly record struct Order(string Sender, long Sequence);
+
+    // The inbox's delivery, which knows whether it has its outcome: the inbox fails if it ends without one.
+    private sealed class Delivery(IInboxHandlerContext inbox) : IInboxHandlerContext
+    {
+        public bool Ended { get; private set; }
+
+        public InboxMessage Message => inbox.Message;
+
+        public void Complete()
+        {
+            inbox.Complete();
+            Ended = true;
+        }
+
+        public void Fail(string reason)
+        {
+            inbox.Fail(reason);
+            Ended = true;
+        }
+    }
 }

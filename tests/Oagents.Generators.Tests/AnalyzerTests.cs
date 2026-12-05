@@ -517,6 +517,83 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    public async Task OAG0019_AnInterleaveThatInterleavesNoRequests()
+    {
+        var reported = await Analyze("""
+            [EventType("com.contoso.orders.status.requested.v1")]
+            public sealed record GetStatus(string OrderId);
+
+            // No [EventType] names its request type.
+            public sealed record GetTotal(string OrderId);
+
+            [Agent("orders")]
+            public sealed class OrdersAgent(AgentContext context)
+                : Agent(context), IHandle<OrderPlaced>, IHandleRequest<GetStatus, string>, IHandleRequest<GetTotal, decimal>
+            {
+                [Interleave]
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+
+                [Interleave]
+                public ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+
+                [Interleave]
+                public ValueTask<decimal> HandleAsync(GetTotal request, AgentRequestContext context) => default;
+
+                [Interleave]
+                public string Describe() => "orders";
+            }
+
+            public sealed class NotAnAgent : IHandleRequest<GetStatus, string>
+            {
+                [Interleave]
+                public ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+
+            // Not reported: an abstract agent's implementation, its override, and an explicit implementation.
+            public abstract class StatusBase(AgentContext context) : Agent(context), IHandleRequest<GetStatus, string>
+            {
+                [Interleave]
+                public abstract ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context);
+            }
+
+            [Agent("status")]
+            public sealed class StatusAgent(AgentContext context) : StatusBase(context)
+            {
+                [Interleave]
+                public override ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+
+            [Agent("explicit")]
+            public sealed class ExplicitAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, string>
+            {
+                [Interleave]
+                ValueTask<string> IHandleRequest<GetStatus, string>.HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0019", "Interleave"), ("OAG0019", "Interleave"), ("OAG0019", "Interleave"), ("OAG0019", "Interleave")], Generation.At(reported));
+        Assert.All(reported, diagnostic => Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity));
+        Assert.Collection(
+            reported,
+            diagnostic => Assert.StartsWith(
+                "[Interleave] on 'Contoso.Tests.OrdersAgent.HandleAsync(Contoso.Tests.OrderPlaced, Oagents.EventContext)' interleaves no requests, since it doesn't answer requests:",
+                diagnostic.GetMessage(),
+                StringComparison.Ordinal),
+            diagnostic => Assert.StartsWith(
+                "[Interleave] on 'Contoso.Tests.OrdersAgent.HandleAsync(Contoso.Tests.GetTotal, Oagents.AgentRequestContext)' interleaves no requests, since its request, 'Contoso.Tests.GetTotal', has no [EventType]",
+                diagnostic.GetMessage(),
+                StringComparison.Ordinal),
+            diagnostic => Assert.StartsWith(
+                "[Interleave] on 'Contoso.Tests.OrdersAgent.Describe()' interleaves no requests, since it doesn't answer requests:",
+                diagnostic.GetMessage(),
+                StringComparison.Ordinal),
+            diagnostic => Assert.StartsWith(
+                "[Interleave] on 'Contoso.Tests.NotAnAgent.HandleAsync(Contoso.Tests.GetStatus, Oagents.AgentRequestContext)' interleaves no requests, since it doesn't answer requests:",
+                diagnostic.GetMessage(),
+                StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AttributesThatTakeArraysDontStopTheAnalyzers()
     {
         var compilation = Compile("""

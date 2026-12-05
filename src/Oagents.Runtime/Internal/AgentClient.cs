@@ -8,7 +8,8 @@ namespace Oagents.Runtime;
 /// while the inbox is full, until the caller cancels, and a few times when the call fails, as while the agent's silo goes
 /// away or the agent restarts; so does a caller that retries with the same event. An event of a stream topic goes to the
 /// stream instead, and its publish returns once the stream has it; and one of an ephemeral topic to the ephemeral transport,
-/// whose publish returns once the transport has taken it. Watches are the ephemeral transport's.
+/// whose publish returns once the transport has taken it. Watches are the ephemeral transport's. Asks call the agent once,
+/// and aren't retried.
 /// </summary>
 internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : IAgentClient
 {
@@ -22,6 +23,7 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     public ValueTask PublishAsync(AgentEvent @event, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        CheckNotRequest(@event);
         if (runtime.IsEphemeral(@event.Type))
         {
             return PublishEphemeralAsync(@event, cancellationToken);
@@ -53,15 +55,20 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     public ValueTask SendAsync(AgentId target, AgentEvent @event, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        CheckNotRequest(@event);
         return DeliverAsync(target, @event, cancellationToken);
     }
 
     public ValueTask SendAsync<TEvent>(AgentId target, TEvent @event, CancellationToken cancellationToken = default)
         where TEvent : notnull => SendAsync(target, runtime.CreateEvent(@event, runtime.ClientSource, subject: null), cancellationToken);
 
-    public ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
-        where TRequest : notnull =>
-        throw new NotSupportedException("Agents don't answer requests yet: asking arrives with direct calls between agents.");
+    public async ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : notnull
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var requestType = runtime.Requests.Get<TRequest, TResponse>();
+        return await Asks.AskAsync(grains, runtime, target, runtime.CreateEvent(request, runtime.ClientSource, subject: null), requestType, cancellationToken);
+    }
 
     public ValueTask<IEventWatch> WatchAsync(string eventType, CancellationToken cancellationToken = default)
     {
@@ -82,6 +89,14 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
         }
 
         return Ephemeral.WatchAsync(eventType, cancellationToken);
+    }
+
+    private void CheckNotRequest(AgentEvent @event)
+    {
+        if (runtime.RequestError(@event) is { } error)
+        {
+            throw new ArgumentException(error, nameof(@event));
+        }
     }
 
     private IEphemeralTransport Ephemeral => runtime.Ephemeral ?? throw new InvalidOperationException(

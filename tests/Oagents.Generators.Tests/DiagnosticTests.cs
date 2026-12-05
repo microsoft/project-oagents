@@ -257,6 +257,188 @@ public sealed class DiagnosticTests
         Assert.Contains("Contract<global::Contoso.Tests.OrderShipped>(global::Contoso.Tests.OtherJsonContext.Default)", generated.Source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void OAG0017_ARequestTypeWithoutAJsonContractForItsResponse()
+    {
+        var generated = Generate($$"""
+            {{Status}}
+
+            // Listed in no context, in its own assembly or the request's.
+            public sealed record OrderTotal(decimal Amount);
+
+            [Agent("orders")]
+            public sealed class OrdersAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, OrderTotal>
+            {
+                public ValueTask<OrderTotal> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+
+            // Registered in code, where the warning is suppressed.
+            #pragma warning disable OAG0017
+            [Agent("audit")]
+            public sealed class AuditAgent(AgentContext context) : Agent(context), IHandleRequest<GetHistory, OrderTotal>
+            #pragma warning restore OAG0017
+            {
+                public ValueTask<OrderTotal> HandleAsync(GetHistory request, AgentRequestContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0017", "OrdersAgent"), ("OAG0017", "AuditAgent")], generated.Diagnostics);
+        Assert.All(generated.Result.Diagnostics, diagnostic => Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity));
+        Assert.Equal([false, true], generated.Reported.Select(diagnostic => diagnostic.IsSuppressed));
+        Assert.Contains("Request type 'Contoso.Tests.GetStatus' isn't registered, since no JSON context that this assembly can use lists its response 'Contoso.Tests.OrderTotal'", generated.Result.Diagnostics[0].GetMessage(), StringComparison.Ordinal);
+        Assert.DoesNotContain("options.AddRequestType", generated.Source, StringComparison.Ordinal);
+        Assert.Contains("com.contoso.orders.status.requested.v1", generated.Source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OAG0018_ARequestTypeWithMoreThanOneJsonContractForItsResponse()
+    {
+        var generated = Generate($$"""
+            {{Status}}
+
+            public sealed record OrderTotal(decimal Amount);
+
+            [JsonSerializable(typeof(OrderTotal))]
+            public sealed partial class TotalsJsonContext() : JsonSerializerContext(null)
+            {
+                public static TotalsJsonContext Default { get; } = new();
+
+                public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+                protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+
+            [JsonSerializable(typeof(OrderTotal))]
+            public sealed partial class ReportsJsonContext() : JsonSerializerContext(null)
+            {
+                public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+                protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+
+            [Agent("orders")]
+            public sealed class OrdersAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, OrderTotal>
+            {
+                public ValueTask<OrderTotal> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+
+            // Not reported: both contexts list the request, but its [EventType] names the one of its contract, which lists the
+            // response too.
+            [EventType("com.contoso.orders.total.requested.v1", JsonContext = typeof(TotalsJsonContext))]
+            public sealed record GetTotal(string OrderId);
+
+            [JsonSerializable(typeof(GetTotal))]
+            public sealed partial class TotalsJsonContext;
+
+            [JsonSerializable(typeof(GetTotal))]
+            public sealed partial class ReportsJsonContext;
+
+            [Agent("totals")]
+            public sealed class TotalsAgent(AgentContext context) : Agent(context), IHandleRequest<GetTotal, OrderTotal>
+            {
+                public ValueTask<OrderTotal> HandleAsync(GetTotal request, AgentRequestContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0018", "OrdersAgent")], generated.Diagnostics);
+        Assert.Equal(DiagnosticSeverity.Warning, generated.Result.Diagnostics[0].Severity);
+        Assert.Contains("'Contoso.Tests.ReportsJsonContext', 'Contoso.Tests.TotalsJsonContext'", generated.Result.Diagnostics[0].GetMessage(), StringComparison.Ordinal);
+        Assert.DoesNotContain("options.AddRequestType<global::Contoso.Tests.GetStatus", generated.Source, StringComparison.Ordinal);
+        Assert.Contains(
+            "options.AddRequestType<global::Contoso.Tests.GetTotal, global::Contoso.Tests.OrderTotal>(Contract<global::Contoso.Tests.OrderTotal>(global::Contoso.Tests.TotalsJsonContext.Default));",
+            generated.Source,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OAG0020_ARequestTypeAnsweredWithMoreThanOneResponseType()
+    {
+        var generated = Generate($$"""
+            {{Status}}
+
+            [Agent("orders")]
+            public sealed class OrdersAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, string>
+            {
+                public ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+
+            [Agent("audit")]
+            public sealed class AuditAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, bool>, IHandleRequest<GetHistory, string>
+            {
+                public ValueTask<bool> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+
+                public ValueTask<string> HandleAsync(GetHistory request, AgentRequestContext context) => default;
+            }
+
+            // Not reported: a string that may be null is a string, and a tuple's names don't make it another type.
+            [Agent("archive")]
+            public sealed class ArchiveAgent(AgentContext context) : Agent(context), IHandleRequest<GetHistory, string?>
+            {
+                public ValueTask<string?> HandleAsync(GetHistory request, AgentRequestContext context) => default;
+            }
+
+            [EventType("com.contoso.orders.counts.requested.v1")]
+            public sealed record GetCounts;
+
+            [JsonSerializable(typeof(GetCounts))]
+            [JsonSerializable(typeof((int, int)))]
+            public sealed class CountsJsonContext() : JsonSerializerContext(null)
+            {
+                public static CountsJsonContext Default { get; } = new();
+
+                public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+                protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+
+            [Agent("counts")]
+            public sealed class CountsAgent(AgentContext context) : Agent(context), IHandleRequest<GetCounts, (int Open, int Closed)>
+            {
+                public ValueTask<(int Open, int Closed)> HandleAsync(GetCounts request, AgentRequestContext context) => default;
+            }
+
+            [Agent("tallies")]
+            public sealed class TalliesAgent(AgentContext context) : Agent(context), IHandleRequest<GetCounts, (int, int)>
+            {
+                public ValueTask<(int, int)> HandleAsync(GetCounts request, AgentRequestContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0020", "OrdersAgent"), ("OAG0020", "AuditAgent")], generated.Diagnostics);
+        Assert.All(generated.Result.Diagnostics, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
+        Assert.Contains("Request type 'Contoso.Tests.GetStatus' is answered with more than one response type, 'bool', 'string'", generated.Result.Diagnostics[0].GetMessage(), StringComparison.Ordinal);
+
+        // The other request types are registered, each with one response type.
+        Assert.DoesNotContain("options.AddRequestType<global::Contoso.Tests.GetStatus", generated.Source, StringComparison.Ordinal);
+        Assert.Contains("options.AddRequestType<global::Contoso.Tests.GetHistory, string>(Contract<string>(global::Contoso.Tests.StatusJsonContext.Default));", generated.Source, StringComparison.Ordinal);
+        Assert.Contains(
+            "options.AddRequestType<global::Contoso.Tests.GetCounts, (int Open, int Closed)>(Contract<(int Open, int Closed)>(global::Contoso.Tests.CountsJsonContext.Default));",
+            generated.Source,
+            StringComparison.Ordinal);
+        Assert.Empty(generated.Errors);
+    }
+
+    // Two request types, and a context that lists them with the string that answers them.
+    private const string Status = """
+        [EventType("com.contoso.orders.status.requested.v1")]
+        public sealed record GetStatus(string OrderId);
+
+        [EventType("com.contoso.orders.history.requested.v1")]
+        public sealed record GetHistory(string OrderId);
+
+        [JsonSerializable(typeof(GetStatus))]
+        [JsonSerializable(typeof(GetHistory))]
+        [JsonSerializable(typeof(string))]
+        public sealed class StatusJsonContext() : JsonSerializerContext(null)
+        {
+            public static StatusJsonContext Default { get; } = new();
+
+            public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+            protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+        }
+        """;
+
     // Compiles the declarations with the orders' payload and context, and runs the generator on them.
     private static Generated Generate(string declarations) =>
         Generation.Run(Generation.Compile("Contoso.Tests", $"""

@@ -76,6 +76,61 @@ public sealed class GeneratedCodeTests
     }
 
     [Fact]
+    public void TheRegistrationsAddTheRequestTypesWithTheirResponsesContractsAndTheirInterleaving()
+    {
+        var assembly = Load("""
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [EventType("com.contoso.orders.status.requested.v1")]
+            public sealed record GetStatus(string OrderId);
+
+            public sealed record OrderStatus(string State);
+
+            [EventType("com.contoso.orders.total.requested.v1")]
+            public sealed record GetTotal(string OrderId);
+
+            [Agent("orders")]
+            public sealed class OrdersAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, OrderStatus>, IHandleRequest<GetTotal, decimal?>
+            {
+                [Interleave]
+                public ValueTask<OrderStatus> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+
+                public ValueTask<decimal?> HandleAsync(GetTotal request, AgentRequestContext context) => default;
+            }
+
+            [JsonSerializable(typeof(GetStatus))]
+            [JsonSerializable(typeof(OrderStatus))]
+            [JsonSerializable(typeof(GetTotal))]
+            [JsonSerializable(typeof(decimal?))]
+            public sealed class OrdersJsonContext() : JsonSerializerContext(null)
+            {
+                private static readonly JsonSerializerOptions Reflected = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+
+                public static OrdersJsonContext Default { get; } = new();
+
+                public override JsonTypeInfo? GetTypeInfo(Type type) => Reflected.GetTypeInfo(type);
+
+                protected override JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+            """);
+
+        var options = new OagentsOptions().AddAssembly(assembly);
+
+        Assert.Equal(
+            [("GetStatus", "OrderStatus"), ("GetTotal", "Nullable`1")],
+            options.RequestTypes.Select(requestType => (requestType.PayloadType.Name, requestType.ResponseType.Name)));
+        Assert.True(options.Interleaves("orders", "com.contoso.orders.status.requested.v1"));
+        Assert.False(options.Interleaves("orders", "com.contoso.orders.total.requested.v1"));
+    }
+
+    [Fact]
     public void ARegistrationWhoseContextHasNoContractForItsPayloadFails()
     {
         var assembly = Load($$"""

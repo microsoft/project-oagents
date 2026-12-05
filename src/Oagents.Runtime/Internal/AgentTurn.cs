@@ -40,6 +40,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override void Publish(AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
+        Check(outgoing);
         if (agent.Runtime.IsEphemeral(outgoing.Type))
         {
             StageEphemeral(outgoing);
@@ -64,6 +65,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override void Send(AgentId target, AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
+        Check(outgoing);
         Stage([Message(target, outgoing), .. Tapped(outgoing)]);
     }
 
@@ -75,6 +77,9 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         ArgumentNullException.ThrowIfNull(outgoing);
         Send(agent.Id, outgoing with { DeliverAt = at });
     }
+
+    public override ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default) =>
+        agent.AskAsync<TRequest, TResponse>(target, request, @event, CancellationToken, cancellationToken);
 
     /// <summary>
     /// Stages the turn's events, after the handler returned: those for the agent itself in its own inbox, and the others with
@@ -126,17 +131,17 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         }
     }
 
-    // An event the runtime creates from a payload records what caused it, and carries over the context.
-    private AgentEvent CausedByThisEvent(AgentEvent outgoing) => outgoing with
+    private AgentEvent CausedByThisEvent(AgentEvent outgoing) => EventEnvelopes.CausedBy(outgoing, @event);
+
+    // A request handler that kept this turn, which interleaved with it, stages nothing; and a request type's events are asked.
+    private void Check(AgentEvent outgoing)
     {
-        CausationId = @event.Id,
-        CorrelationId = @event.CorrelationId ?? @event.Id,
-        TenantId = @event.TenantId,
-        SessionId = @event.SessionId,
-        Actor = @event.Actor,
-        TraceParent = @event.TraceParent,
-        TraceState = @event.TraceState,
-    };
+        agent.CheckNotAnswering();
+        if (agent.Runtime.RequestError(outgoing) is { } error)
+        {
+            throw new StagingException(error);
+        }
+    }
 
     // An event of an ephemeral topic isn't journaled, so it's written now, as its transport carries it: then it goes as it was,
     // whatever becomes of the memory that its data was given in. It has no identity checks, since no journal keeps it.

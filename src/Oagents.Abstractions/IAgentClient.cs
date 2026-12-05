@@ -27,6 +27,7 @@ public interface IAgentClient
     /// A task that completes when the runtime has accepted the event; for an ephemeral topic's, when its transport has taken it,
     /// without waiting for anyone to have it.
     /// </returns>
+    /// <exception cref="ArgumentException">The event is of a request type, which agents ask.</exception>
     ValueTask PublishAsync(AgentEvent @event, CancellationToken cancellationToken = default);
 
     /// <summary>Publishes an event on its topic: the payload type's event type, and <paramref name="subject"/>.</summary>
@@ -35,6 +36,7 @@ public interface IAgentClient
     /// <param name="subject">The topic source, such as the campaign the event belongs to.</param>
     /// <param name="cancellationToken">A token that stops waiting for the runtime to accept the event.</param>
     /// <returns>A task that completes when the runtime has accepted the event.</returns>
+    /// <exception cref="ArgumentException">The payload type is a request type, which agents ask.</exception>
     ValueTask PublishAsync<TEvent>(TEvent @event, string subject, CancellationToken cancellationToken = default)
         where TEvent : notnull;
 
@@ -43,6 +45,7 @@ public interface IAgentClient
     /// <param name="event">The event, in its envelope.</param>
     /// <param name="cancellationToken">A token that stops waiting for the runtime to accept the event.</param>
     /// <returns>A task that completes when the runtime has accepted the event.</returns>
+    /// <exception cref="ArgumentException">The event is of a request type, which agents ask.</exception>
     ValueTask SendAsync(AgentId target, AgentEvent @event, CancellationToken cancellationToken = default);
 
     /// <summary>Sends an event to one agent.</summary>
@@ -51,16 +54,38 @@ public interface IAgentClient
     /// <param name="event">The payload.</param>
     /// <param name="cancellationToken">A token that stops waiting for the runtime to accept the event.</param>
     /// <returns>A task that completes when the runtime has accepted the event.</returns>
+    /// <exception cref="ArgumentException">The payload type is a request type, which agents ask.</exception>
     ValueTask SendAsync<TEvent>(AgentId target, TEvent @event, CancellationToken cancellationToken = default)
         where TEvent : notnull;
 
-    /// <summary>Asks an agent: a direct request that its <see cref="IHandleRequest{TRequest, TResponse}"/> answers.</summary>
-    /// <typeparam name="TRequest">The request's type.</typeparam>
+    /// <summary>
+    /// Asks an agent: a direct request that its <see cref="IHandleRequest{TRequest, TResponse}"/> answers, from the state as
+    /// its handled events left it. It isn't journaled, nor retried: it's answered at most once.
+    /// </summary>
+    /// <typeparam name="TRequest">The request's type: a payload type registered with an event type name, and its response type.</typeparam>
     /// <typeparam name="TResponse">The response's type.</typeparam>
     /// <param name="target">The agent.</param>
     /// <param name="request">The request.</param>
-    /// <param name="cancellationToken">A token that cancels the request.</param>
+    /// <param name="cancellationToken">A token that cancels the request, which the agent's handler sees.</param>
     /// <returns>The response.</returns>
+    /// <exception cref="AgentRequestException">The agent couldn't answer: <see cref="AgentRequestException.Failure"/> says why.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <typeparamref name="TRequest"/> isn't a request type with <typeparamref name="TResponse"/> as its response in this
+    /// process: the agents' assembly registers the request types they answer, where the process references it, and
+    /// <c>OagentsOptions.AddRequestType</c> does elsewhere.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// A request isn't ordered with the events sent before it: the agent may not have handled them yet. To read what an event
+    /// changed, ask until the answer shows it.
+    /// </para>
+    /// <para>
+    /// The request waits for the agent's turn, while a handler of its events runs, and gives up a little before Orleans'
+    /// response timeout, 30 seconds by default, with an <see cref="AgentRequestException"/> whose failure is
+    /// <see cref="AgentRequestFailure.Unavailable"/>. A call that gets no answer at all, as when the agent's silo goes away,
+    /// throws as Orleans does, such as <see cref="TimeoutException"/>.
+    /// </para>
+    /// </remarks>
     ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
         where TRequest : notnull;
 

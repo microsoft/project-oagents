@@ -12,7 +12,7 @@ namespace Oagents.Runtime;
 /// that made it, so the dispatcher retries a failed handler in place only if it changed nothing.
 /// </summary>
 /// <remarks>
-/// <para>An agent's state changes on its activation's scheduler, one turn or request at a time, so a plain count will do.</para>
+/// <para>An agent's state changes on its activation's scheduler, one turn at a time, so a plain count will do.</para>
 /// <para>
 /// A change counts once it begins, even if it then throws: a collection that changes item by item, as
 /// <see cref="IDurableList{T}.AddRange"/> does, can journal some items before an exception. A change that reports it changed
@@ -23,7 +23,27 @@ namespace Oagents.Runtime;
 /// </remarks>
 internal sealed class StateChanges
 {
+    // Set in the flow of a request handler, which reads state only: there, every change and staged event throws first.
+    private readonly AsyncLocal<bool> _answering = new();
+
     public long Count { get; private set; }
+
+    /// <summary>Gets or sets whether the current flow answers a request. Set it in an async method, whose flow it ends with.</summary>
+    public bool Answering
+    {
+        get => _answering.Value;
+        set => _answering.Value = value;
+    }
+
+    /// <summary>Throws before a change that a request handler makes, so that nothing it does reaches the journal.</summary>
+    /// <exception cref="InvalidOperationException">The current flow answers a request.</exception>
+    public void Check()
+    {
+        if (_answering.Value)
+        {
+            throw new InvalidOperationException("A request handler only reads the agent's state: the agent's event handlers change it.");
+        }
+    }
 
     public void Add() => Count++;
 
@@ -71,6 +91,7 @@ internal sealed class TrackedValue<T>(IDurableValue<T> inner, StateChanges chang
         {
             // A value that the journal can't write throws here, in its handler, before anything changes.
             check?.Invoke(value);
+            changes.Check();
             try
             {
                 inner.Value = value;
@@ -91,6 +112,7 @@ internal sealed class TrackedDictionary<TKey, TValue>(IDurableDictionary<TKey, T
         get => inner[key];
         set
         {
+            changes.Check();
             try
             {
                 inner[key] = value;
@@ -112,6 +134,7 @@ internal sealed class TrackedDictionary<TKey, TValue>(IDurableDictionary<TKey, T
 
     public void Add(TKey key, TValue value)
     {
+        changes.Check();
         try
         {
             inner.Add(key, value);
@@ -124,6 +147,7 @@ internal sealed class TrackedDictionary<TKey, TValue>(IDurableDictionary<TKey, T
 
     public void Add(KeyValuePair<TKey, TValue> item)
     {
+        changes.Check();
         try
         {
             inner.Add(item);
@@ -136,6 +160,7 @@ internal sealed class TrackedDictionary<TKey, TValue>(IDurableDictionary<TKey, T
 
     public void Clear()
     {
+        changes.Check();
         try
         {
             inner.Clear();
@@ -157,6 +182,7 @@ internal sealed class TrackedDictionary<TKey, TValue>(IDurableDictionary<TKey, T
     public bool Remove(TKey key)
     {
         var changed = true;
+        changes.Check();
         try
         {
             return changed = inner.Remove(key);
@@ -170,6 +196,7 @@ internal sealed class TrackedDictionary<TKey, TValue>(IDurableDictionary<TKey, T
     public bool Remove(KeyValuePair<TKey, TValue> item)
     {
         var changed = true;
+        changes.Check();
         try
         {
             return changed = inner.Remove(item);
@@ -192,6 +219,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
         get => inner[index];
         set
         {
+            changes.Check();
             try
             {
                 inner[index] = value;
@@ -209,6 +237,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
 
     public void Add(T item)
     {
+        changes.Check();
         try
         {
             inner.Add(item);
@@ -221,6 +250,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
 
     public void AddRange(IEnumerable<T> collection)
     {
+        changes.Check();
         try
         {
             inner.AddRange(collection);
@@ -235,6 +265,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
 
     public void Clear()
     {
+        changes.Check();
         try
         {
             inner.Clear();
@@ -255,6 +286,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
 
     public void Insert(int index, T item)
     {
+        changes.Check();
         try
         {
             inner.Insert(index, item);
@@ -268,6 +300,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
     public bool Remove(T item)
     {
         var changed = true;
+        changes.Check();
         try
         {
             return changed = inner.Remove(item);
@@ -280,6 +313,7 @@ internal sealed class TrackedList<T>(IDurableList<T> inner, StateChanges changes
 
     public void RemoveAt(int index)
     {
+        changes.Check();
         try
         {
             inner.RemoveAt(index);
@@ -299,6 +333,7 @@ internal sealed class TrackedQueue<T>(IDurableQueue<T> inner, StateChanges chang
 
     public void Clear()
     {
+        changes.Check();
         try
         {
             inner.Clear();
@@ -315,6 +350,7 @@ internal sealed class TrackedQueue<T>(IDurableQueue<T> inner, StateChanges chang
 
     public T Dequeue()
     {
+        changes.Check();
         try
         {
             return inner.Dequeue();
@@ -327,6 +363,7 @@ internal sealed class TrackedQueue<T>(IDurableQueue<T> inner, StateChanges chang
 
     public void Enqueue(T item)
     {
+        changes.Check();
         try
         {
             inner.Enqueue(item);
@@ -344,6 +381,7 @@ internal sealed class TrackedQueue<T>(IDurableQueue<T> inner, StateChanges chang
     public bool TryDequeue([MaybeNullWhen(false)] out T item)
     {
         var changed = true;
+        changes.Check();
         try
         {
             return changed = inner.TryDequeue(out item);
@@ -368,6 +406,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
     public bool Add(T item)
     {
         var changed = true;
+        changes.Check();
         try
         {
             return changed = inner.Add(item);
@@ -380,6 +419,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
 
     public void Clear()
     {
+        changes.Check();
         try
         {
             inner.Clear();
@@ -397,6 +437,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
     // The set operations change any number of items, so each counts as a change.
     public void ExceptWith(IEnumerable<T> other)
     {
+        changes.Check();
         try
         {
             inner.ExceptWith(other);
@@ -411,6 +452,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
 
     public void IntersectWith(IEnumerable<T> other)
     {
+        changes.Check();
         try
         {
             inner.IntersectWith(other);
@@ -434,6 +476,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
     public bool Remove(T item)
     {
         var changed = true;
+        changes.Check();
         try
         {
             return changed = inner.Remove(item);
@@ -448,6 +491,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
 
     public void SymmetricExceptWith(IEnumerable<T> other)
     {
+        changes.Check();
         try
         {
             inner.SymmetricExceptWith(other);
@@ -460,6 +504,7 @@ internal sealed class TrackedSet<T>(IDurableSet<T> inner, StateChanges changes) 
 
     public void UnionWith(IEnumerable<T> other)
     {
+        changes.Check();
         try
         {
             inner.UnionWith(other);
@@ -493,6 +538,7 @@ internal sealed class TrackedLog<T>(IDurableLog<T> inner, StateChanges changes) 
 
     public long Append(T item)
     {
+        changes.Check();
         try
         {
             return inner.Append(item);
@@ -506,6 +552,7 @@ internal sealed class TrackedLog<T>(IDurableLog<T> inner, StateChanges changes) 
     // A draft journals what it writes, so beginning one counts as a change, as each of its own changes does.
     public IDurableLogDraft<T> BeginDraft()
     {
+        changes.Check();
         try
         {
             return new TrackedLogDraft<T>(inner.BeginDraft(), changes);
@@ -518,6 +565,7 @@ internal sealed class TrackedLog<T>(IDurableLog<T> inner, StateChanges changes) 
 
     public void Clear()
     {
+        changes.Check();
         try
         {
             inner.Clear();
@@ -539,6 +587,7 @@ internal sealed class TrackedLog<T>(IDurableLog<T> inner, StateChanges changes) 
 
     public void Seal()
     {
+        changes.Check();
         try
         {
             inner.Seal();
@@ -551,6 +600,7 @@ internal sealed class TrackedLog<T>(IDurableLog<T> inner, StateChanges changes) 
 
     public void TrimBefore(long sequence)
     {
+        changes.Check();
         try
         {
             inner.TrimBefore(sequence);
@@ -576,6 +626,7 @@ internal sealed class TrackedLogDraft<T>(IDurableLogDraft<T> inner, StateChanges
 
     public void Abandon(string? message = null)
     {
+        changes.Check();
         try
         {
             inner.Abandon(message);
@@ -588,6 +639,7 @@ internal sealed class TrackedLogDraft<T>(IDurableLogDraft<T> inner, StateChanges
 
     public long Commit(params ReadOnlySpan<T> entries)
     {
+        changes.Check();
         try
         {
             return inner.Commit(entries);
@@ -601,6 +653,7 @@ internal sealed class TrackedLogDraft<T>(IDurableLogDraft<T> inner, StateChanges
     public void Dispose()
     {
         var open = inner.IsOpen;
+        changes.Check();
         try
         {
             inner.Dispose();
@@ -613,6 +666,7 @@ internal sealed class TrackedLogDraft<T>(IDurableLogDraft<T> inner, StateChanges
 
     public void Write(T item)
     {
+        changes.Check();
         try
         {
             inner.Write(item);

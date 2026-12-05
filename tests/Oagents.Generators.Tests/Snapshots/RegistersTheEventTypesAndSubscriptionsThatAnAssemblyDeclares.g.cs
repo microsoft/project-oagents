@@ -5,7 +5,7 @@
 
 namespace Oagents.Generated
 {
-    /// <summary>Registers the event types and subscriptions that this assembly declares with attributes.</summary>
+    /// <summary>Registers the event types, request types and subscriptions that this assembly declares with attributes.</summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Oagents.Generators", "0.1.0.0")]
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     internal sealed class OagentsRegistrations_Contoso_Orders_Api : global::Oagents.Hosting.IOagentsRegistrations
@@ -23,8 +23,7 @@ namespace Oagents.Generated
             options.Subscribe(new global::Oagents.Subscription(global::Oagents.SubscriptionKind.Fixed, "com.contoso.orders.shipped.v1", "shipping", "eu \"west\"", "contoso"));
         }
 
-        private static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> Contract<T>(global::System.Text.Json.Serialization.JsonSerializerContext context)
-            where T : notnull =>
+        private static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> Contract<T>(global::System.Text.Json.Serialization.JsonSerializerContext context) =>
             context.GetTypeInfo(typeof(T)) as global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>
                 ?? throw new global::System.InvalidOperationException($"{context.GetType()} has no JSON contract for {typeof(T)}.");
     }

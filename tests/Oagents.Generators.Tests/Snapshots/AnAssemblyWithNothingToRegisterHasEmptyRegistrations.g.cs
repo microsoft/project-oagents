@@ -5,7 +5,7 @@
 
 namespace Oagents.Generated
 {
-    /// <summary>Registers the event types and subscriptions that this assembly declares with attributes.</summary>
+    /// <summary>Registers the event types, request types and subscriptions that this assembly declares with attributes.</summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Oagents.Generators", "0.1.0.0")]
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     internal sealed class OagentsRegistrations_Contoso_Quiet : global::Oagents.Hosting.IOagentsRegistrations

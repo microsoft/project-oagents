@@ -27,9 +27,26 @@ public interface IHandle<in TEvent>
 }
 
 /// <summary>Answers the requests of one type that an agent receives.</summary>
-/// <typeparam name="TRequest">The request's type.</typeparam>
+/// <typeparam name="TRequest">The request's type: a payload type registered with an event type name, for asks only.</typeparam>
 /// <typeparam name="TResponse">The response's type.</typeparam>
-/// <remarks>A request is a direct call, for queries: it isn't journaled, and it's answered at most once.</remarks>
+/// <remarks>
+/// <para>
+/// A request is a direct call, for queries: it isn't journaled, nor retried, and it's answered at most once. It waits for
+/// the agent's turn, so it never runs while a handler of the agent's events does, or another request, and it reads the
+/// state as the agent's handled events left it. The journal writes that state after a batch of events, so a request can
+/// read it a little before it's durable: if the write fails, the agent recovers from its journal and handles those events
+/// again. A request isn't ordered with the events sent before it, which the agent may not have handled yet.
+/// </para>
+/// <para>
+/// A handler reads state, and asks other agents: changing the agent's state or staging events throws
+/// <see cref="InvalidOperationException"/>, so nothing a request does reaches the journal. Keep the values in the agent's
+/// state immutable, since changing an object that a value holds, in place, is a change that the runtime can't see.
+/// </para>
+/// <para>
+/// A request that must answer while the agent handles an event, such as an AI agent's status during a model call, can
+/// interleave with its handlers: the runtime's <c>[Interleave]</c> on the handler opts its request type in.
+/// </para>
+/// </remarks>
 public interface IHandleRequest<in TRequest, TResponse>
     where TRequest : notnull
 {
@@ -37,7 +54,7 @@ public interface IHandleRequest<in TRequest, TResponse>
     /// <param name="request">The request.</param>
     /// <param name="context">The request's context.</param>
     /// <returns>The response.</returns>
-    ValueTask<TResponse> HandleAsync(TRequest request, RequestContext context);
+    ValueTask<TResponse> HandleAsync(TRequest request, AgentRequestContext context);
 }
 
 /// <summary>What a handler knows about the event it handles, and the operations it stages.</summary>
@@ -92,11 +109,34 @@ public abstract class EventContext
     /// <param name="event">The event, in its envelope.</param>
     /// <exception cref="InvalidOperationException">A different event has the event's identity, and isn't delivered yet.</exception>
     public abstract void Send(AgentId target, AgentEvent @event);
+
+    /// <summary>
+    /// Asks another agent: a direct request that its <see cref="IHandleRequest{TRequest, TResponse}"/> answers, caused by
+    /// <see cref="Event"/>, as a staged event is. Ask with the handler's other asynchronous work, before it changes state: an
+    /// attempt that's retried asks again.
+    /// </summary>
+    /// <typeparam name="TRequest">The request's type: a payload type registered with an event type name, and its response type.</typeparam>
+    /// <typeparam name="TResponse">The response's type.</typeparam>
+    /// <param name="target">The agent, never the one that handles the event.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellationToken">A token that cancels the request, besides <see cref="CancellationToken"/>.</param>
+    /// <returns>The response.</returns>
+    /// <exception cref="AgentRequestException">The agent couldn't answer.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <typeparamref name="TRequest"/> isn't a request type with <typeparamref name="TResponse"/> as its response, or the target
+    /// is the agent itself.
+    /// </exception>
+    /// <remarks>
+    /// An agent whose handler waits for an answer that needs its own turn, through a chain of asks that comes back to it,
+    /// waits until the request's deadline: agents converse with events, and ask only for what they read.
+    /// </remarks>
+    public abstract ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : notnull;
 }
 
 /// <summary>What a request handler knows about the request it answers.</summary>
 /// <remarks>The runtime implements this.</remarks>
-public abstract class RequestContext
+public abstract class AgentRequestContext
 {
     /// <summary>Gets the agent that answers the request.</summary>
     public abstract AgentId Agent { get; }
@@ -104,6 +144,35 @@ public abstract class RequestContext
     /// <summary>Gets the agent that asked, or <see langword="null"/> when a client did.</summary>
     public abstract AgentId? Caller { get; }
 
-    /// <summary>Gets the token that cancels the request, such as when its caller gives up.</summary>
+    /// <summary>
+    /// Gets the request's envelope: its id, its source, the asker, and, from an agent's handler, the correlation, tenant,
+    /// session, actor and trace of the event it handles.
+    /// </summary>
+    public abstract AgentEvent Request { get; }
+
+    /// <summary>Gets the token that cancels the request: when its caller gives up, its deadline passes, or the agent stops.</summary>
+    /// <remarks>
+    /// A handler that doesn't stop when it's cancelled keeps the agent's turn until it returns, though its response is lost,
+    /// so the agent's events and requests wait for it; if it doesn't return within another deadline, the runtime restarts
+    /// the agent, which recovers from its journal without it.
+    /// </remarks>
     public abstract CancellationToken CancellationToken { get; }
+
+    /// <summary>
+    /// Asks another agent, as <see cref="EventContext.AskAsync{TRequest, TResponse}(AgentId, TRequest, CancellationToken)"/>
+    /// does, caused by <see cref="Request"/>.
+    /// </summary>
+    /// <typeparam name="TRequest">The request's type: a payload type registered with an event type name, and its response type.</typeparam>
+    /// <typeparam name="TResponse">The response's type.</typeparam>
+    /// <param name="target">The agent, never the one that answers this request.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellationToken">A token that cancels the request, besides <see cref="CancellationToken"/>.</param>
+    /// <returns>The response.</returns>
+    /// <exception cref="AgentRequestException">The agent couldn't answer.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <typeparamref name="TRequest"/> isn't a request type with <typeparamref name="TResponse"/> as its response, or the target
+    /// is the agent itself.
+    /// </exception>
+    public abstract ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : notnull;
 }

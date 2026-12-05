@@ -1,7 +1,7 @@
 # Testing Oagents applications
 
-> **Status:** v0.2 · **Date:** 2026-12-04 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12)
+> **Status:** v0.3 · **Date:** 2026-12-05 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
 
@@ -40,6 +40,15 @@ The configuration runs in this order, in each process:
 A silo that `StartSiloAsync` starts later is configured as the others, whatever the builder says since. The cluster takes a second or two to start, so a test class can share one, as an xUnit class fixture, with each test using agents of its own.
 
 `Cluster` is Orleans' `InProcessTestCluster`, for what the test cluster doesn't wrap. `Agents` and `DeadLetters` are the client's `IAgentClient` and `IDeadLetters`.
+
+A test reads an agent's state as the application does, by asking the agent (`Agents.AskAsync`). A request isn't ordered with the events sent before it, so a test asks until the answer shows them, with `Eventually.ReadAsync`, which reads again until the answer is done or 15 seconds have passed:
+
+```csharp
+await cluster.Agents.SendAsync(board, new CampaignRequested("c-1", "Spring sale"));
+var view = await Eventually.ReadAsync(
+    () => cluster.Agents.AskAsync<GetCampaign, CampaignView>(board, new GetCampaign("c-1")).AsTask(),
+    view => view.Status == CampaignStatus.Drafting);
+```
 
 ## Deliveries
 

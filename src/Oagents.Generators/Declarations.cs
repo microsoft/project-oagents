@@ -48,10 +48,13 @@ internal static class Declarations
             return null;
         }
 
-        return new JsonContextDeclaration(Names.Code(type), JsonContracts.Listed(context.Attributes).Select(Names.Code).ToEquatableArray());
+        return new JsonContextDeclaration(Names.Code(type), JsonContracts.Listed(context.Attributes).Select(Names.Key).ToEquatableArray());
     }
 
-    /// <summary>Reads an agent class: its agent type, and the payloads with <c>[EventType]</c> it handles from other assemblies.</summary>
+    /// <summary>
+    /// Reads an agent class: its agent type, the payloads with <c>[EventType]</c> it handles or answers from other assemblies,
+    /// and the requests it answers.
+    /// </summary>
     public static AgentDeclaration? Agent(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
     {
         var compilation = context.SemanticModel.Compilation;
@@ -63,8 +66,16 @@ internal static class Declarations
             return null;
         }
 
+        // An envelope isn't a request, and what doesn't compile, or can't be named where the registrations are, isn't registered.
+        var answered = oagents.Requests(type)
+            .Where(request =>
+                request.Request is INamedTypeSymbol { TypeKind: not TypeKind.Error }
+                && request.Response.TypeKind is not (TypeKind.Error or TypeKind.TypeParameter)
+                && !oagents.IsEnvelope(request.Request))
+            .ToList();
+
         var handled = new List<HandledPayload>();
-        foreach (var payload in oagents.HandledPayloads(type))
+        foreach (var payload in oagents.HandledPayloads(type).Concat(answered.Select(request => (INamedTypeSymbol)request.Request)).Distinct(SymbolEqualityComparer.Default).OfType<INamedTypeSymbol>())
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -77,13 +88,30 @@ internal static class Declarations
             }
         }
 
+        var requests = new List<AnsweredRequest>();
+        foreach (var (request, response, implementation) in answered)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            requests.Add(new AnsweredRequest(
+                Names.Code(request),
+                Names.Display(request),
+                oagents.EventType(request),
+                oagents.EventTypeContext(request) is { } named ? Names.Code(named) : null,
+                Names.Code(response),
+                Names.Key(response),
+                Names.Display(response),
+                ResponseContracts((INamedTypeSymbol)request, response, compilation),
+                implementation is not null && oagents.Interleaves(type, implementation)));
+        }
+
         var location = context.TargetNode is ClassDeclarationSyntax declaration ? declaration.Identifier.GetLocation() : context.TargetNode.GetLocation();
         return new AgentDeclaration(
             agentType,
             Names.Code(type),
             Names.Display(type),
             LocationInfo.From(location),
-            handled.OrderBy(payload => payload.Type, StringComparer.Ordinal).ToEquatableArray());
+            handled.OrderBy(payload => payload.Type, StringComparer.Ordinal).ToEquatableArray(),
+            requests.OrderBy(request => request.Request, StringComparer.Ordinal).ThenBy(request => request.Response, StringComparer.Ordinal).ToEquatableArray());
     }
 
     /// <summary>Reads the <c>[Subscribe]</c>s of an agent class or handler: their subscriptions, or why they make none.</summary>
@@ -144,5 +172,31 @@ internal static class Declarations
         }
 
         return new SubscriptionDeclarations(subscriptions.ToEquatableArray(), diagnostics.ToEquatableArray());
+    }
+
+    /// <summary>
+    /// Gets where a response's JSON contract can come from, in order: the contexts of its own assembly, an array's element's,
+    /// then the request's, for a response of the framework's such as <c>string</c> or a list; and those of each that list
+    /// the request. A response that the registrations can't name has none.
+    /// </summary>
+    private static EquatableArray<ContractSource> ResponseContracts(INamedTypeSymbol request, ITypeSymbol response, Compilation compilation)
+    {
+        if (!compilation.IsSymbolAccessibleWithin(response, compilation.Assembly))
+        {
+            return EquatableArray<ContractSource>.Empty;
+        }
+
+        var sources = new List<ContractSource>();
+        var own = OwnAssembly(response);
+        foreach (var assembly in new[] { own, request.ContainingAssembly }.Distinct(SymbolEqualityComparer.Default).OfType<IAssemblySymbol>())
+        {
+            sources.Add(SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)
+                ? new ContractSource(Local: true, EquatableArray<string>.Empty, EquatableArray<string>.Empty)
+                : new ContractSource(Local: false, JsonContracts.InAssembly(assembly, response, compilation), JsonContracts.InAssembly(assembly, request, compilation)));
+        }
+
+        return sources.ToEquatableArray();
+
+        static IAssemblySymbol? OwnAssembly(ITypeSymbol type) => type is IArrayTypeSymbol array ? OwnAssembly(array.ElementType) : type.ContainingAssembly;
     }
 }

@@ -69,6 +69,8 @@ internal sealed class EventTypeMap
 
     public bool TryGet(string name, [NotNullWhen(true)] out EventType? eventType) => _byName.TryGetValue(name, out eventType);
 
+    public bool TryGet(Type payloadType, [NotNullWhen(true)] out EventType? eventType) => _byPayloadType.TryGetValue(payloadType, out eventType);
+
     public EventType<T> Get<T>()
         where T : notnull
     {

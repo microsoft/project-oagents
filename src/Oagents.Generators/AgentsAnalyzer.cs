@@ -6,8 +6,8 @@ namespace Oagents.Generators;
 
 /// <summary>
 /// Checks agent classes: that they name their agent type (OAG0012, OAG0013), that their handlers are handlers (OAG0014),
-/// that they can handle the events they subscribe to (OAG0015), and that they keep their durable state where the runtime
-/// sees its changes (OAG0016).
+/// that they can handle the events they subscribe to (OAG0015), that they keep their durable state where the runtime
+/// sees its changes (OAG0016), and that their <c>[Interleave]</c>s interleave requests (OAG0019).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AgentsAnalyzer : DiagnosticAnalyzer
@@ -34,6 +34,7 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
         Descriptors.HandlerLookAlike,
         Descriptors.SubscriptionWithoutHandler,
         Descriptors.DurableStateFromServices,
+        Descriptors.UnregisteredInterleave,
     ];
 
     /// <inheritdoc />
@@ -66,6 +67,7 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
         }
 
         var isAgent = oagents.DerivesFromAgent(type);
+        AnalyzeInterleaves(context, oagents, type, isAgent);
         var agentAttribute = oagents.AgentAttributeOf(type);
         if (agentAttribute is not null)
         {
@@ -152,6 +154,29 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
                     AttributeLocation(attribute, context.CancellationToken),
                     Names.Display(type),
                     prefix ? $"the event types that start with '{events}'" : $"'{events}'"));
+            }
+        }
+    }
+
+    // The generator registers an [Interleave] on an agent's request handler by its request's event type name.
+    private static void AnalyzeInterleaves(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol type, bool isAgent)
+    {
+        foreach (var method in type.GetMembers().OfType<IMethodSymbol>())
+        {
+            if (oagents.InterleaveAttributeOf(method) is not { } attribute)
+            {
+                continue;
+            }
+
+            var request = isAgent ? oagents.RequestOf(type, method) : null;
+            var reason = request is null
+                ? "it doesn't answer requests: put it on an agent class's implementation of IHandleRequest<TRequest, TResponse>.HandleAsync"
+                : oagents.EventType(request) is null
+                    ? $"its request, '{Names.Display(request)}', has no [EventType] that names its request type: give it one, or register the interleaving in code with OagentsOptions.InterleaveRequests and suppress this warning here"
+                    : null;
+            if (reason is not null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.UnregisteredInterleave, AttributeLocation(attribute, context.CancellationToken), Names.Display(method), reason));
             }
         }
     }

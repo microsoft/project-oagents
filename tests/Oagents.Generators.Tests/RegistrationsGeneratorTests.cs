@@ -194,6 +194,159 @@ public sealed class RegistrationsGeneratorTests
     }
 
     [Fact]
+    public void RegistersTheRequestTypesThatAgentsAnswerWithTheirResponsesContracts()
+    {
+        var contracts = Generation.Reference(Generation.Compile("Contoso.Campaigns", $$"""
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using Oagents;
+
+            namespace Contoso.Campaigns;
+
+            [EventType("com.contoso.campaigns.view.requested.v1")]
+            public sealed record GetCampaign(string Id);
+
+            public sealed record CampaignView(string Id, string Status);
+
+            [EventType("com.contoso.campaigns.list.requested.v1")]
+            public sealed record ListCampaigns;
+
+            [EventType("com.contoso.campaigns.status.requested.v1")]
+            public sealed record GetStatus(string Id);
+
+            [EventType("com.contoso.campaigns.counts.requested.v1")]
+            public sealed record CountStatuses;
+
+            // The framework's responses, a list, a string and a tuple, are listed in their requests' assembly.
+            [JsonSerializable(typeof(GetCampaign))]
+            [JsonSerializable(typeof(CampaignView))]
+            [JsonSerializable(typeof(ListCampaigns))]
+            [JsonSerializable(typeof(IReadOnlyList<CampaignView>))]
+            [JsonSerializable(typeof(GetStatus))]
+            [JsonSerializable(typeof(string))]
+            [JsonSerializable(typeof(CountStatuses))]
+            [JsonSerializable(typeof((int, int)))]
+            public sealed class CampaignsJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "CampaignsJsonContext")}}
+            }
+            """));
+
+        var generated = Generation.Run(Generation.Compile("Contoso.Board", $$"""
+            using System.Collections.Generic;
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Contoso.Campaigns;
+            using Oagents;
+
+            namespace Contoso.Board;
+
+            [EventType("com.contoso.campaigns.count.requested.v1")]
+            public sealed record CountCampaigns;
+
+            public sealed record CampaignCount(int Count);
+
+            [EventType("com.contoso.campaigns.ping.requested.v1")]
+            public sealed record Ping;
+
+            [JsonSerializable(typeof(CountCampaigns))]
+            [JsonSerializable(typeof(CampaignCount))]
+            [JsonSerializable(typeof(Ping))]
+            [JsonSerializable(typeof(bool))]
+            internal sealed class BoardJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "BoardJsonContext")}}
+            }
+
+            // It lists a response too, but not its request, so the one that lists both has the response's contract.
+            [JsonSerializable(typeof(bool))]
+            internal sealed class JournalJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "JournalJsonContext")}}
+            }
+
+            [Agent("campaign-board")]
+            public sealed class CampaignBoard(AgentContext context)
+                : Agent(context),
+                    IHandleRequest<GetCampaign, CampaignView?>,
+                    IHandleRequest<ListCampaigns, IReadOnlyList<CampaignView>>,
+                    IHandleRequest<CountCampaigns, CampaignCount>,
+                    IHandleRequest<Ping, bool>,
+                    IHandleRequest<GetStatus, string>,
+                    IHandleRequest<CountStatuses, (int Open, int Closed)>
+            {
+                [Interleave]
+                public ValueTask<CampaignView?> HandleAsync(GetCampaign request, AgentRequestContext context) => default;
+
+                public ValueTask<IReadOnlyList<CampaignView>> HandleAsync(ListCampaigns request, AgentRequestContext context) => default;
+
+                ValueTask<CampaignCount> IHandleRequest<CountCampaigns, CampaignCount>.HandleAsync(CountCampaigns request, AgentRequestContext context) => default;
+
+                public ValueTask<bool> HandleAsync(Ping request, AgentRequestContext context) => default;
+
+                [Interleave]
+                ValueTask<string> IHandleRequest<GetStatus, string>.HandleAsync(GetStatus request, AgentRequestContext context) => default;
+
+                // A tuple's names don't change the type that the context lists.
+                public ValueTask<(int Open, int Closed)> HandleAsync(CountStatuses request, AgentRequestContext context) => default;
+            }
+
+            public abstract class StatusBase(AgentContext context) : Agent(context), IHandleRequest<GetStatus, string>
+            {
+                public abstract ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context);
+            }
+
+            // Its override interleaves, where the implementation it overrides doesn't say.
+            [Agent("status")]
+            public sealed class StatusAgent(AgentContext context) : StatusBase(context)
+            {
+                [Interleave]
+                public override ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+            """, contracts));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
+    public void RegistersARequestTypeWhoseRequestIsNamedInCode()
+    {
+        // No [EventType] names the request, so the generator registers no event type: code names it in every process.
+        var generated = Generation.Run(Generation.Compile("Contoso.Status", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Status;
+
+            public sealed record GetStatus(string Id);
+
+            [JsonSerializable(typeof(GetStatus))]
+            [JsonSerializable(typeof(string))]
+            internal sealed class StatusJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "StatusJsonContext")}}
+            }
+
+            [Agent("status")]
+            public sealed class StatusAgent(AgentContext context) : Agent(context), IHandleRequest<GetStatus, string>
+            {
+                public ValueTask<string> HandleAsync(GetStatus request, AgentRequestContext context) => default;
+            }
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Assert.DoesNotContain("options.AddEventType(", generated.Source, StringComparison.Ordinal);
+        Assert.Contains(
+            "options.AddRequestType<global::Contoso.Status.GetStatus, string>(Contract<string>(global::Contoso.Status.StatusJsonContext.Default));",
+            generated.Source,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnAssemblyWithNothingToRegisterHasEmptyRegistrations()
     {
         // So the runtime can tell an assembly of agents that the generator didn't build.
