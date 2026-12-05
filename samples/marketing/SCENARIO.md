@@ -1,6 +1,6 @@
 # Marketing sample — canonical scenario
 
-> **Stage 1, part 1 (PM-02):** the agents on the core runtime, which the acceptance tests run in-process in CI, in deterministic mode. Part 2 adds the API, the UI and the Aspire AppHost. Stage 0 (PM-01) wrote this specification, the event contracts and the acceptance harness.
+> **Stage 1, parts 1 and 2 (PM-02):** the agents on the core runtime, in deterministic mode, which run locally on Aspire behind the sample's API; the acceptance tests run them in-process and on Aspire, in CI. Part 3 adds the UI. Stage 0 (PM-01) wrote this specification, the event contracts and the acceptance harness.
 
 The marketing sample is the single end-to-end sample used to build and test Oagents vNext ([design plan §14.1](../../docs/vnext/02-design-plan.md)). It grows with every phase, and the golden scenario below is the acceptance test of each phase. **End goal:** the sample runs locally on kind with one command and deploys to AKS with `azd up`.
 
@@ -99,7 +99,7 @@ CI runs the scenarios without model keys:
 | `MARKETING_TARGET` | System under test | Available from |
 |---|---|---|
 | `InProcess` (default) | In-process Orleans test cluster of two silos | stage 1 (PM-02) |
-| `Aspire` | The Aspire AppHost | stage 1 (PM-02, part 2) |
+| `Aspire` | The Aspire AppHost: Redis in Docker, two silos and the API | stage 1 (PM-02) |
 | `Kind` | The sample on kind, at `MARKETING_BASE_URL` | stage 5a (PM-06) |
 | `Aks` | The sample on AKS, at `MARKETING_BASE_URL` | stage 5b (PM-07) |
 
@@ -111,14 +111,14 @@ HTTP targets use the sample's API:
 | `GET /api/campaigns/{campaignId}` | `200` with the `CampaignView`, or `404` |
 | `POST /api/campaigns/{campaignId}/approval` with `{ "approved": true }` (stage 2) | `202` |
 
-The end-to-end tests run the golden scenario and its escalation and durability variants. Until the selected target exists, they are reported as skipped with the stage that enables them. A target that can inject faults runs the durability variant: the `InProcess` target kills the silo of the campaign's writer, which is revising the article by then. A target that records the events its agents accept also shows that a run loses and duplicates nothing: each event reaches each of its consumers in the catalog once. The definition tests (scenario files, event catalog and campaign view) always run, and so do the deterministic model's and the agents' own tests.
+The end-to-end tests run the golden scenario and its escalation and durability variants. Until the selected target exists, they are reported as skipped with the stage that enables them. A target that can inject faults runs the durability variant. The `InProcess` target kills the silo of the campaign's writer, which is revising the article by then. The `Aspire` target stops one of its two silos, cleanly, as a rolling update does: it can't tell which one hosts the campaign's agents, so the stop may move them, or leave them on the other silo. A target that records the events its agents accept also shows that a run loses and duplicates nothing: each event reaches each of its consumers in the catalog once. The definition tests (scenario files, event catalog and campaign view) always run, and so do the deterministic model's and the agents' own tests. On a target with the API, the API's test checks its answers to what the scenarios don't send: `400` for a brief without text, and `404` for a campaign that it doesn't have. CI runs the end-to-end tests in-process, then the end-to-end and API tests on Aspire.
 
 ## Stages
 
 | Stage | Item | Phase | The sample gains | Acceptance |
 |---|---|---|---|---|
 | 0 | PM-01 | P0 | This specification, contracts, harness | Definition tests in CI |
-| 1 | PM-02 | P1 | Code-defined agents on the core runtime; UI via a SignalR bridge; Aspire | Golden scenario with the escalation and durability variants: `InProcess` in CI, `Aspire` locally |
+| 1 | PM-02 | P1 | Code-defined agents on the core runtime; UI via a SignalR bridge; Aspire | Golden scenario with the escalation and durability variants: `InProcess` and `Aspire` in CI |
 | 2 | PM-03 | P2 | Real models, image tool, streaming, approval before publishing, a person resolves escalations, budgets | + approval and escalation round-trips; real model graded by the rubric locally, replay fixtures in CI; a crash mid-turn repeats no model or tool call |
 | 3 | PM-04 | P3 | Campaign as a durable workflow; autonomous community manager | + restarts mid-run; follow-ups on schedule within budget (accelerated time) |
 | 4 | PM-05 | P4 | Declarative definitions; a coding agent adds a translator at runtime | YAML variant; the translator joins new campaigns while running ones stay pinned |

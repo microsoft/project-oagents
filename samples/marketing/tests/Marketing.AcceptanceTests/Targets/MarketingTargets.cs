@@ -38,6 +38,7 @@ public static class MarketingTargets
     private static readonly Dictionary<MarketingTargetKind, Func<CancellationToken, Task<IMarketingTarget>>> Factories = new()
     {
         [MarketingTargetKind.InProcess] = InProcessTarget.StartAsync,
+        [MarketingTargetKind.Aspire] = AspireTarget.StartAsync,
     };
 
     /// <summary>The target selected by <see cref="TargetVariable"/>.</summary>

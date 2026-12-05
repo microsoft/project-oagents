@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>The marketing sample's API: an Orleans client that submits campaigns' briefs, and reads campaigns from their boards.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.StackExchange.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Clustering.Redis" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The agents' assembly registers the events that the API publishes, and the request that it asks the boards. -->
+    <ProjectReference Include="..\Marketing.Agents\Marketing.Agents.csproj" />
+    <ProjectReference Include="..\Marketing.ServiceDefaults\Marketing.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>

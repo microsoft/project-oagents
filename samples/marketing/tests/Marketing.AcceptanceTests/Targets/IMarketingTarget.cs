@@ -22,7 +22,7 @@ public interface IMarketingTarget : IAsyncDisposable
 /// <summary>Fault injection used by the durability variant of the scenario.</summary>
 public interface ITargetChaos
 {
-    /// <summary>Abruptly stops one silo hosting the sample's agents.</summary>
+    /// <summary>Stops one silo hosting the sample's agents: abruptly, where the target can.</summary>
     Task KillSiloAsync(CancellationToken cancellationToken);
 }
 
