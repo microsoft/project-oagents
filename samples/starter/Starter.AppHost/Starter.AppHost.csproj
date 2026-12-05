@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The starter's Aspire AppHost: Redis, NATS, two silos and the API, with the Aspire dashboard.</Description>
+    <OutputType>Exe</OutputType>
+    <UserSecretsId>5b1f3c2e-9a7d-4e61-8f0b-3d2a6c4e7f19</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.Nats" />
+    <PackageReference Include="Aspire.Hosting.Redis" />
+    <!--
+      Aspire.Hosting.Nats checks NATS' health with NATS.Net 2.8.2 or later. The AppHost is a process of its own, so it takes
+      that version, and the services keep the one that Oagents.Streams.Nats and Orleans' NATS provider are built with.
+    -->
+    <PackageReference Include="NATS.Net" VersionOverride="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Oagents.Aspire.Hosting\Oagents.Aspire.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>

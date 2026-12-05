@@ -15,8 +15,8 @@ Oagents is a .NET framework for distributed, event-driven AI agents built on [Mi
 | `src/` | vNext libraries (`Oagents.*`) |
 | `tests/` | Test projects |
 | `spikes/` | Phase 0 spikes: runnable evidence and findings behind the decisions |
-| `samples/` | The canonical [marketing sample](samples/marketing), built up stage by stage until it runs on kind and AKS |
-| `docs/vnext/` | Analysis, design plan, implementation backlog, [architecture decision records](docs/vnext/adr/README.md), the [Phase 0 review](docs/vnext/04-phase-0-review.md) and the [performance baseline](docs/vnext/performance-baseline.md) |
+| `samples/` | The canonical [marketing sample](samples/marketing), built up stage by stage until it runs on kind and AKS; and a [starter](samples/starter) that runs locally on Aspire with one command |
+| `docs/vnext/` | Analysis, design plan, implementation backlog, [architecture decision records](docs/vnext/adr/README.md), the [Phase 0 review](docs/vnext/04-phase-0-review.md), the [performance baseline](docs/vnext/performance-baseline.md), and guides: [running locally with Aspire](docs/vnext/aspire.md), [stream topics](docs/vnext/streams.md) and [testing](docs/vnext/testing.md) |
 | `legacy/` | The pre-vNext framework and samples, kept for reference while the samples are ported; not built in CI |
 
 ## Building
@@ -27,6 +27,8 @@ Requires the .NET 11 SDK (pinned in [`global.json`](global.json)). Orleans, incl
 dotnet build Oagents.slnx
 dotnet test --solution Oagents.slnx
 ```
+
+The starter's AppHost runs on the Aspire CLI's bundle: its build fetches it with `dnx` where the [Aspire CLI](https://get.aspire.dev) isn't installed. Tests that need services skip without them: the NATS tests run with `OAGENTS_NATS_URL`, and the starter's AppHost test with `OAGENTS_ASPIRE=1` and Docker.
 
 ## Contributing
 

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>The starter's API: an Orleans client that asks the agents to greet, and streams their greetings as server-sent events.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.StackExchange.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Clustering.Redis" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Oagents.Streams.Nats\Oagents.Streams.Nats.csproj" />
+    <ProjectReference Include="..\Starter.Agents\Starter.Agents.csproj" />
+    <ProjectReference Include="..\Starter.ServiceDefaults\Starter.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -7,6 +7,16 @@
   <Folder Name="/samples/marketing/tests/">
     <Project Path="samples/marketing/tests/Marketing.AcceptanceTests/Marketing.AcceptanceTests.csproj" />
   </Folder>
+  <Folder Name="/samples/starter/">
+    <Project Path="samples/starter/Starter.Agents/Starter.Agents.csproj" />
+    <Project Path="samples/starter/Starter.Api/Starter.Api.csproj" />
+    <Project Path="samples/starter/Starter.AppHost/Starter.AppHost.csproj" />
+    <Project Path="samples/starter/Starter.ServiceDefaults/Starter.ServiceDefaults.csproj" />
+    <Project Path="samples/starter/Starter.Silo/Starter.Silo.csproj" />
+  </Folder>
+  <Folder Name="/samples/starter/tests/">
+    <Project Path="samples/starter/tests/Starter.Tests/Starter.Tests.csproj" />
+  </Folder>
   <Folder Name="/spikes/" />
   <Folder Name="/spikes/S1-DurableTurn/">
     <Project Path="spikes/S1-DurableTurn/Spikes.DurableTurn.csproj" />
@@ -46,6 +56,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Oagents.Abstractions.Tests/Oagents.Abstractions.Tests.csproj" />
+    <Project Path="tests/Oagents.Aspire.Hosting.Tests/Oagents.Aspire.Hosting.Tests.csproj" />
     <Project Path="tests/Oagents.Generators.Tests/Oagents.Generators.Tests.csproj" />
     <Project Path="tests/Oagents.Runtime.Tests/Oagents.Runtime.Tests.csproj" />
     <Project Path="tests/Oagents.Streams.Nats.Tests/Oagents.Streams.Nats.Tests.csproj" />

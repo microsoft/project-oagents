@@ -63,6 +63,26 @@ public sealed class HostingTests
     }
 
     [Fact]
+    public void TheClusterNameComesFromConfigurationUnlessTheCodeSetsIt()
+    {
+        var configured = Host.CreateApplicationBuilder();
+        configured.Configuration["Oagents:ClusterName"] = "eu-west";
+        configured.UseOrleansClient(client => client.UseLocalhostClustering().AddOagents());
+        var coded = Host.CreateApplicationBuilder();
+        coded.Configuration["Oagents:ClusterName"] = "eu-west";
+        coded.UseOrleans(silo => silo.UseLocalhostClustering().AddOagents(options => options.ClusterName = "prod"));
+        var unconfigured = Host.CreateApplicationBuilder();
+        unconfigured.UseOrleans(silo => silo.UseLocalhostClustering().AddOagents());
+
+        using var configuredHost = configured.Build();
+        using var codedHost = coded.Build();
+        using var unconfiguredHost = unconfigured.Build();
+        Assert.Equal("eu-west", configuredHost.Services.GetRequiredService<IOptions<OagentsOptions>>().Value.ClusterName);
+        Assert.Equal("prod", codedHost.Services.GetRequiredService<IOptions<OagentsOptions>>().Value.ClusterName);
+        Assert.Equal("local", unconfiguredHost.Services.GetRequiredService<IOptions<OagentsOptions>>().Value.ClusterName);
+    }
+
+    [Fact]
     public void AnAssemblysRegistrationsAreAddedOnce()
     {
         var options = new OagentsOptions().AddAssembly(typeof(LedgerAgent).Assembly);

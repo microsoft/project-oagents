@@ -34,6 +34,26 @@
   <ItemGroup Label="Observability">
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <!-- The starter's service defaults: ASP.NET Core's, HttpClient's and the runtime's own telemetry, for the Aspire dashboard. -->
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Aspire">
+    <!--
+      Local development (P1-13). Oagents.Aspire.Hosting builds on Aspire's Orleans integration; AppHosts are plain SDK
+      projects with Aspire.Hosting.AppHost, and run services with Aspire.Hosting.Dotnet's AddDotnetProject. They need the
+      Aspire CLI's bundle (DCP and the dashboard), which their build sets up, through dnx, where no Aspire CLI is installed.
+    -->
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Orleans" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Nats" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.1" />
+    <!-- The keyed Redis connection that Orleans' Redis clustering and Orleans.Durable's Redis journals resolve by service key. -->
+    <PackageVersion Include="Aspire.StackExchange.Redis" Version="17.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Streams">

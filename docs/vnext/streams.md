@@ -1,6 +1,6 @@
 # Stream topics, the journal tap and ephemeral topics on NATS
 
-> **Status:** v0.3 · **Date:** 2026-12-05 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3)
+> **Status:** v0.4 · **Date:** 2026-12-05 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3); v0.4 notes that the URL's credentials stay out of messages (P1-13)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.3 (topics, subscriptions and delivery) and §4.5 (state and journaling) · [ADR-0004](adr/0004-per-topic-transports.md) (per-topic transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-07)
 
 By default a topic's events go from each publisher's outbox to each subscriber's inbox: the `durable` transport. A **stream topic**'s events go through a NATS JetStream stream instead, which systems outside the cluster publish to and read:
@@ -31,7 +31,7 @@ A topic can't be both ordered and a stream topic. Subscriptions work as for any 
 
 | Option | Default | What it does |
 |---|---|---|
-| `Url` | `nats://localhost:4222` | The NATS server's URL. |
+| `Url` | `nats://localhost:4222` | The NATS server's URL. It can carry credentials, as the connection strings of [Aspire](aspire.md)'s NATS do: messages give the URL without them. |
 | `Provision` | `true` | Creates the streams, the journal tap's included, and the consumer when they're missing ([Provisioning](#provisioning-and-nack)). |
 | `MaxAge` | 7 days | How long the cluster's stream and its quarantine, when Oagents creates them, keep an event. |
 | `JournalTapMaxAge` | 30 days | How long the journal tap's stream, when Oagents creates it, keeps an event. |

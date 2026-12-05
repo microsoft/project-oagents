@@ -173,6 +173,12 @@ internal static class Kit
 {
     public const string MeasuredType = "com.contoso.streams.measured.v1";
 
+    /// <summary>
+    /// How much earlier than a stopwatch measures it a timeout can come: .NET's timers count the system's ticks, a millisecond
+    /// on Linux and macOS, and about 16 on Windows.
+    /// </summary>
+    public static readonly TimeSpan TimerSlack = TimeSpan.FromMilliseconds(20);
+
     public const string NotedType = "com.contoso.streams.noted.v1";
 
     public const string ProgressedType = "com.contoso.streams.progressed.v1";

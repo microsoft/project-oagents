@@ -23,6 +23,9 @@ internal sealed class NatsStreams : IAsyncDisposable
 
     private readonly NatsConnection _connection;
 
+    // NATS' URL as messages give it, without credentials, which a URL can carry, as Aspire's connection strings do.
+    private readonly string _url;
+
     // Ends the work that the connection's disposal outlives, such as disposing a subscription once NATS answers again.
     private readonly CancellationTokenSource _disposing = new();
 
@@ -36,6 +39,7 @@ internal sealed class NatsStreams : IAsyncDisposable
     public NatsStreams(IOptions<NatsStreamOptions> options, IOptions<OagentsOptions> oagents)
     {
         Options = options.Value;
+        _url = Redact(Options.Url);
         Names = NatsStreamNames.For(oagents.Value.ClusterName);
         _connection = new NatsConnection(NatsOpts.Default with { Url = Options.Url, Name = $"oagents-{oagents.Value.ClusterName}" });
         _connection.MessageDropped += OnMessageDroppedAsync;
@@ -111,7 +115,7 @@ internal sealed class NatsStreams : IAsyncDisposable
     {
         var ack = await BoundAsync(
             AttemptAsync,
-            () => $"NATS at {Options.Url} didn't take a message for '{subject}' within {Options.PublishTimeout}: it may have it later, and publishing it again keeps it once.",
+            () => $"NATS at {_url} didn't take a message for '{subject}' within {Options.PublishTimeout}: it may have it later, and publishing it again keeps it once.",
             cancellationToken).ConfigureAwait(false);
 
         // A duplicate is a success, which NATS.Net's own checks count as a failure.
@@ -165,7 +169,7 @@ internal sealed class NatsStreams : IAsyncDisposable
                 await _connection.PublishAsync(subject, payload, Copy(headers), cancellationToken: token).ConfigureAwait(false);
                 return true;
             },
-            () => $"NATS at {Options.Url} didn't take a message for '{subject}' within {Options.PublishTimeout}, as while it doesn't read what this process writes.",
+            () => $"NATS at {_url} didn't take a message for '{subject}' within {Options.PublishTimeout}, as while it doesn't read what this process writes.",
             cancellationToken).ConfigureAwait(false);
 
     /// <summary>
@@ -220,7 +224,7 @@ internal sealed class NatsStreams : IAsyncDisposable
                 DisposeOnceAnswered(sub);
             }
 
-            if (Bounded(exception, timeout, cancellationToken, () => $"NATS at {Options.Url} didn't take a subscription to '{subject}' within {Options.PublishTimeout}.") is { } bounded)
+            if (Bounded(exception, timeout, cancellationToken, () => $"NATS at {_url} didn't take a subscription to '{subject}' within {Options.PublishTimeout}.") is { } bounded)
             {
                 throw bounded;
             }
@@ -291,6 +295,18 @@ internal sealed class NatsStreams : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Gets a URL, or a comma-separated list of them, with each one's credentials, a user and password or a token, as
+    /// <c>***</c>.
+    /// </summary>
+    internal static string Redact(string url) => string.Join(',', url.Split(',').Select(static server =>
+    {
+        var host = server.IndexOf("://", StringComparison.Ordinal) is var scheme and >= 0 ? scheme + 3 : 0;
+        var end = server.IndexOf('/', host) is var path and >= 0 ? path : server.Length;
+        var at = server.LastIndexOf('@', end - 1, end - host);
+        return at < 0 ? server : string.Concat(server.AsSpan(0, host), "***", server.AsSpan(at));
+    }));
+
     // Fails at once while NATS is away, and otherwise bounds an operation, whichever request it waits on, by PublishTimeout.
     private async ValueTask<T> BoundAsync<T>(Func<CancellationToken, ValueTask<T>> operation, Func<string> timedOut, CancellationToken cancellationToken)
     {
@@ -313,7 +329,7 @@ internal sealed class NatsStreams : IAsyncDisposable
     {
         if (ConnectionState is NatsConnectionState.Reconnecting or NatsConnectionState.Failed)
         {
-            throw new NatsException($"NATS at {Options.Url} is away: the connection to it is lost, for now.");
+            throw new NatsException($"NATS at {_url} is away: the connection to it is lost, for now.");
         }
     }
 
@@ -332,7 +348,7 @@ internal sealed class NatsStreams : IAsyncDisposable
         }
 
         return exception is OperationCanceledException
-            ? new NatsException($"The connection to NATS at {Options.Url} was lost meanwhile.", exception)
+            ? new NatsException($"The connection to NATS at {_url} was lost meanwhile.", exception)
             : null;
     }
 
