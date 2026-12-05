@@ -35,7 +35,7 @@ Brief: *"Launch Contoso Stride, our new running shoe made from recycled ocean pl
 - At most `maxRevisions` revisions. Every revision is audited, and the writer revises only after a rejection.
 - The article is finalized only after the auditor approves it. The image and the post are made from it, exactly once each.
 - If the auditor still rejects revision `maxRevisions`, the writer escalates instead: the campaign waits in `NeedsReview`, with no image and no post.
-- Redelivered events change nothing, and the campaign settles (`Ready` or `NeedsReview`) within `timeoutSeconds`.
+- Redelivered events change nothing, and the campaign settles (`Ready` or `NeedsReview`, with each revision's audit) within `timeoutSeconds`.
 
 **Deterministic runs** also match their scenario file exactly. For the golden scenario ([`scenario/golden.json`](scenario/golden.json)) that means two revisions, one finding, the flagged claim gone from the final article, and `#ContosoStride` in the post.
 

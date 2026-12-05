@@ -66,6 +66,20 @@ public sealed class CampaignViewTests
         Assert.Equal(new ArticleView(escalated.Revision, escalated.Text, Final: false), view.Article);
     }
 
+    [Theory]
+    [MemberData(nameof(MarketingScenario.Names), MemberType = typeof(MarketingScenario))]
+    public void CampaignSettlesOnceItsViewShowsEveryAudit(string name)
+    {
+        // The last audit can reach the board after the events that settle the campaign, as when the board retries it.
+        var events = MarketingScenario.Load(name).ExpectedEvents("campaign-1");
+        var lastAudit = events.OfType<ArticleAudited>().Last();
+        var view = Fold([.. events.Where(marketingEvent => !ReferenceEquals(marketingEvent, lastAudit))]);
+
+        Assert.Contains(view.Status, new[] { Ready, NeedsReview });
+        Assert.False(MarketingScenario.IsSettled(view));
+        Assert.True(MarketingScenario.IsSettled(view.Apply(lastAudit)));
+    }
+
     private static CampaignView Fold(IReadOnlyList<IMarketingEvent> events) =>
         events.Skip(1).Aggregate(CampaignView.Start((CampaignRequested)events[0]), (view, marketingEvent) => view.Apply(marketingEvent));
 

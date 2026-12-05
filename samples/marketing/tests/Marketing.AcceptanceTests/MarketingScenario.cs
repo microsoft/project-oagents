@@ -40,11 +40,14 @@ public sealed record MarketingScenario(
             ?? throw new InvalidOperationException($"{path} is empty.");
     }
 
-    /// <summary>Whether a campaign has settled: it is ready, or it waits for a person.</summary>
+    /// <summary>
+    /// Whether a campaign has settled: it is ready, or it waits for a person, and its view shows each revision's audit. An audit
+    /// can reach the campaign board after the events that settle the campaign, such as when the board retries it.
+    /// </summary>
     public static bool IsSettled(CampaignView view)
     {
         ArgumentNullException.ThrowIfNull(view);
-        return view.Status is CampaignStatus.Ready or CampaignStatus.NeedsReview;
+        return view.Status is CampaignStatus.Ready or CampaignStatus.NeedsReview && view.Article is { } article && view.Audits.Count == article.Revision;
     }
 
     /// <summary>
@@ -84,7 +87,7 @@ public sealed record MarketingScenario(
     /// <summary>Asserts what every settled run guarantees, scripted or with a real model.</summary>
     public void AssertInvariants(CampaignView view)
     {
-        Assert.True(IsSettled(view), $"Campaign '{view.CampaignId}' has not settled: {view.Status}.");
+        Assert.True(IsSettled(view), $"Campaign '{view.CampaignId}' has not settled: {view.Status}, with {view.Audits.Count} audit(s) of revision {view.Article?.Revision}.");
         Assert.NotNull(view.Article);
         Assert.InRange(view.Article.Revision, 1, MaxRevisions);
         Assert.Equal(Enumerable.Range(1, view.Article.Revision), view.Audits.Select(audit => audit.Revision));
