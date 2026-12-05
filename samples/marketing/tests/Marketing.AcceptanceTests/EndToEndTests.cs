@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Marketing.AcceptanceTests.Targets;
 
 namespace Marketing.AcceptanceTests;
@@ -32,6 +33,7 @@ public sealed class EndToEndTests
         var view = await target.WaitForCampaignAsync(campaignId, MarketingScenario.IsSettled, scenario.Timeout, cancellationToken);
 
         scenario.AssertOutcome(view);
+        await AssertEachEventAcceptedOnceAsync(target, scenario, campaignId, cancellationToken);
     }
 
     private static async Task RunAsync(MarketingScenario scenario)
@@ -43,7 +45,36 @@ public sealed class EndToEndTests
         var view = await target.WaitForCampaignAsync(campaignId, MarketingScenario.IsSettled, scenario.Timeout, cancellationToken);
 
         scenario.AssertOutcome(view);
+        await AssertEachEventAcceptedOnceAsync(target, scenario, campaignId, cancellationToken);
     }
+
+    // Nothing lost or duplicated: each event reaches each of its consumers once, on targets that record what their agents
+    // accept. A settled view needs only some of the events, and not a draft that a later one replaced, so the check waits for
+    // the others first.
+    private static async Task AssertEachEventAcceptedOnceAsync(
+        IMarketingTarget target, MarketingScenario scenario, string campaignId, CancellationToken cancellationToken)
+    {
+        if (target.Recorder is not { } recorder)
+        {
+            return;
+        }
+
+        var expected = Sorted(scenario.ExpectedDeliveries(campaignId));
+        var accepted = recorder.Accepted(campaignId);
+        for (var waited = Stopwatch.StartNew(); !expected.All(accepted.Contains) && waited.Elapsed < scenario.Timeout; accepted = recorder.Accepted(campaignId))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+        }
+
+        Assert.Equal(expected, Sorted(accepted));
+    }
+
+    private static List<AcceptedEvent> Sorted(IEnumerable<AcceptedEvent> events) =>
+    [
+        .. events.OrderBy(accepted => accepted.Agent, StringComparer.Ordinal)
+            .ThenBy(accepted => accepted.Type, StringComparer.Ordinal)
+            .ThenBy(accepted => accepted.Data, StringComparer.Ordinal),
+    ];
 
     private static Task<IMarketingTarget> StartSelectedTargetAsync(CancellationToken cancellationToken)
     {

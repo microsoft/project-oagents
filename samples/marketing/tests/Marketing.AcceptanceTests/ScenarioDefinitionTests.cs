@@ -1,3 +1,4 @@
+using Marketing.Agents;
 using Marketing.Contracts;
 
 namespace Marketing.AcceptanceTests;
@@ -32,12 +33,30 @@ public sealed class ScenarioDefinitionTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(MarketingScenario.Names), MemberType = typeof(MarketingScenario))]
+    public void ScriptFitsTheAgents(string name)
+    {
+        // The writer's limit is the scenario's, and every image is the placeholder until stage 2's image generation tool.
+        var scenario = MarketingScenario.Load(name);
+        Assert.Equal(WriterAgent.MaxRevisions, scenario.MaxRevisions);
+        Assert.All(scenario.Script.GraphicDesigner, image => Assert.Equal(GraphicDesignerAgent.PlaceholderImage, image.ImageUri));
+    }
+
     [Fact]
     public void ScenariosHaveDistinctBriefs()
     {
         // Deterministic mode picks the script whose brief matches the campaign's brief.
         var briefs = MarketingScenario.AllNames.Select(name => MarketingScenario.Load(name).Brief).ToList();
         Assert.Equal(briefs.Count, briefs.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void ScenariosHaveDistinctRevisions()
+    {
+        // Deterministic mode picks the auditor's verdict, the image and the post by the revision that they're about.
+        var revisions = MarketingScenario.AllNames.SelectMany(name => MarketingScenario.Load(name).Script.Writer).ToList();
+        Assert.Equal(revisions.Count, revisions.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]

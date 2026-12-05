@@ -2,7 +2,9 @@
   <Folder Name="/samples/" />
   <Folder Name="/samples/marketing/" />
   <Folder Name="/samples/marketing/src/">
+    <Project Path="samples/marketing/src/Marketing.Agents/Marketing.Agents.csproj" />
     <Project Path="samples/marketing/src/Marketing.Contracts/Marketing.Contracts.csproj" />
+    <Project Path="samples/marketing/src/Marketing.Deterministic/Marketing.Deterministic.csproj" />
   </Folder>
   <Folder Name="/samples/marketing/tests/">
     <Project Path="samples/marketing/tests/Marketing.AcceptanceTests/Marketing.AcceptanceTests.csproj" />

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The marketing sample's deterministic mode: a model that answers each agent from the scripts of the scenario files, so that the sample runs without one.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Marketing.Agents\Marketing.Agents.csproj" />
+    <!-- The fake chat client, which answers from a function of the request, the same on every silo. -->
+    <ProjectReference Include="..\..\..\..\src\Oagents.Testing\Oagents.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\scenario\*.json" LogicalName="scenario/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

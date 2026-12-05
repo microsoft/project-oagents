@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Marketing.Contracts;
+using Oagents;
 
 namespace Marketing.AcceptanceTests;
 
@@ -23,6 +25,12 @@ public sealed partial class EventCatalogTests
         Assert.All(EventCatalog.V1, descriptor => Assert.Matches(TypeConvention(), descriptor.Type));
         Assert.Equal(EventCatalog.V1.Count, EventCatalog.V1.DistinctBy(descriptor => descriptor.Type).Count());
         Assert.Equal(EventCatalog.V1.Count, EventCatalog.V1.DistinctBy(descriptor => descriptor.PayloadType).Count());
+    }
+
+    [Fact]
+    public void PayloadsAreRegisteredWithTheirCatalogTypes()
+    {
+        Assert.All(EventCatalog.V1, descriptor => Assert.Equal(descriptor.Type, descriptor.PayloadType.GetCustomAttribute<EventTypeAttribute>()?.Name));
     }
 
     [Fact]
@@ -63,9 +71,9 @@ public sealed partial class EventCatalogTests
         Assert.All(events, marketingEvent =>
         {
             var type = marketingEvent.GetType();
-            var json = JsonSerializer.Serialize(marketingEvent, type, JsonSerializerOptions.Web);
-            var roundTripped = JsonSerializer.Deserialize(json, type, JsonSerializerOptions.Web);
-            Assert.Equal(json, JsonSerializer.Serialize(roundTripped, type, JsonSerializerOptions.Web));
+            var json = JsonSerializer.Serialize(marketingEvent, type, MarketingJsonContext.Default);
+            var roundTripped = JsonSerializer.Deserialize(json, type, MarketingJsonContext.Default);
+            Assert.Equal(json, JsonSerializer.Serialize(roundTripped, type, MarketingJsonContext.Default));
         });
     }
 

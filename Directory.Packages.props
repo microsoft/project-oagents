@@ -63,6 +63,8 @@
 
   <ItemGroup Label="AI">
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
+    <!-- M.E.AI's structured answers, which the marketing sample's agents ask for, and its tool loop, which the fake chat client's tests run tool calls through. -->
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Declarative">
@@ -85,8 +87,6 @@
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <!-- The fake clock of Oagents.Testing's clusters, which drives agents' time and scheduled deliveries. -->
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <!-- M.E.AI's tool loop, which the fake chat client's tests run tool calls through, as agents' chat clients will. -->
-    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.0.1" />
     <!-- The CNCF CloudEvents SDK: the envelope's conformance tests check Oagents' JSON and protobuf formats against its formatters. -->
     <PackageVersion Include="CloudNative.CloudEvents" Version="2.9.0" />
     <PackageVersion Include="CloudNative.CloudEvents.SystemTextJson" Version="2.9.0" />

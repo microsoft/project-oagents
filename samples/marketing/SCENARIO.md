@@ -1,6 +1,6 @@
 # Marketing sample — canonical scenario
 
-> **Stage 0 (PM-01):** this specification, the event contracts and the acceptance harness. The agents arrive in stage 1 (PM-02).
+> **Stage 1, part 1 (PM-02):** the agents on the core runtime, which the acceptance tests run in-process in CI, in deterministic mode. Part 2 adds the API, the UI and the Aspire AppHost. Stage 0 (PM-01) wrote this specification, the event contracts and the acceptance harness.
 
 The marketing sample is the single end-to-end sample used to build and test Oagents vNext ([design plan §14.1](../../docs/vnext/02-design-plan.md)). It grows with every phase, and the golden scenario below is the acceptance test of each phase. **End goal:** the sample runs locally on kind with one command and deploys to AKS with `azd up`.
 
@@ -35,7 +35,7 @@ Brief: *"Launch Contoso Stride, our new running shoe made from recycled ocean pl
 - At most `maxRevisions` revisions. Every revision is audited, and the writer revises only after a rejection.
 - The article is finalized only after the auditor approves it. The image and the post are made from it, exactly once each.
 - If the auditor still rejects revision `maxRevisions`, the writer escalates instead: the campaign waits in `NeedsReview`, with no image and no post.
-- Redelivered events change nothing, and the campaign settles (`Ready` or `NeedsReview`) within `timeoutSeconds`.
+- Redelivered events change nothing, and the campaign settles (`Ready` or `NeedsReview`, with each revision's audit) within `timeoutSeconds`.
 
 **Deterministic runs** also match their scenario file exactly. For the golden scenario ([`scenario/golden.json`](scenario/golden.json)) that means two revisions, one finding, the flagged claim gone from the final article, and `#ContosoStride` in the post.
 
@@ -72,7 +72,7 @@ Planned additions, all prefixed with `com.contoso.marketing.`:
 
 ## Campaign view
 
-`CampaignView` is what the UI shows and what the acceptance tests assert on. The `campaign-board` agent keeps it: a pure fold over the campaign's events (`CampaignView.Start` + `Apply`). The fold is idempotent and ignores stale drafts, so at-least-once delivery cannot change the outcome. Its status is derived from its content:
+`CampaignView` is what the UI shows and what the acceptance tests assert on. The `campaign-board` agent keeps it: a pure fold over the campaign's events (`CampaignView.Start` + `Apply`). The fold is idempotent and ignores stale drafts, so at-least-once delivery cannot change the outcome. The board answers `GetCampaign` (`com.contoso.marketing.campaign-view.requested.v1`), an ask, with the view, or with nothing while it has no request for the campaign. The user's request reaches the board another way than the agents' events do, which can arrive first: the board fails such an event, and the runtime retries it until the request is in. Its status is derived from its content:
 
 | Status | When |
 |---|---|
@@ -88,7 +88,7 @@ Stage 2 adds `AwaitingApproval`, `Published` and `Cancelled`.
 
 CI runs the scenarios without model keys:
 
-- **Stage 1:** scripted responses per agent and call, from the scenario file whose brief matches the campaign's brief. Briefs are therefore unique across scenario files.
+- **Stage 1:** scripted responses per agent and call, from the scenario file whose brief matches the campaign's brief. The agents ask an `IChatClient`, which in deterministic mode is `ScriptedModel` ([`src/Marketing.Deterministic`](src/Marketing.Deterministic)): a `FakeChatClient` (`Oagents.Testing`) that answers from the request alone, the same on every silo and at every attempt. It knows the agent by the instructions that the request starts with; the scenario by the brief, which only the writer gets, or by the revision that the request is about; and the writer's call by the revisions in its conversation. Briefs and revisions are therefore unique across scenario files. A request that no scenario answers fails permanently, so its event is dead-lettered. The model can take its time to answer, as a real one does: the `InProcess` target's takes half a second.
 - **Stage 2 onward:** fixtures replayed from recorded journals.
 - **Images:** the graphic designer returns the placeholder `placeholder:campaign-image`.
 
@@ -98,8 +98,8 @@ CI runs the scenarios without model keys:
 
 | `MARKETING_TARGET` | System under test | Available from |
 |---|---|---|
-| `InProcess` (default) | In-process Orleans test cluster | stage 1 (PM-02) |
-| `Aspire` | The Aspire AppHost | stage 1 (PM-02) |
+| `InProcess` (default) | In-process Orleans test cluster of two silos | stage 1 (PM-02) |
+| `Aspire` | The Aspire AppHost | stage 1 (PM-02, part 2) |
 | `Kind` | The sample on kind, at `MARKETING_BASE_URL` | stage 5a (PM-06) |
 | `Aks` | The sample on AKS, at `MARKETING_BASE_URL` | stage 5b (PM-07) |
 
@@ -111,7 +111,7 @@ HTTP targets use the sample's API:
 | `GET /api/campaigns/{campaignId}` | `200` with the `CampaignView`, or `404` |
 | `POST /api/campaigns/{campaignId}/approval` with `{ "approved": true }` (stage 2) | `202` |
 
-The end-to-end tests run the golden scenario and its escalation and durability variants. Until the selected target exists, they are reported as skipped with the stage that enables them. The definition tests (scenario files, event catalog and campaign view) always run.
+The end-to-end tests run the golden scenario and its escalation and durability variants. Until the selected target exists, they are reported as skipped with the stage that enables them. A target that can inject faults runs the durability variant: the `InProcess` target kills the silo of the campaign's writer, which is revising the article by then. A target that records the events its agents accept also shows that a run loses and duplicates nothing: each event reaches each of its consumers in the catalog once. The definition tests (scenario files, event catalog and campaign view) always run, and so do the deterministic model's and the agents' own tests.
 
 ## Stages
 
