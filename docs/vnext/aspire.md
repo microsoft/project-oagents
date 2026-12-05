@@ -1,6 +1,6 @@
 # Running Oagents locally with Aspire
 
-> **Status:** v0.1 · **Date:** 2026-12-05 · the Aspire hosting integration and the starter app (P1-13)
+> **Status:** v0.2 · **Date:** 2026-12-05 · the Aspire hosting integration and the starter app (P1-13); v0.2 adds the marketing sample's AppHost (PM-02)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §9.5 (local and CI) · [`streams.md`](streams.md) (the NATS transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-13)
 
 `Oagents.Aspire.Hosting` runs an Oagents cluster from an [Aspire](https://aspire.dev) AppHost, with one command:
@@ -13,7 +13,7 @@
 
 It builds on Aspire's Orleans integration, `Aspire.Hosting.Orleans`, and adds what Oagents needs: the journals' provider, which Orleans 10 configures as it does the membership, NATS' connection, and the order in which the services start.
 
-The [starter](../../samples/starter) is a complete app on it: an AppHost, two silos, an API, and a greeter agent.
+The [starter](../../samples/starter) is a complete app on it: an AppHost, two silos, an API, and a greeter agent. So is the [marketing sample](../../samples/marketing) from stage 1, whose acceptance tests run its scenarios on its AppHost with `MARKETING_TARGET=Aspire`.
 
 ## Running the starter
 

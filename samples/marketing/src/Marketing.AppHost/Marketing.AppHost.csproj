@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The marketing sample's Aspire AppHost: Redis, two silos and the API, with the Aspire dashboard.</Description>
+    <OutputType>Exe</OutputType>
+    <UserSecretsId>7582cd98-a794-4a2a-b28c-4a7c144fb5ce</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.Redis" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Oagents.Aspire.Hosting\Oagents.Aspire.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>

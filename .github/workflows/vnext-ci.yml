@@ -47,3 +47,9 @@ jobs:
           OAGENTS_NATS_URL: nats://localhost:4222
           # The starter's AppHost test runs Redis and NATS in Docker, with the Aspire CLI bundle that the AppHost's build set up through dnx.
           OAGENTS_ASPIRE: "1"
+
+      # The marketing sample's scenarios again, through its API, on its AppHost: Redis in Docker, two silos and the API.
+      - name: Test the marketing sample on Aspire
+        run: dotnet test --project samples/marketing/tests/Marketing.AcceptanceTests --configuration Release --no-build --filter-class "*EndToEndTests" --filter-class "*ApiTests"
+        env:
+          MARKETING_TARGET: Aspire

@@ -3,8 +3,12 @@
   <Folder Name="/samples/marketing/" />
   <Folder Name="/samples/marketing/src/">
     <Project Path="samples/marketing/src/Marketing.Agents/Marketing.Agents.csproj" />
+    <Project Path="samples/marketing/src/Marketing.Api/Marketing.Api.csproj" />
+    <Project Path="samples/marketing/src/Marketing.AppHost/Marketing.AppHost.csproj" />
     <Project Path="samples/marketing/src/Marketing.Contracts/Marketing.Contracts.csproj" />
     <Project Path="samples/marketing/src/Marketing.Deterministic/Marketing.Deterministic.csproj" />
+    <Project Path="samples/marketing/src/Marketing.ServiceDefaults/Marketing.ServiceDefaults.csproj" />
+    <Project Path="samples/marketing/src/Marketing.Silo/Marketing.Silo.csproj" />
   </Folder>
   <Folder Name="/samples/marketing/tests/">
     <Project Path="samples/marketing/tests/Marketing.AcceptanceTests/Marketing.AcceptanceTests.csproj" />
