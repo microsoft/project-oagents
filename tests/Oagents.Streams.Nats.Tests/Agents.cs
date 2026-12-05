@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using Oagents.Hosting;
 using Oagents.Testing;
@@ -14,16 +15,31 @@ public sealed record Measured(int Reading);
 [EventType("com.contoso.streams.noted.v1")]
 public sealed record Noted(string Note);
 
-/// <summary>Asks a sensor to publish readings, from one, so many.</summary>
+/// <summary>
+/// Asks a sensor to publish readings, from one, so many: failing its first attempt after publishing them, if it says so, and
+/// scheduling a reminder for itself, if it says when.
+/// </summary>
 [EventType("com.contoso.streams.sampled.v1")]
-public sealed record Sampled(int From, int Count);
+public sealed record Sampled(int From, int Count, bool FailFirst = false, TimeSpan? RemindIn = null);
+
+/// <summary>A reminder that a sensor scheduled for itself.</summary>
+[EventType("com.contoso.streams.reminded.v1")]
+public sealed record Reminded(int From);
+
+/// <summary>
+/// Asks an emitter to publish an event of a type, whose data is JSON nested so deep, or, given a size, binary data that long.
+/// </summary>
+[EventType("com.contoso.streams.emit-requested.v1")]
+public sealed record EmitRequested(string Type, int Depth = 1, int BinarySize = 0);
 
 /// <summary>A subscriber's answer to an event that it handled: the event's id, and how many times it has handled the event.</summary>
 [EventType("com.contoso.streams.tallied.v1")]
 public sealed record Tallied(string EventId, int Count);
 
+[JsonSerializable(typeof(EmitRequested))]
 [JsonSerializable(typeof(Measured))]
 [JsonSerializable(typeof(Noted))]
+[JsonSerializable(typeof(Reminded))]
 [JsonSerializable(typeof(Sampled))]
 [JsonSerializable(typeof(Tallied))]
 [JsonSerializable(typeof(string))]
@@ -32,7 +48,7 @@ public sealed partial class StreamsJsonContext : JsonSerializerContext;
 
 /// <summary>Publishes the readings that it's asked to, with its own key as their subject.</summary>
 [Agent("sensor")]
-public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<Sampled>
+public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<Sampled>, IHandle<Reminded>
 {
     public ValueTask HandleAsync(Sampled sample, EventContext context)
     {
@@ -41,6 +57,40 @@ public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<
             context.Publish(new Measured(reading), Context.Id.Key);
         }
 
+        if (sample.RemindIn is { } later)
+        {
+            Context.Schedule(new Reminded(sample.From), Context.Time.GetUtcNow() + later);
+        }
+
+        if (sample.FailFirst && context.Attempt == 1)
+        {
+            throw new InvalidOperationException("The sensor's first attempt fails after it published its readings.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask HandleAsync(Reminded reminder, EventContext context) => ValueTask.CompletedTask;
+}
+
+/// <summary>Publishes the events that it's asked to, which no one subscribes to.</summary>
+[Agent("emitter")]
+public sealed class EmitterAgent(AgentContext context) : Agent(context), IHandle<EmitRequested>
+{
+    public ValueTask HandleAsync(EmitRequested request, EventContext context)
+    {
+        var data = request.BinarySize > 0
+            ? new byte[request.BinarySize]
+            : Encoding.UTF8.GetBytes(new string('[', request.Depth) + new string(']', request.Depth));
+        context.Publish(new AgentEvent
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Source = Context.Source,
+            Type = request.Type,
+            Subject = Context.Id.Key,
+            DataContentType = request.BinarySize > 0 ? "application/octet-stream" : AgentEvent.JsonContentType,
+            Data = data,
+        });
         return ValueTask.CompletedTask;
     }
 }
@@ -99,6 +149,44 @@ internal static class Kit
                 silo.AddNatsStreams(Configure);
             })
             .ConfigureClient(client => client.AddNatsStreams(Configure));
+
+    /// <summary>
+    /// A cluster of the tests' agents with a journal tap: its readings are a durable topic, unless they're a stream topic too.
+    /// </summary>
+    public static OagentsTestClusterBuilder TapCluster(TestStreams streams, bool streamReadings = false, Action<NatsStreamOptions>? configure = null)
+    {
+        void Nats(NatsStreamOptions options)
+        {
+            Configure(options);
+            configure?.Invoke(options);
+        }
+
+        return new OagentsTestClusterBuilder()
+            .ConfigureOagents(options =>
+            {
+                options.ClusterName = streams.ClusterName;
+                if (streamReadings)
+                {
+                    options.AddStreamTopic(MeasuredType);
+                }
+            })
+            .ConfigureSilo(silo =>
+            {
+                silo.UseJsonJournalFormat(StreamsJsonContext.Default);
+                silo.AddNatsJournalTap(Nats);
+                if (streamReadings)
+                {
+                    silo.AddNatsStreams(Nats);
+                }
+            })
+            .ConfigureClient(client =>
+            {
+                if (streamReadings)
+                {
+                    client.AddNatsStreams(Nats);
+                }
+            });
+    }
 
     /// <summary>Bytes that no CloudEvent has: protobuf groups, which the reader refuses.</summary>
     public static byte[] Garbled(int length) => Enumerable.Repeat((byte)0x0b, length).ToArray();
