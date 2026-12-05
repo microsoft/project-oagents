@@ -175,7 +175,7 @@ If you can't change the payload's assembly, register the event type in code, wit
 An event type name is the reverse-DNS name of the organization that defines the event, a dot-separated name ending in a past-tense verb, and the major version ([ADR-0020](adr/0020-event-type-names.md)): at least three segments of lowercase letters and digits, with hyphens inside a segment, then `.v` and a major version from 1, in at most 255 characters. The runtime refuses any other name, when it starts or where code passes it, so the analyzer reports one where code writes it as a constant:
 
 - in `[EventType]`, and in an agent class's `[Subscribe]`;
-- as the argument of an Oagents API's `eventType` parameter, such as `OagentsOptions.Subscribe` or `Subscription.ForType`, and of `TopicId`'s `type`.
+- as the argument of an Oagents API's `eventType` parameter, such as `OagentsOptions.Subscribe` or `Subscription.ForType`, and of `TopicId`'s `type`; for `IAgentClient.WatchAsync`, which takes a prefix too, one that doesn't end with a dot.
 
 It doesn't check the type of an `AgentEvent`, which can be any CloudEvents type.
 
@@ -190,7 +190,7 @@ public sealed record OrderPlaced(string OrderId);
 
 **Event type prefix that isn't whole segments** (error)
 
-A prefix subscription subscribes to the event types whose names start with its prefix: whole, dot-separated segments of them, ending with a dot, such as `com.contoso.orders.`. A prefix that ends inside a segment, such as `com.contoso.ord`, would also match other names, such as `com.contoso.ordinals.counted.v1`, so the runtime refuses it. The analyzer reports one in a `[Subscribe]` with `Prefix = true`, as the argument of an Oagents API's `prefix` parameter, such as `Subscription.ForPrefix`'s, and as the event type of a `Subscription` whose kind is `SubscriptionKind.Prefix`.
+A prefix subscription subscribes to the event types whose names start with its prefix: whole, dot-separated segments of them, ending with a dot, such as `com.contoso.orders.`. A prefix that ends inside a segment, such as `com.contoso.ord`, would also match other names, such as `com.contoso.ordinals.counted.v1`, so the runtime refuses it. The analyzer reports one in a `[Subscribe]` with `Prefix = true`, as the argument of an Oagents API's `prefix` parameter, such as `Subscription.ForPrefix`'s, as the event type of a `Subscription` whose kind is `SubscriptionKind.Prefix`, and as the argument of `IAgentClient.WatchAsync` that ends with a dot.
 
 ```csharp
 [Agent("audit")]

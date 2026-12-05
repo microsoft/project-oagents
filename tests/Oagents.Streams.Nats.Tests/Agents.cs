@@ -36,7 +36,17 @@ public sealed record EmitRequested(string Type, int Depth = 1, int BinarySize = 
 [EventType("com.contoso.streams.tallied.v1")]
 public sealed record Tallied(string EventId, int Count);
 
+/// <summary>A run's progress, which its runner's key is the subject of: an ephemeral topic's event.</summary>
+[EventType("com.contoso.streams.progressed.v1")]
+public sealed record Progressed(int Step, int Attempt);
+
+/// <summary>Asks a runner to report so many steps of progress, failing its first attempt after reporting them, if it says so.</summary>
+[EventType("com.contoso.streams.progress-requested.v1")]
+public sealed record ProgressRequested(int Steps, bool FailFirst = false);
+
 [JsonSerializable(typeof(EmitRequested))]
+[JsonSerializable(typeof(Progressed))]
+[JsonSerializable(typeof(ProgressRequested))]
 [JsonSerializable(typeof(Measured))]
 [JsonSerializable(typeof(Noted))]
 [JsonSerializable(typeof(Reminded))]
@@ -118,6 +128,40 @@ public sealed class AuditAgent(AgentContext context) : Agent(context), IHandle<M
     public ValueTask HandleAsync(Measured reading, EventContext context) => Kit.Count(_counts, Context.Id, context);
 }
 
+/// <summary>
+/// Reports the progress that it's asked to, with its own key as the subject, and tells its sink of each request that it
+/// handled, durably: so a test sees that its turn committed, whatever became of the progress.
+/// </summary>
+[Agent("runner")]
+public sealed class RunnerAgent(AgentContext context) : Agent(context), IHandle<ProgressRequested>
+{
+    public ValueTask HandleAsync(ProgressRequested request, EventContext context)
+    {
+        for (var step = 0; step < request.Steps; step++)
+        {
+            context.Publish(new Progressed(step, context.Attempt), Context.Id.Key);
+        }
+
+        if (request.FailFirst && context.Attempt == 1)
+        {
+            throw new InvalidOperationException("The runner's first attempt fails after it reported its progress.");
+        }
+
+        context.Send(new AgentId("sink", $"runner-{Context.Id.Key}"), new Tallied(context.Event.Id, context.Attempt));
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>Counts the progress of the runner of its key, by the events' ids, and tells its sink: an ephemeral topic's subscriber.</summary>
+[Agent("progress")]
+public sealed class ProgressAgent(AgentContext context) : Agent(context), IHandle<Progressed>
+{
+    private readonly IDurableDictionary<string, int> _counts = context.State.GetOrAddDictionary<string, int>("counts");
+
+    [Subscribe]
+    public ValueTask HandleAsync(Progressed progress, EventContext context) => Kit.Count(_counts, Context.Id, context);
+}
+
 /// <summary>Takes tallies, which the tests find among the deliveries.</summary>
 [Agent("sink")]
 public sealed class SinkAgent(AgentContext context) : Agent(context), IHandle<Tallied>
@@ -130,6 +174,8 @@ internal static class Kit
     public const string MeasuredType = "com.contoso.streams.measured.v1";
 
     public const string NotedType = "com.contoso.streams.noted.v1";
+
+    public const string ProgressedType = "com.contoso.streams.progressed.v1";
 
     /// <summary>
     /// A cluster of the tests' agents, named for the test's streams, whose readings are a stream topic: a stream redelivers an
@@ -187,6 +233,33 @@ internal static class Kit
                 }
             });
     }
+
+    /// <summary>A cluster of the tests' agents whose progress is an ephemeral topic, on core NATS.</summary>
+    public static OagentsTestClusterBuilder EphemeralCluster(TestStreams streams, Action<NatsStreamOptions>? configure = null)
+    {
+        void Nats(NatsStreamOptions options)
+        {
+            Configure(options);
+            configure?.Invoke(options);
+        }
+
+        return new OagentsTestClusterBuilder()
+            .ConfigureOagents(options =>
+            {
+                options.ClusterName = streams.ClusterName;
+                options.AddEphemeralTopic(ProgressedType);
+            })
+            .ConfigureSilo(silo =>
+            {
+                silo.UseJsonJournalFormat(StreamsJsonContext.Default);
+                silo.AddNatsEphemeralTopics(Nats);
+            })
+            .ConfigureClient(client => client.AddNatsEphemeralTopics(Nats));
+    }
+
+    /// <summary>A run's progress from outside the cluster, with an id of its own.</summary>
+    public static AgentEvent Progress(string run, int step) =>
+        AgentEvent.Create(Guid.NewGuid().ToString("N"), ProgressedType, "urn:contoso:runs", new Progressed(step, 0), StreamsJsonContext.Default.Progressed) with { Subject = run };
 
     /// <summary>Bytes that no CloudEvent has: protobuf groups, which the reader refuses.</summary>
     public static byte[] Garbled(int length) => Enumerable.Repeat((byte)0x0b, length).ToArray();

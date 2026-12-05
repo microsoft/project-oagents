@@ -52,13 +52,18 @@ public static class OagentsHostingExtensions
         // JSON context brings (spike S5, upstream issue 1).
         builder.Services.Configure<JsonJournalOptions>(options => options.AddTypeInfoResolver(OagentsJournalJsonContext.Default));
         builder.Services.TryAddScoped(static services => new AgentContext(services));
+
+        // Agents' events of ephemeral topics, which their journal writes release to the silo's publisher.
+        builder.Services.AddStateMachine<IEphemeralOutbox, EphemeralOutbox>();
+        builder.Services.TryAddSingleton<EphemeralPublisher>();
+        builder.Services.AddHostedService(static services => services.GetRequiredService<EphemeralPublisher>());
         AddShared(builder.Services, configure);
         return builder;
     }
 
     /// <summary>
-    /// Lets the client publish and send events to agents through <see cref="IAgentClient"/>, and handle their dead letters
-    /// through <see cref="IDeadLetters"/>.
+    /// Lets the client publish and send events to agents, and watch ephemeral topics, through <see cref="IAgentClient"/>, and
+    /// handle the agents' dead letters through <see cref="IDeadLetters"/>.
     /// </summary>
     /// <param name="builder">The client builder.</param>
     /// <param name="configure">Configures the runtime: the same event types and subscriptions as the cluster's silos.</param>

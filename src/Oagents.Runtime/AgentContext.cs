@@ -40,6 +40,7 @@ public sealed class AgentContext
     private readonly ContainedFailures _failures;
     private readonly SentEvents _sent;
     private readonly OrderedStreams _ordering;
+    private readonly IEphemeralOutbox? _ephemeral;
     private AgentTurn? _turn;
 
     internal AgentContext(IServiceProvider services)
@@ -63,6 +64,9 @@ public sealed class AgentContext
         _sent = new SentEvents(id, _runtime.Resolver, state);
         _ordering = new OrderedStreams(
             id, grain.GrainId, _runtime, _outbox, state, services.GetRequiredService<IOptions<DurableMessagingOptions>>().Value, Logger);
+
+        // Only with an ephemeral transport: the state journals nothing, but the journal's directory lists it.
+        _ephemeral = _runtime.Ephemeral is null ? null : state.GetOrAddState<IEphemeralOutbox>(EphemeralOutbox.StateName);
 
         // Registered while the agent is constructed, so that the events and deliveries recovered from the journal find them.
         _outbox.Register(_sent);
@@ -285,7 +289,7 @@ public sealed class AgentContext
         // handler's state changes and the delivery's completion.
         try
         {
-            turn.Commit(_outbox, _sent);
+            turn.Commit(_outbox, _sent, _ephemeral);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

@@ -22,7 +22,8 @@ internal sealed class AgentRuntime
         RoutingTables routing,
         OagentsInstruments instruments,
         IEnumerable<IStreamTransport> streams,
-        IEnumerable<IJournalTap> taps)
+        IEnumerable<IJournalTap> taps,
+        IEnumerable<IEphemeralTransport> ephemeral)
     {
         var value = options.Value;
         _options = value;
@@ -47,6 +48,7 @@ internal sealed class AgentRuntime
         Instruments = instruments;
         Stream = streams.LastOrDefault();
         Taps = taps.Any();
+        Ephemeral = ephemeral.LastOrDefault();
     }
 
     public string ClusterName { get; }
@@ -71,6 +73,9 @@ internal sealed class AgentRuntime
     /// <summary>Whether the agents' turns hand the events they commit to a journal tap.</summary>
     public bool Taps { get; }
 
+    /// <summary>The process's ephemeral transport, which carries ephemeral topics' events, if it has one.</summary>
+    public IEphemeralTransport? Ephemeral { get; }
+
     /// <summary>The policy for an agent type's handler of an event type.</summary>
     public RetryPolicy RetryPolicyFor(string agentType, string eventType) => _options.RetryPolicyFor(agentType, eventType);
 
@@ -82,6 +87,9 @@ internal sealed class AgentRuntime
 
     /// <summary>Whether an event type's events are published through a stream.</summary>
     public bool IsStream(string eventType) => _options.IsStream(eventType);
+
+    /// <summary>Whether an event type's events are published best effort, through the ephemeral transport.</summary>
+    public bool IsEphemeral(string eventType) => _options.IsEphemeral(eventType);
 
     /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
     public AgentEvent CreateEvent<T>(T payload, string source, string? subject)

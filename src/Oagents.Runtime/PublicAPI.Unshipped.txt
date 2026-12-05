@@ -56,6 +56,7 @@ Oagents.Hosting.IOagentsRegistrations.Register(Oagents.Hosting.OagentsOptions! o
 Oagents.Hosting.OagentsHostingExtensions
 Oagents.Hosting.OagentsOptions
 Oagents.Hosting.OagentsOptions.AddAssembly(System.Reflection.Assembly! assembly) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddEphemeralTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddStreamTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!

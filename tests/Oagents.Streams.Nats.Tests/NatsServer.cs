@@ -109,6 +109,40 @@ internal sealed class TestStreams : IAsyncDisposable
         Assert.Null(ack.Error);
     }
 
+    /// <summary>Publishes a message to core NATS, which keeps nothing, as a producer outside the cluster would, in whatever format.</summary>
+    public async Task PublishCoreAsync(string subject, byte[] data, string? contentType, CancellationToken cancellationToken)
+    {
+        var headers = contentType is null ? null : new NatsHeaders { ["Content-Type"] = contentType };
+        await _connection.PublishAsync(subject, data, headers, cancellationToken: cancellationToken);
+        await _connection.PingAsync(cancellationToken);
+    }
+
+    /// <summary>Subscribes to core NATS's subjects, as a reader in any language would, and returns once NATS has the subscription.</summary>
+    public async Task<INatsSub<byte[]>> SubscribeCoreAsync(string subject, CancellationToken cancellationToken)
+    {
+        var subscription = await _connection.SubscribeCoreAsync<byte[]>(subject, cancellationToken: cancellationToken);
+        await _connection.PingAsync(cancellationToken);
+        return subscription;
+    }
+
+    /// <summary>Sends a request on core NATS, which NATS answers itself, with no responders, when no one subscribes to its subject.</summary>
+    public async Task RequestAsync(string subject, CancellationToken cancellationToken) =>
+        await _connection.RequestAsync<byte[], byte[]>(subject, [], replyOpts: new NatsSubOpts { Timeout = TimeSpan.FromSeconds(2) }, cancellationToken: cancellationToken);
+
+    /// <summary>Reads so many messages from a subscription, waiting 30 seconds at most.</summary>
+    public static async Task<IReadOnlyList<NatsMsg<byte[]>>> ReadAsync(INatsSub<byte[]> subscription, int count, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var messages = new List<NatsMsg<byte[]>>();
+        while (messages.Count < count)
+        {
+            messages.Add(await subscription.Msgs.ReadAsync(timeout.Token));
+        }
+
+        return messages;
+    }
+
     /// <summary>
     /// Publishes a message with a header block written by hand, in NATS's protocol, as a producer that doesn't check its headers
     /// would: NATS.Net writes only headers that it can read back.

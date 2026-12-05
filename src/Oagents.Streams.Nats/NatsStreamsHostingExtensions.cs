@@ -7,7 +7,10 @@ using Oagents.Streams.Nats;
 
 namespace Oagents.Hosting;
 
-/// <summary>Adds Oagents' stream transport and journal tap on NATS JetStream to silos and clients.</summary>
+/// <summary>
+/// Adds Oagents' stream transport and journal tap on NATS JetStream, and its ephemeral transport on core NATS, to silos and
+/// clients.
+/// </summary>
 public static class NatsStreamsHostingExtensions
 {
     /// <summary>
@@ -58,6 +61,51 @@ public static class NatsStreamsHostingExtensions
         builder.Services.TryAddSingleton<NatsJournalTap>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IJournalTap, NatsJournalTap>(static services => services.GetRequiredService<NatsJournalTap>()));
         return builder;
+    }
+
+    /// <summary>
+    /// Carries the ephemeral topics' events on core NATS: those that the silo's agents publish, once their turns commit, and
+    /// those that NATS has for the silo's subscribers, which the cluster's silos share.
+    /// </summary>
+    /// <param name="builder">The silo builder.</param>
+    /// <param name="configure">
+    /// Configures the transport's options, which the stream transport and the journal tap share, if the silo has them: the same in
+    /// every silo and client.
+    /// </param>
+    /// <returns>The silo builder.</returns>
+    /// <remarks>
+    /// Each event goes on its type's subject, <c>oagents.{cluster}.ephemeral.{type}</c>, in CloudEvents' structured JSON format,
+    /// where any process with access to NATS, in any language, reads it and publishes others. A silo makes one attempt to
+    /// deliver each to each subscriber's inbox, and nothing keeps it, nor tries it again: it's lost while NATS, a silo or a
+    /// receiver is away or full.
+    /// </remarks>
+    public static ISiloBuilder AddNatsEphemeralTopics(this ISiloBuilder builder, Action<NatsStreamOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        AddEphemeral(builder.Services, configure);
+        builder.Services.AddHostedService<NatsEphemeralDispatch>();
+        return builder;
+    }
+
+    /// <summary>Publishes the client's events of ephemeral topics on core NATS, and watches them there.</summary>
+    /// <param name="builder">The client builder.</param>
+    /// <param name="configure">
+    /// Configures the transport's options, which the stream transport shares, if the client has it: the same in every silo and
+    /// client.
+    /// </param>
+    /// <returns>The client builder.</returns>
+    public static IClientBuilder AddNatsEphemeralTopics(this IClientBuilder builder, Action<NatsStreamOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        AddEphemeral(builder.Services, configure);
+        return builder;
+    }
+
+    private static void AddEphemeral(IServiceCollection services, Action<NatsStreamOptions>? configure)
+    {
+        AddShared(services, configure);
+        services.TryAddSingleton<NatsEphemeralTransport>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEphemeralTransport, NatsEphemeralTransport>(static services => services.GetRequiredService<NatsEphemeralTransport>()));
     }
 
     // An outbox waits for a publisher's answer within Orleans' response timeout, then tries again: a publish that went on

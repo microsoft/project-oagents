@@ -33,6 +33,8 @@ public sealed class HostingTests
                 (EventTypes.Reminded, typeof(Reminded)),
                 (EventTypes.InvoiceIssued, typeof(InvoiceIssued)),
                 (EventTypes.Audited, typeof(Audited)),
+                (EphemeralEventTypes.Requested, typeof(AnnouncementRequested)),
+                (EphemeralEventTypes.Announced, typeof(Announced)),
                 (EventTypes.StepTaken, typeof(Step)),
                 (EventTypes.TickCounted, typeof(Tick)),
                 (EventTypes.OrderPlaced, typeof(OrderPlaced)),
