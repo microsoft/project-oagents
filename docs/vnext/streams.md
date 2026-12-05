@@ -1,6 +1,6 @@
-# Stream topics and the journal tap on NATS JetStream
+# Stream topics, the journal tap and ephemeral topics on NATS
 
-> **Status:** v0.2 · **Date:** 2026-12-04 · the stream transport (P1-07, part 1) and the journal tap (part 2); the `ephemeral` transport comes with part 3
+> **Status:** v0.3 · **Date:** 2026-12-05 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.3 (topics, subscriptions and delivery) and §4.5 (state and journaling) · [ADR-0004](adr/0004-per-topic-transports.md) (per-topic transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-07)
 
 By default a topic's events go from each publisher's outbox to each subscriber's inbox: the `durable` transport. A **stream topic**'s events go through a NATS JetStream stream instead, which systems outside the cluster publish to and read:
@@ -9,7 +9,7 @@ By default a topic's events go from each publisher's outbox to each subscriber's
 - readers outside the cluster read the cluster's events from the stream, for as long as it keeps them;
 - a publisher hands each event to the stream once, however many subscribers it has.
 
-Each subscriber still handles each event once. The same package keeps a [journal tap](#the-journal-tap): a stream of every event that agents commit, for readers outside the cluster.
+Each subscriber still handles each event once. The same package keeps a [journal tap](#the-journal-tap): a stream of every event that agents commit, for readers outside the cluster. And it carries [ephemeral topics](#ephemeral-topics) on core NATS, which keeps nothing: best-effort events, such as progress and status, for whoever is listening, in any language.
 
 ## Setting up
 
@@ -27,7 +27,7 @@ builder.UseOrleansClient(client => client
 
 A topic can't be both ordered and a stream topic. Subscriptions work as for any other topic: `[Subscribe]`, `OagentsOptions.Subscribe` and the subscription registry all route a stream topic's events.
 
-`NatsStreamOptions` configures the transport, and the [journal tap](#the-journal-tap), which shares them: `AddNatsStreams` and `AddNatsJournalTap` configure the same options, so a setting made for one applies to both. Set the options the same way in every silo and client:
+`NatsStreamOptions` configures the transport, and the [journal tap](#the-journal-tap) and the [ephemeral topics' transport](#ephemeral-topics), which share them: `AddNatsStreams`, `AddNatsJournalTap` and `AddNatsEphemeralTopics` configure the same options, so a setting made for one applies to all. Set the options the same way in every silo and client:
 
 | Option | Default | What it does |
 |---|---|---|
@@ -39,8 +39,8 @@ A topic can't be both ordered and a stream topic. Subscriptions work as for any 
 | `DuplicateWindow` | 2 minutes | How long those streams remember an event's id, so that an event published again is kept once. |
 | `AckWait` | 30 seconds | How long the stream waits for a silo to hand an event to a dispatcher before it delivers the event again. |
 | `MaxAckPending` | 1,000 | How many events the cluster's silos can hold at once, in total, before handing them over. |
-| `Concurrency` | 32 | How many events each silo hands over at once. |
-| `PublishTimeout` | 10 seconds | How long a publish waits for NATS to take a message before it fails, a day at most. On silos, it must be shorter than Orleans' response timeout, `SiloMessagingOptions.ResponseTimeout` (30 seconds by default), within which an outbox expects a publisher's answer. While the connection to NATS is lost, a publish fails at once. |
+| `Concurrency` | 32 | How many of the stream's events each silo hands over at once, and how many ephemeral topics' events it delivers to subscribers at once. |
+| `PublishTimeout` | 10 seconds | How long a publish waits for NATS to take a message before it fails, a day at most, and setting up a watch. On silos, it must be shorter than Orleans' response timeout, `SiloMessagingOptions.ResponseTimeout` (30 seconds by default), within which an outbox expects a publisher's answer. While the connection to NATS is lost, a publish fails at once. |
 
 A silo or client that publishes a stream topic's event without the transport fails. For a client, `PublishAsync` throws `InvalidOperationException`. For an agent, the publish throws in its handler, and the handled event is dead-lettered at once, since retrying can't help.
 
@@ -57,6 +57,7 @@ Each cluster has its own streams, named after `OagentsOptions.ClusterName`. NATS
 | Consumer, on the stream | `dispatch` | `dispatch` |
 | [Journal tap](#the-journal-tap) stream | `oagents_prod__tap` | `oagents_contoso_eu-west__tap` |
 | An event type's subject in the tap | `oagents.prod.tap.{type}` | `oagents.contoso_eu-west.tap.{type}` |
+| An [ephemeral topic](#ephemeral-topics)'s subject, on core NATS | `oagents.prod.ephemeral.{type}` | `oagents.contoso_eu-west.ephemeral.{type}` |
 
 Event types are dotted names, so a type prefix maps to a subject wildcard. For example, `oagents.prod.events.com.contoso.iot.>` matches every IoT event.
 
@@ -238,9 +239,86 @@ A silo creates the tap's stream when it first publishes to it, if it's missing. 
 
 Any NATS client, in any language, reads the tap: an ordered consumer from the stream's start replays it, and one on `oagents.{cluster}.tap.com.contoso.>` reads one organization's events. A reader checks each message's `Content-Type`, since an event that JSON can't carry is in protobuf. [`read_tap.py`](../../tests/Oagents.Streams.Nats.Tests/read_tap.py), which the tests run, reads both with nothing but Python's standard library.
 
+## Ephemeral topics
+
+An **ephemeral topic**'s events are for whoever is listening when they're published, such as a UI, a dashboard, or a bridge to another system: progress, status and telemetry-like signals that matter only then. They go on core NATS, which keeps nothing, rather than through journals or a stream, so they're cheap and lossy. An ephemeral topic is an event type that `AddEphemeralTopic` names; silos and clients both name it, and both add the transport:
+
+```csharp
+builder.UseOrleans(silo => silo
+    .AddOagents(options => options.AddEphemeralTopic("com.contoso.campaigns.progressed.v1"))
+    .AddNatsEphemeralTopics(nats => nats.Url = "nats://nats.messaging:4222"));
+
+builder.UseOrleansClient(client => client
+    .AddOagents(options => options.AddEphemeralTopic("com.contoso.campaigns.progressed.v1"))
+    .AddNatsEphemeralTopics(nats => nats.Url = "nats://nats.messaging:4222"));
+```
+
+A topic is durable, ordered, a stream topic, or ephemeral: only one. Publishing an ephemeral topic's event without the transport fails as for a stream topic, and so does watching one.
+
+### Publishing
+
+- **From an agent:** `context.Publish` stages the event in the turn, written in the format it goes in, so that it goes as it was. It isn't journaled: once the journal write that commits the turn is durable, the silo publishes it. So a turn that fails, or whose write fails, publishes nothing, and when the agent's inbox runs the event again, that turn publishes its own. A handler's events show only once it returns: for progress within a long step, such as a model's reply, use the conversation's drafts ([design plan §5.1](02-design-plan.md#51-chatagent)), not an ephemeral topic. An ephemeral event can't be scheduled (`DeliverAt`), and the journal tap doesn't have them.
+- **The silo's publisher:** each silo publishes its agents' ephemeral events one at a time, in the order their writes released them, from a queue that holds 10,000 events and 64 MiB at most. It never holds a turn up: while NATS is away, each publish fails at once, and while NATS doesn't read, after `PublishTimeout`; and what doesn't fit in the queue is dropped. A turn's ephemeral events can be lost after its write, as when the silo stops then.
+- **From a client:** `IAgentClient.PublishAsync` returns once NATS.Net has taken the event to send, not once NATS, or anyone, has it. It throws at once while the connection to NATS is lost (`NatsException`), after `PublishTimeout` while NATS doesn't read (`TimeoutException`), and if the event is too large for NATS (`NatsPayloadTooLargeException`).
+
+Each event goes on its type's subject, `oagents.{cluster}.ephemeral.{type}`, in CloudEvents' structured JSON format, `Content-Type: application/cloudevents+json`; or in protobuf, `application/cloudevents+protobuf`, if JSON can't write it, or it's too large for NATS as JSON. One too large even so isn't published. There's no `Nats-Msg-Id`, since core NATS keeps nothing to recognize it by.
+
+### Delivering to subscribers
+
+Subscriptions work as for any other topic. The cluster's silos share the ephemeral subjects in a queue group, `dispatch`, so each event reaches one silo. That silo makes one attempt to deliver it to each subscriber's inbox, as its routing table has the subscribers then. An inbox that accepts the event handles it as any event, retries and dead letters included, so the event costs the subscriber a journal write, as any event does; the publisher journals nothing. An event is lost for a subscriber whose inbox is full, or refuses it, and when the call fails, though such a call may have arrived. Nothing tries again.
+
+A silo joins the group once it routes with the registry's subscriptions, so it doesn't take events from silos that route with them meanwhile. It takes only the events of the topics it declares ephemeral, on their types' subjects: a durable or stream topic's event published there, or anything that isn't an event, is dropped.
+
+### Watching
+
+A client, or a gateway co-hosted in a silo, watches ephemeral topics with `IAgentClient.WatchAsync`: those of an event type that the process declares ephemeral, or of the ones that a prefix of whole segments begins, such as `com.contoso.campaigns.`. The task completes once NATS has the subscription, so the watch gets what's published from then on: subscribe first, then act. Read the watch once, with `await foreach`, and dispose it to end it:
+
+```csharp
+await using var progress = await agents.WatchAsync("com.contoso.campaigns.progressed.v1", cancellationToken);
+await agents.SendAsync(campaign, new CampaignStarted(brief), cancellationToken);
+await foreach (var @event in progress.WithCancellation(cancellationToken))
+{
+    // Every tenant's events: a gateway passes on only the caller's.
+}
+```
+
+Setting a watch up throws at once while the connection to NATS is lost (`NatsException`), and after `PublishTimeout` when NATS doesn't answer (`TimeoutException`). NATS may have the subscription by then, so the process unsubscribes once NATS answers again.
+
+A watch is best effort. It loses what's published while NATS is away, and NATS.Net subscribes it again after reconnecting. One that reads too slowly loses events too: NATS.Net holds 1,024 for it, and makes room for each newcomer by dropping the newest it holds. So where it matters, as for a UI that shows a status, a reader goes back to the authoritative state, such as by asking the agent, and orders what it gets by the state's own revision, not by arrival.
+
+### Other languages
+
+Any NATS client, in any language, publishes and watches ephemeral topics: a subscription to `oagents.{cluster}.ephemeral.com.contoso.>` watches one organization's, and a publish of a CloudEvent in structured JSON, or in protobuf with its `Content-Type`, to its type's subject reaches the topic's subscribers and watchers. [`watch_ephemeral.py`](../../tests/Oagents.Streams.Nats.Tests/watch_ephemeral.py), which the tests run, watches with nothing but Python's standard library.
+
+The ephemeral subjects are the cluster's private bus, as its streams are: grant them only to the cluster's processes and to producers that it trusts. Oagents doesn't check who published an event: the subject must be its type's, but its `tenantid`, `actor` and `source` are the publisher's word. A tenant-facing UI watches through the gateway, which passes on only the caller's tenant's events.
+
+### Metrics
+
+| Metric | Tags | What it counts |
+|---|---|---|
+| `oagents.ephemeral.published` | `oagents.event.type` | Events that the process handed to NATS: its agents', after their turns, and its clients'. |
+| `oagents.ephemeral.dropped` | `oagents.ephemeral.stage`, `oagents.ephemeral.reason`, `oagents.event.type` | Events that the process dropped where it saw them. The event type is one that the process declares ephemeral, or empty. |
+
+| Stage | Reason | Dropped because |
+|---|---|---|
+| `publish` | `overflow` | The silo's publisher's queue was full. |
+| `publish` | `unavailable` | NATS was away, or didn't take the event within `PublishTimeout`. |
+| `publish` | `too_large` | The event is too large for NATS, even as protobuf. |
+| `publish` | `stopped` | The silo stopped first. |
+| `publish` | `failed` | The transport failed unexpectedly: the silo's log says why. |
+| `dispatch` | `backpressured` | The subscriber's inbox was full. |
+| `dispatch` | `rejected` | The subscriber's inbox refused the event. |
+| `dispatch` | `failed` | The call to the subscriber failed: it may have arrived. |
+| `dispatch` | `stopped` | The silo stopped first: an event that it held, or a delivery still in hand 10 seconds later, which may have arrived. |
+| `dispatch`, `watch` | `unreadable` | The message isn't an event that Oagents reads. |
+| `dispatch`, `watch` | `refused` | The event isn't on its type's subject, or its type isn't a topic that the process declares ephemeral. |
+| `dispatch`, `watch` | `slow` | NATS.Net dropped it, since the silo's dispatch, or the watch, read too slowly. |
+
+Each count is local: a watch's drop is the watching process's, and a publisher's isn't anyone else's. At the `dispatch` stage, an event that the silo doesn't take counts once, and one that it fails to deliver counts once for each subscriber.
+
 ## Not yet
 
 - Binary-mode CloudEvents (`ce-` headers).
 - Streams other than NATS JetStream, such as Event Hubs.
 - Clients' events in the journal tap, which needs durable ingress: a journal that commits a client's events before they reach agents.
-- The `ephemeral` transport: P1-07's third part.
+- Ephemeral topics: a transport in memory for tests, and one within Orleans for deployments without NATS; typed watches, and watches filtered by subject or tenant; tenant-facing access to NATS, with subjects or accounts per tenant.

@@ -22,6 +22,8 @@ Oagents.Streams.Nats.NatsStreamOptions.Replicas.get -> int
 Oagents.Streams.Nats.NatsStreamOptions.Replicas.set -> void
 Oagents.Streams.Nats.NatsStreamOptions.Url.get -> string!
 Oagents.Streams.Nats.NatsStreamOptions.Url.set -> void
+static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsEphemeralTopics(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
+static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsEphemeralTopics(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
 static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsJournalTap(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
 static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsStreams(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
 static Oagents.Hosting.NatsStreamsHostingExtensions.AddNatsStreams(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Streams.Nats.NatsStreamOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!

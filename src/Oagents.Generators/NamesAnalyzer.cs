@@ -107,6 +107,9 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
                     ? kind == PrefixKind ? NameKind.Prefix : NameKind.EventType
                     : NameKind.None,
             "eventType" when method.Name == "AddEventType" && Same(method.ContainingType, symbols.OagentsOptions) => NameKind.DefinedEventType,
+
+            // A watch takes an event type, or a prefix of them, which ends with a dot.
+            "eventType" when method.Name == "WatchAsync" && Same(method.ContainingType, symbols.AgentClient) => NameKind.EventTypeOrPrefix,
             "eventType" => NameKind.EventType,
             "prefix" => NameKind.Prefix,
             "agentType" => NameKind.AgentType,
@@ -126,7 +129,11 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
                 report(Diagnostic.Create(Descriptors.NotPastTense, location, name, word));
                 break;
             case NameKind.Prefix when !OagentsNames.IsPrefix(name):
+            case NameKind.EventTypeOrPrefix when name.EndsWith(".", StringComparison.Ordinal) && !OagentsNames.IsPrefix(name):
                 report(Diagnostic.Create(Descriptors.InvalidPrefix, location, name));
+                break;
+            case NameKind.EventTypeOrPrefix when !name.EndsWith(".", StringComparison.Ordinal) && !OagentsNames.IsEventType(name):
+                report(Diagnostic.Create(Descriptors.InvalidEventType, location, name));
                 break;
             case NameKind.AgentType when !OagentsNames.IsAgentType(name):
                 report(Diagnostic.Create(Descriptors.InvalidAgentType, location, name));
@@ -151,6 +158,7 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
         EventType,
         DefinedEventType,
         Prefix,
+        EventTypeOrPrefix,
         AgentType,
     }
 
@@ -170,5 +178,7 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? AgentId { get; } = compilation.GetTypeByMetadataName("Oagents.AgentId");
 
         public INamedTypeSymbol? TopicId { get; } = compilation.GetTypeByMetadataName("Oagents.TopicId");
+
+        public INamedTypeSymbol? AgentClient { get; } = compilation.GetTypeByMetadataName("Oagents.IAgentClient");
     }
 }

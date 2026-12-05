@@ -11,7 +11,7 @@ Choreography between agents must not lose or duplicate events. The candidate tra
 
 - **Orleans.Durable messaging:** a publisher outbox delivers to each subscriber's inbox, at least once and deduplicated by message id, which makes delivery effectively-once per subscriber. Outgoing events commit atomically with the publisher's state. It has backpressure, dead letters and scheduled delivery.
 - **Orleans persistent streams:** high volume and a bridge to external systems, but no exactly-once delivery. The NATS JetStream provider is alpha, Event Hubs and Kinesis are stable, and Kafka isn't built in.
-- **Broadcast channels:** best effort, in memory.
+- **Broadcast channels:** best effort, in memory. *Amended by P1-07:* P1-05 found that they deliver to grains only, one activation per channel, and never to clients.
 
 ## Decision
 
@@ -21,7 +21,7 @@ Each topic chooses its transport:
 |---|---|
 | `durable` (default) | Agent-to-agent events and commands; anything that must not be lost |
 | `stream` | High volume, ingress from external systems, and consumers that need a broker. NATS JetStream is the Kubernetes-native backbone; Event Hubs on Azure. *Amended by P1-07:* on Oagents' own JetStream integration over NATS.Net, rather than the alpha Orleans provider (see Consequences) |
-| `ephemeral` | UI notifications, progress and other best-effort signals |
+| `ephemeral` | UI notifications, progress and other best-effort signals. *Amended by P1-07:* on core NATS subjects (see below) |
 
 The `durable` transport comes with four runtime rules, from spike S2:
 
@@ -36,6 +36,8 @@ The journal tap and egress to other languages publish CloudEvents, driven by the
 
 *Amended by P1-07, part 2:* the journal tap has every event that an agent's turn commits, published or sent, which the turn hands to the tap's publishers through its outbox, in its journal write. It's structured JSON, falling back to the committed protobuf for what JSON can't carry, at least once and unordered ([guide](../streams.md#the-journal-tap)). Clients' events aren't in it, since no journal commits them before they reach inboxes.
 
+*Amended by P1-07, part 3:* an `ephemeral` topic's events go on core NATS, a subject per event type, in structured JSON, and nothing keeps them ([guide](../streams.md#ephemeral-topics)). An agent's aren't journaled: a state of its journal that journals nothing holds them until the write that commits the turn, and releases them to the silo's publisher once that write is durable, so a turn that fails publishes none; the publisher's queue is bounded, and drops what doesn't fit, so NATS never holds a turn up. A client's publish returns once NATS.Net has taken the event. The silos share the subjects in a queue group, and the silo that gets an event makes one attempt to deliver it to each subscriber's inbox, which then handles it as any event; and processes watch the topics through `IAgentClient.WatchAsync`, from any language too. Core NATS reaches clients and other languages, and does the fan-out, where the alternatives within Orleans don't (see Alternatives).
+
 ## Consequences
 
 - The default is effectively-once and atomic with agent state, with no broker to operate for agent-to-agent traffic. In spike S2 it recovered from a silo crash in under 2 s and kept slow subscribers from delaying others.
@@ -44,11 +46,13 @@ The journal tap and egress to other languages publish CloudEvents, driven by the
 - Stream topics need NATS JetStream (or Event Hubs) in the deployment, and their consumers need a deduplication window: after a crash they receive again everything since the last acknowledgement. *Amended by P1-07:* the dispatchers' inboxes are that window, for 7 hours.
 - The Orleans NATS JetStream provider is alpha. At the pinned version it loses a publish that JetStream rejects, stalls at about 10 events/s per partition with default settings, waits for JetStream's 30 s AckWait to recover from a crash, drops a failing event without a dead letter, and uses a WorkQueue stream that can't be replayed or shared. P1-07 either uses a provider with these fixed ([upstream issues](../../../spikes/S2-Messaging/UPSTREAM.md)) or owns its JetStream integration over NATS.Net. *Amended by P1-07:* Oagents owns it, in `Oagents.Streams.Nats`.
 - KEDA can scale on inbox depth (an Oagents metric) and on broker lag (existing scalers).
+- *Amended by P1-07, part 3:* ephemeral topics need NATS too, and their subjects are the cluster's private bus: a watch sees every tenant's events, and the envelope's tenant, actor and source are the publisher's word, so a tenant-facing UI watches through the gateway. Lost events show only as local counts of drops.
 
 ## Alternatives considered
 
 - **Persistent streams for every topic:** at-least-once only, a broker in every deployment, and publishing isn't atomic with state changes.
 - **Durable messaging for every topic:** no path for high-volume or cross-system traffic, and durability that UI notifications don't need.
+- **Ephemeral topics within Orleans** (P1-07, part 3): broadcast channels reach no client. A hub grain per topic with client observers would be a hot spot, lose its observers with its activation, and reach no other language; Orleans' memory streams need the pub-sub grain's storage, and reach no other language either. Publishing an agent's ephemeral events as its handler stages them, rather than once its write is durable, would announce turns that then fail.
 
 ## Confirmation
 

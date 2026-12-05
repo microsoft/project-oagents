@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using NATS.Client.Core;
 using NATS.Client.JetStream.Models;
+using Oagents.Testing;
 using static Oagents.Streams.Nats.Tests.Kit;
 
 namespace Oagents.Streams.Nats.Tests;
@@ -117,6 +118,87 @@ public sealed class TimeoutTests
             exception is AggregateException aggregate ? aggregate.InnerExceptions.SelectMany(Flatten).Prepend(exception)
             : exception.InnerException is { } inner ? Flatten(inner).Prepend(exception)
             : [exception];
+    }
+
+    [Fact]
+    public async Task AWatchThatNatsDoesntAnswerFailsAfterItsTimeoutOrWhenTheCallerStops()
+    {
+        await NatsServer.SkipUnlessAvailableAsync();
+        await using var proxy = new NatsProxy(NatsServer.Url);
+        await using var streams = new TestStreams();
+        var timeout = TimeSpan.FromSeconds(2);
+        await using var nats = streams.Connect(options => (options.Url, options.PublishTimeout) = (proxy.Url, timeout));
+        await (await nats.SubscribeAsync(streams.Names.EphemeralSubjects, queueGroup: null, confirm: true, static _ => { }, CancellationToken)).DisposeAsync();
+
+        // NATS doesn't answer, though the connection stays: NATS.Net would wait for its PONG until its own ping timer gave up,
+        // minutes later.
+        proxy.Stall();
+        var waited = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<TimeoutException>(() => nats.SubscribeAsync(streams.Names.EphemeralSubjects, queueGroup: null, confirm: true, static _ => { }, CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(20), CancellationToken));
+        Assert.InRange(waited.Elapsed, timeout, timeout + TimeSpan.FromSeconds(2));
+
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+        caller.CancelAfter(TimeSpan.FromMilliseconds(500));
+        waited.Restart();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => nats.SubscribeAsync(streams.Names.EphemeralSubjects, queueGroup: null, confirm: true, static _ => { }, caller.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(20), CancellationToken));
+        Assert.InRange(waited.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1.5));
+        proxy.Flow();
+    }
+
+    [Fact]
+    public async Task AWatchWhoseSetupFailsLeavesNoSubscriptionOnceNatsReadsAgain()
+    {
+        await NatsServer.SkipUnlessAvailableAsync();
+        await using var proxy = new NatsProxy(NatsServer.Url);
+        await using var streams = new TestStreams();
+        var timeout = TimeSpan.FromSeconds(4);
+        await using var nats = streams.Connect(options => (options.Url, options.PublishTimeout) = (proxy.Url, timeout));
+        await new NatsStreamTransport(nats).PublishAsync(Reading("s-1", 1), CancellationToken);
+
+        // NATS stops reading just after the watch's SUB, and what the process writes then fills its buffers: when the watch's
+        // setup times out, an UNSUB written at once would wait for room, give up after NATS.Net's command timeout, 5 seconds,
+        // and be lost, NATS.Net writing it once; and NATS would keep the subscription.
+        proxy.Stall();
+        var watching = nats.SubscribeAsync(streams.Names.EphemeralSubjects, queueGroup: null, confirm: true, static _ => { }, CancellationToken).AsTask();
+        var payload = new byte[512 * 1024];
+        var flood = Task.WhenAll(Enumerable.Range(0, 64).Select(async index =>
+        {
+            try
+            {
+                await nats.PublishCoreAsync($"oagents.{streams.ClusterName}.flood", payload, new NatsHeaders(), CancellationToken);
+            }
+            catch (TimeoutException)
+            {
+            }
+        }));
+        await Assert.ThrowsAsync<TimeoutException>(() => watching.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken));
+        await flood.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken);
+        await Task.Delay(TimeSpan.FromSeconds(7), CancellationToken);
+
+        // Once NATS reads again, the watch's subscription goes: a request on its subjects finds no one to answer it.
+        proxy.Flow();
+        var subject = streams.Names.EphemeralSubjectOf("com.contoso.probes.sent.v1");
+        var answered = await Eventually.ReadAsync(
+            async () =>
+            {
+                try
+                {
+                    await streams.RequestAsync(subject, CancellationToken);
+                    return "answered";
+                }
+                catch (NatsNoRespondersException)
+                {
+                    return "no one";
+                }
+                catch (NatsNoReplyException)
+                {
+                    return "held";
+                }
+            },
+            outcome => outcome == "no one",
+            TimeSpan.FromSeconds(30),
+            CancellationToken);
+        Assert.Equal("no one", answered);
     }
 
     [Fact]

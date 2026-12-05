@@ -24,6 +24,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     private readonly List<Staged> _staged = [];
     private readonly Dictionary<MessageId, Staged> _byIdentity = [];
     private readonly Dictionary<string, Staged> _byEvent = new(StringComparer.Ordinal);
+    private List<EphemeralMessage>? _ephemeral;
 
     public override AgentId Agent => agent.Id;
 
@@ -39,6 +40,12 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override void Publish(AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
+        if (agent.Runtime.IsEphemeral(outgoing.Type))
+        {
+            StageEphemeral(outgoing);
+            return;
+        }
+
         if (agent.Runtime.IsStream(outgoing.Type))
         {
             // The stream transport's publisher hands the event to the stream, which delivers it to the topic's subscribers.
@@ -71,9 +78,10 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
 
     /// <summary>
     /// Stages the turn's events, after the handler returned: those for the agent itself in its own inbox, and the others with
-    /// the agent's sent events, for the outbox. The inbox's next journal write commits them.
+    /// the agent's sent events, for the outbox. The inbox's next journal write commits them, and releases the turn's events of
+    /// ephemeral topics, which aren't journaled: last, so that a turn that fails to commit releases none.
     /// </summary>
-    public void Commit(IOutbox outbox, SentEvents sent)
+    public void Commit(IOutbox outbox, SentEvents sent, IEphemeralOutbox? ephemeral)
     {
         List<OutgoingDelivery> outgoing = [];
         foreach (var staged in _staged)
@@ -111,6 +119,11 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         {
             throw new InvalidOperationException($"Agent '{agent.Id}' couldn't send the events it staged: give each event an id of its own. {exception.Message}", exception);
         }
+
+        if (_ephemeral is { Count: > 0 } released)
+        {
+            (ephemeral ?? throw new InvalidOperationException($"Agent '{agent.Id}' has no ephemeral outbox for the events of ephemeral topics it published.")).Stage(released);
+        }
     }
 
     // An event the runtime creates from a payload records what caused it, and carries over the context.
@@ -124,6 +137,23 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         TraceParent = @event.TraceParent,
         TraceState = @event.TraceState,
     };
+
+    // An event of an ephemeral topic isn't journaled, so it's written now, as its transport carries it: then it goes as it was,
+    // whatever becomes of the memory that its data was given in. It has no identity checks, since no journal keeps it.
+    private void StageEphemeral(AgentEvent outgoing)
+    {
+        if (agent.Runtime.Ephemeral is not { } transport)
+        {
+            throw new StagingException($"Event type '{outgoing.Type}' is an ephemeral topic, but this silo has no ephemeral transport to publish it: add one, such as with AddNatsEphemeralTopics.");
+        }
+
+        if (outgoing.DeliverAt is not null)
+        {
+            throw new StagingException($"Event '{outgoing.Id}' from '{outgoing.Source}' is of an ephemeral topic, '{outgoing.Type}', whose events go when their turn commits: it can't have a delivery time.");
+        }
+
+        (_ephemeral ??= []).Add(transport.Write(outgoing));
+    }
 
     // The journal tap gets each event that the turn commits, once, whatever else gets it, but the copies that a stream's
     // dispatcher sends a topic's subscribers, whose publisher's turn handed the event to the tap.

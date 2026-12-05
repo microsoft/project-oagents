@@ -5,8 +5,8 @@ using Oagents.Runtime;
 namespace Oagents.Hosting;
 
 /// <summary>
-/// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions, ordered topics and stream topics that
-/// code declares, and how failed handlers are retried.
+/// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions, ordered, stream and ephemeral topics
+/// that code declares, and how failed handlers are retried.
 /// </summary>
 /// <remarks>
 /// <para>Silos and clients share the event types and subscriptions, so configure them the same way in both.</para>
@@ -25,6 +25,7 @@ public sealed class OagentsOptions
     private readonly Dictionary<(string AgentType, string? EventType), RetryPolicy> _retryPolicies = [];
     private readonly HashSet<string> _orderedTopics = new(StringComparer.Ordinal);
     private readonly HashSet<string> _streamTopics = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _ephemeralTopics = new(StringComparer.Ordinal);
     private readonly HashSet<Type> _registrations = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
@@ -113,6 +114,7 @@ public sealed class OagentsOptions
     /// <param name="eventType">The event type name.</param>
     /// <returns>These options.</returns>
     /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
+    /// <exception cref="InvalidOperationException">The event type is a stream or ephemeral topic.</exception>
     /// <remarks>
     /// <para>
     /// Topics are unordered by default: durable messaging delivers events in any order, so handlers that don't need an order
@@ -139,6 +141,11 @@ public sealed class OagentsOptions
             throw new InvalidOperationException($"'{eventType}' is a stream topic, which a stream delivers in any order: a topic is ordered or a stream topic, not both.");
         }
 
+        if (_ephemeralTopics.Contains(eventType))
+        {
+            throw new InvalidOperationException($"'{eventType}' is an ephemeral topic, whose events go best effort, in any order: a topic is ordered or ephemeral, not both.");
+        }
+
         _orderedTopics.Add(eventType);
         return this;
     }
@@ -150,7 +157,7 @@ public sealed class OagentsOptions
     /// <param name="eventType">The event type name.</param>
     /// <returns>These options.</returns>
     /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
-    /// <exception cref="InvalidOperationException">The event type is an ordered topic.</exception>
+    /// <exception cref="InvalidOperationException">The event type is an ordered or ephemeral topic.</exception>
     /// <remarks>
     /// <para>
     /// A stream suits topics with many events, or with producers and consumers outside the cluster: external systems publish
@@ -173,7 +180,53 @@ public sealed class OagentsOptions
             throw new InvalidOperationException($"'{eventType}' is an ordered topic, which a stream would deliver in any order: a topic is ordered or a stream topic, not both.");
         }
 
+        if (_ephemeralTopics.Contains(eventType))
+        {
+            throw new InvalidOperationException($"'{eventType}' is an ephemeral topic, whose events go best effort, rather than through a stream: a topic is a stream topic or ephemeral, not both.");
+        }
+
         _streamTopics.Add(eventType);
+        return this;
+    }
+
+    /// <summary>
+    /// Publishes an event type's events best effort, for whoever listens then, such as a UI: through an ephemeral transport,
+    /// rather than durably.
+    /// </summary>
+    /// <param name="eventType">The event type name.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
+    /// <exception cref="InvalidOperationException">The event type is an ordered or stream topic.</exception>
+    /// <remarks>
+    /// <para>
+    /// An ephemeral topic suits notifications that matter only while someone listens: progress, status, telemetry-like
+    /// signals. Silos and clients need an ephemeral transport, such as core NATS with <c>AddNatsEphemeralTopics</c> from
+    /// <c>Oagents.Streams.Nats</c>.
+    /// </para>
+    /// <para>
+    /// An agent's event of the topic isn't journaled: it goes out once the journal write of the turn that published it is
+    /// durable, so a turn that fails publishes none, and a handler's events show only when it returns. A client's publish
+    /// returns once the transport has taken the event. The transport then carries it to the processes that watch the topic
+    /// (<see cref="IAgentClient.WatchAsync"/>), and makes one attempt to deliver it to each subscriber's inbox: an inbox that
+    /// accepts it handles it as any event, retries included. Nothing keeps it or tries it again otherwise, so it's lost while
+    /// the transport, a silo or a receiver is away or full. Its events aren't ordered, nor scheduled
+    /// (<see cref="AgentEvent.DeliverAt"/>), and the journal tap doesn't have them.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddEphemeralTopic(string eventType)
+    {
+        CheckEventType(eventType);
+        if (_orderedTopics.Contains(eventType))
+        {
+            throw new InvalidOperationException($"'{eventType}' is an ordered topic, whose events would go best effort, in any order: a topic is ordered or ephemeral, not both.");
+        }
+
+        if (_streamTopics.Contains(eventType))
+        {
+            throw new InvalidOperationException($"'{eventType}' is a stream topic, whose events would go best effort, rather than through a stream: a topic is a stream topic or ephemeral, not both.");
+        }
+
+        _ephemeralTopics.Add(eventType);
         return this;
     }
 
@@ -266,6 +319,9 @@ public sealed class OagentsOptions
 
     /// <summary>Whether an event type's events are published through a stream.</summary>
     internal bool IsStream(string eventType) => _streamTopics.Contains(eventType);
+
+    /// <summary>Whether an event type's events are published best effort, through an ephemeral transport.</summary>
+    internal bool IsEphemeral(string eventType) => _ephemeralTopics.Contains(eventType);
 
     /// <summary>The policy for an agent type's handler of an event type: the handler's, the agent type's, or the default.</summary>
     internal RetryPolicy RetryPolicyFor(string agentType, string eventType) =>

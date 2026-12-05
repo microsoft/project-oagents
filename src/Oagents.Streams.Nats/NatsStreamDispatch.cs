@@ -193,32 +193,9 @@ internal sealed partial class NatsStreamDispatch(
         [NotNullWhen(false)] out string? kind,
         [NotNullWhen(false)] out string? reason)
     {
-        @event = null;
         kind = Unreadable;
-
-        // Structured JSON unless the message says otherwise, as external producers write it; media types ignore case and parameters.
-        var contentType = message.Headers?.TryGetValue(NatsStreams.ContentTypeHeader, out var values) is true ? values.ToString() : null;
-        var mediaType = contentType?.Split(';', 2)[0].Trim() is { Length: > 0 } named ? named : AgentEventJsonFormat.MediaType;
-        try
+        if (!NatsStreams.TryDecode(message.Headers, message.Data.Span, out @event, out reason))
         {
-            if (mediaType.Equals(AgentEventProtobufFormat.MediaType, StringComparison.OrdinalIgnoreCase))
-            {
-                @event = AgentEventProtobufFormat.Deserialize(message.Data.Span);
-            }
-            else if (mediaType.Equals(AgentEventJsonFormat.MediaType, StringComparison.OrdinalIgnoreCase))
-            {
-                @event = AgentEventJsonFormat.Deserialize(message.Data.Span);
-            }
-            else
-            {
-                reason = $"its content type is '{contentType}': an event is in CloudEvents' structured JSON format, '{AgentEventJsonFormat.MediaType}', or protobuf format, '{AgentEventProtobufFormat.MediaType}'";
-                return false;
-            }
-        }
-        catch (Exception exception)
-        {
-            // Reading is the same each time, so a message that fails to read fails again, whatever the exception.
-            reason = $"it isn't an event that Oagents reads: {exception.Message}";
             return false;
         }
 

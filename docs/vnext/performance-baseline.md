@@ -256,7 +256,7 @@ One process, workstation garbage collection; a single thread's time varied up to
 - **Other journal stores:** Blob storage, S3 and, once it exists, PostgreSQL (ADR-0011, PM-07).
 - **AKS:** real nodes and networks, managed Redis, failure detection under load, and the 30 s tail that S4 didn't trace (P5-09, PM-07).
 - **The gateway under load,** and AG-UI with tool calls (P2-11, P6-02).
-- **Other transports:** `ephemeral` topics, Event Hubs, and an Oagents-owned JetStream integration (P1-07).
+- **Other transports:** Event Hubs; and the throughput of P1-07's stream topics, journal tap and `ephemeral` topics on NATS.
 
 ## 8. Running them again
 

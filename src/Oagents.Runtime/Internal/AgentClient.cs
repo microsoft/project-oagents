@@ -7,7 +7,8 @@ namespace Oagents.Runtime;
 /// once every inbox has accepted it durably. Each delivery retries with the same message, which the inbox accepts once:
 /// while the inbox is full, until the caller cancels, and a few times when the call fails, as while the agent's silo goes
 /// away or the agent restarts; so does a caller that retries with the same event. An event of a stream topic goes to the
-/// stream instead, and its publish returns once the stream has it.
+/// stream instead, and its publish returns once the stream has it; and one of an ephemeral topic to the ephemeral transport,
+/// whose publish returns once the transport has taken it. Watches are the ephemeral transport's.
 /// </summary>
 internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : IAgentClient
 {
@@ -21,6 +22,11 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     public ValueTask PublishAsync(AgentEvent @event, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
+        if (runtime.IsEphemeral(@event.Type))
+        {
+            return PublishEphemeralAsync(@event, cancellationToken);
+        }
+
         if (runtime.IsStream(@event.Type))
         {
             return (runtime.Stream ?? throw new InvalidOperationException(
@@ -56,6 +62,44 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     public ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
         where TRequest : notnull =>
         throw new NotSupportedException("Agents don't answer requests yet: asking arrives with direct calls between agents.");
+
+    public ValueTask<IEventWatch> WatchAsync(string eventType, CancellationToken cancellationToken = default)
+    {
+        if (EventTypeName.IsValid(eventType))
+        {
+            if (!runtime.IsEphemeral(eventType))
+            {
+                throw new ArgumentException(
+                    $"'{eventType}' isn't an ephemeral topic, whose events a process can watch: declare it with AddEphemeralTopic, in this process as in the silos.",
+                    nameof(eventType));
+            }
+        }
+        else if (!EventTypeName.IsValidPrefix(eventType))
+        {
+            throw new ArgumentException(
+                $"'{eventType}' is neither an event type name, such as 'com.contoso.campaigns.progressed.v1', nor a prefix of them, of whole segments ending with a dot, such as 'com.contoso.campaigns.'.",
+                nameof(eventType));
+        }
+
+        return Ephemeral.WatchAsync(eventType, cancellationToken);
+    }
+
+    private IEphemeralTransport Ephemeral => runtime.Ephemeral ?? throw new InvalidOperationException(
+        "This process has no ephemeral transport, which ephemeral topics' events go through: add one, such as with AddNatsEphemeralTopics.");
+
+    private async ValueTask PublishEphemeralAsync(AgentEvent @event, CancellationToken cancellationToken)
+    {
+        var transport = Ephemeral;
+        if (@event.DeliverAt is not null)
+        {
+            throw new ArgumentException(
+                $"Event '{@event.Id}' from '{@event.Source}' is of an ephemeral topic, '{@event.Type}', whose events go now: it can't have a delivery time.",
+                nameof(@event));
+        }
+
+        await transport.PublishAsync(transport.Write(@event), cancellationToken);
+        runtime.Instruments.EphemeralPublished(@event.Type);
+    }
 
     private async ValueTask DeliverAsync(AgentId receiver, AgentEvent @event, CancellationToken cancellationToken)
     {

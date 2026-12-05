@@ -15,6 +15,17 @@ internal sealed class OagentsInstruments
     public const string OutcomeTag = "oagents.outcome";
     public const string ReasonTag = "oagents.dead_letter.reason";
     public const string OperationTag = "oagents.operation";
+    public const string StageTag = "oagents.ephemeral.stage";
+    public const string DropReasonTag = "oagents.ephemeral.reason";
+
+    /// <summary>Where a silo publishes its agents' events of ephemeral topics, after their turns.</summary>
+    public const string PublishStage = "publish";
+
+    /// <summary>Where a silo delivers ephemeral topics' events to their subscribers.</summary>
+    public const string DispatchStage = "dispatch";
+
+    /// <summary>Where a process reads ephemeral topics' events for a watch.</summary>
+    public const string WatchStage = "watch";
 
     // Seconds: handlers that call models take tens of seconds, and events can wait for minutes behind a retry.
     private static readonly double[] DurationBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300];
@@ -26,6 +37,8 @@ internal sealed class OagentsInstruments
     private readonly Counter<long> _backpressured;
     private readonly Counter<long> _deadLetterOperations;
     private readonly Counter<long> _gaps;
+    private readonly Counter<long> _ephemeralPublished;
+    private readonly Counter<long> _ephemeralDropped;
 
     // The agents that hold events of ordered topics, or wait for one, which the gauges read; and every agent type that has,
     // which they report as 0 when none does.
@@ -62,6 +75,14 @@ internal sealed class OagentsInstruments
             "oagents.ordered.gaps",
             "{gap}",
             "Gaps in ordered topics that closed: filled, when the missing event arrived, or timed_out, when the agent gave up on it.");
+        _ephemeralPublished = Meter.CreateCounter<long>(
+            "oagents.ephemeral.published",
+            "{event}",
+            "Events of ephemeral topics that this process handed to their transport: its agents', after their turns, and its clients'.");
+        _ephemeralDropped = Meter.CreateCounter<long>(
+            "oagents.ephemeral.dropped",
+            "{event}",
+            "Events of ephemeral topics that this process dropped where it saw them: as it published its agents', as it delivered them to subscribers, or as it read them for a watch. A delivery that failed may have arrived.");
         Meter.CreateObservableGauge(
             "oagents.ordered.held",
             ObserveHeld,
@@ -100,6 +121,13 @@ internal sealed class OagentsInstruments
 
     // The outcome is filled or timed_out.
     public void Gap(string agentType, string outcome) => _gaps.Add(1, new(AgentTypeTag, agentType), new(OutcomeTag, outcome));
+
+    public void EphemeralPublished(string eventType) => _ephemeralPublished.Add(1, new KeyValuePair<string, object?>(EventTypeTag, eventType));
+
+    // The stage is publish, dispatch or watch. The event type is one that the process declares ephemeral, or none: a message's
+    // type from outside, which could be anything, isn't a tag's value.
+    public void EphemeralDropped(string stage, string reason, string? eventType, long count = 1) =>
+        _ephemeralDropped.Add(count, new(StageTag, stage), new(DropReasonTag, reason), new(EventTypeTag, eventType ?? string.Empty));
 
     /// <summary>Has the gauges read an agent's reorder buffer, while it holds events or waits for one.</summary>
     public void Track(OrderedStreams streams)

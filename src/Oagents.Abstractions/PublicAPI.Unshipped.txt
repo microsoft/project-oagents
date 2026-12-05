@@ -63,6 +63,8 @@ Oagents.IAgentClient.PublishAsync(Oagents.AgentEvent! event, System.Threading.Ca
 Oagents.IAgentClient.PublishAsync<TEvent>(TEvent event, string! subject, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.IAgentClient.SendAsync(Oagents.AgentId target, Oagents.AgentEvent! event, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.IAgentClient.SendAsync<TEvent>(Oagents.AgentId target, TEvent event, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.IAgentClient.WatchAsync(string! eventType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Oagents.IEventWatch!>
+Oagents.IEventWatch
 Oagents.IHandle<TEvent>
 Oagents.IHandle<TEvent>.HandleAsync(TEvent event, Oagents.EventContext! context) -> System.Threading.Tasks.ValueTask
 Oagents.IHandleRequest<TRequest, TResponse>

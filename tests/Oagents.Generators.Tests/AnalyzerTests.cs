@@ -51,7 +51,7 @@ public sealed class AnalyzerTests
             {
                 private const string Prefix = "com.contoso.orders";
 
-                public static void Configure(OagentsOptions options, string configured)
+                public static async Task Configure(OagentsOptions options, string configured, IAgentClient client)
                 {
                     options.Subscribe("orders.placed", "billing");
                     options.Subscribe(agentType: "billing", eventType: Prefix + ".placed");
@@ -62,10 +62,13 @@ public sealed class AnalyzerTests
                     _ = Subscription.ForType("com.contoso.orders.", "billing");
                     _ = Subscription.ForAgent("com.contoso.v1", new AgentId("billing", "1"));
                     _ = new Subscription(SubscriptionKind.Fixed, "com.contoso.orders.", "billing");
+                    await using var watch = await client.WatchAsync("com.contoso.orders");
 
-                    // Not reported: names, names that aren't constants, CloudEvents types, the validators' candidates, and
-                    // the arguments of other APIs.
+                    // Not reported: names, names that aren't constants, CloudEvents types, the validators' candidates, the
+                    // arguments of other APIs, and a watch's prefix.
                     options.Subscribe("com.contoso.orders.placed.v1", "billing");
+                    await using var placed = await client.WatchAsync("com.contoso.orders.placed.v1");
+                    await using var orders = await client.WatchAsync("com.contoso.orders.");
                     options.Subscribe(configured, "billing");
                     _ = AgentEvent.Create("1", "orders-placed", "/orders", new Note("text"), null!);
                     _ = EventTypeName.IsValid("orders") || EventTypeName.IsValidPrefix("orders") || AgentId.IsValidType("Billing");
@@ -89,6 +92,7 @@ public sealed class AnalyzerTests
                 ("OAG0008", "\"com.contoso.orders.\""),
                 ("OAG0008", "\"com.contoso.v1\""),
                 ("OAG0008", "\"com.contoso.orders.\""),
+                ("OAG0008", "\"com.contoso.orders\""),
             ],
             Generation.At(reported));
         Assert.All(reported, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
@@ -109,12 +113,13 @@ public sealed class AnalyzerTests
 
             public static class Setup
             {
-                public static void Configure(SubscriptionKind kind)
+                public static async Task Configure(SubscriptionKind kind, IAgentClient client)
                 {
                     _ = Subscription.ForPrefix("com.contoso.ord", "billing");
                     _ = Subscription.ForPrefix(".", "billing");
                     _ = new Subscription(SubscriptionKind.Prefix, "com.contoso.orders.placed.v1", "billing");
                     _ = new Subscription((SubscriptionKind)1, "com.contoso", "billing");
+                    await using var watch = await client.WatchAsync("com..contoso.");
 
                     // Not reported: prefixes, and the names of subscriptions whose kind isn't a constant.
                     _ = Subscription.ForPrefix("com.", "billing");
@@ -131,6 +136,7 @@ public sealed class AnalyzerTests
                 ("OAG0009", "\".\""),
                 ("OAG0009", "\"com.contoso.orders.placed.v1\""),
                 ("OAG0009", "\"com.contoso\""),
+                ("OAG0009", "\"com..contoso.\""),
             ],
             Generation.At(reported));
         Assert.All(reported, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));

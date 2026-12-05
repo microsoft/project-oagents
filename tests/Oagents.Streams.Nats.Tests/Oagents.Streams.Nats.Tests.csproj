@@ -15,6 +15,7 @@
   <ItemGroup>
     <!-- A reader of the journal tap in another language, which the tests run. -->
     <None Include="read_tap.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="watch_ephemeral.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

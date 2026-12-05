@@ -15,4 +15,17 @@ public sealed class NamesTests
 
         Assert.Empty(((string[])[names.Stream, names.QuarantineStream, names.TapStream]).Intersect([others.Stream, others.QuarantineStream, others.TapStream]));
     }
+
+    [Fact]
+    public void EphemeralTopicsAreCoreSubjectsThatNoStreamHasAndAPrefixIsAWildcard()
+    {
+        var names = NatsStreamNames.For("contoso.eu-west");
+
+        Assert.Equal("oagents.contoso_eu-west.ephemeral.com.contoso.runs.progressed.v1", names.EphemeralSubjectOf("com.contoso.runs.progressed.v1"));
+        Assert.Equal(names.EphemeralSubjectOf("com.contoso.runs.progressed.v1"), names.EphemeralSubjectsOf("com.contoso.runs.progressed.v1"));
+        Assert.Equal("oagents.contoso_eu-west.ephemeral.com.contoso.>", names.EphemeralSubjectsOf("com.contoso."));
+        Assert.All(
+            (string[])[names.SubjectPrefix, names.QuarantinePrefix, names.TapPrefix],
+            prefix => Assert.False(names.EphemeralPrefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(names.EphemeralPrefix, StringComparison.Ordinal)));
+    }
 }

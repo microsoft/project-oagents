@@ -1,8 +1,8 @@
 namespace Oagents.Streams.Nats;
 
 /// <summary>
-/// How Oagents' stream transport and journal tap use NATS JetStream: one set of options, which <c>AddNatsStreams</c> and
-/// <c>AddNatsJournalTap</c> both configure.
+/// How Oagents' stream transport and journal tap use NATS JetStream, and its ephemeral transport core NATS: one set of options,
+/// which <c>AddNatsStreams</c>, <c>AddNatsJournalTap</c> and <c>AddNatsEphemeralTopics</c> all configure.
 /// </summary>
 public sealed class NatsStreamOptions
 {
@@ -48,7 +48,10 @@ public sealed class NatsStreamOptions
     /// </summary>
     public int MaxAckPending { get; set; } = 1_000;
 
-    /// <summary>Gets or sets how many events each silo hands to dispatchers at once: 32 unless set.</summary>
+    /// <summary>
+    /// Gets or sets how many of the stream's events each silo hands to dispatchers at once, and how many ephemeral topics' events
+    /// it delivers to subscribers' inboxes at once: 32 unless set.
+    /// </summary>
     public int Concurrency { get; set; } = 32;
 
     /// <summary>
