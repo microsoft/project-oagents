@@ -21,7 +21,7 @@ public sealed class EventTypeRegistryTests(AgentClusterFixture fixture) : IClass
     {
         var eventTypes = new OagentsOptions().AddAssembly(typeof(LedgerAgent).Assembly).BuildEventTypes();
 
-        Assert.Equal(17, eventTypes.Count);
+        Assert.Equal(20, eventTypes.Count);
         Assert.Equal(eventTypes.Select(eventType => eventType.Name).Order(StringComparer.Ordinal), eventTypes.Select(eventType => eventType.Name));
         Assert.True(eventTypes.TryGet(EventTypes.OrderPlaced, out var order));
         Assert.True(eventTypes.TryGet(typeof(OrderPlaced), out var sameOrder));
@@ -44,10 +44,39 @@ public sealed class EventTypeRegistryTests(AgentClusterFixture fixture) : IClass
         Assert.Matches("^urn:oagents:schema:[0-9a-f]{16}$", order.SchemaId);
         Assert.Equal(order.SchemaId, SchemaIds.Of(schema));
 
-        Assert.True(eventTypes.TryGet(AskTypes.GetTally, out var getTally));
-        Assert.True(getTally.IsRequest);
+        Assert.Null(order.Response);
         Assert.False(eventTypes.TryGet("com.contoso.orders.lost.v1", out _));
         Assert.False(eventTypes.TryGet(typeof(LedgerEntry), out _));
+    }
+
+    [Fact]
+    public void ARequestTypesResponseHasASchemaOfItsOwn()
+    {
+        var eventTypes = new OagentsOptions().AddAssembly(typeof(TallyAgent).Assembly).BuildEventTypes();
+
+        Assert.True(eventTypes.TryGet(AskTypes.GetTally, out var getTally));
+        Assert.True(getTally.IsRequest);
+        var response = getTally.Response;
+        Assert.Equal(typeof(TallyView), response.Type);
+        Assert.Same(TestJsonContext.Default.TallyView, response.JsonTypeInfo);
+
+        // Titled for its request type, so two request types with one response type have two schemas; and a reference type
+        // can be null, which a handler can answer.
+        var schema = response.Schema;
+        Assert.Equal($"{AskTypes.GetTally} response", schema.GetProperty("title").GetString());
+        Assert.Equal(["object", "null"], schema.GetProperty("type").EnumerateArray().Select(type => type.GetString()));
+        Assert.Equal(response.SchemaId, schema.GetProperty("$id").GetString());
+        Assert.Equal(response.SchemaId, SchemaIds.Of(schema));
+        Assert.True(eventTypes.TryGet(AskTypes.PeekTally, out var peekTally));
+        Assert.NotEqual(response.SchemaId, peekTally.Response!.SchemaId);
+
+        // A value type can't be null.
+        var counted = Assert.Single(
+            new OagentsOptions()
+                .AddEventType(AskTypes.GetTally, TestJsonContext.Default.GetTally)
+                .AddRequestType<GetTally, decimal>(TestJsonContext.Default.Decimal)
+                .BuildEventTypes());
+        Assert.Equal("number", counted.Response!.Schema.GetProperty("type").GetString());
     }
 
     [Fact]

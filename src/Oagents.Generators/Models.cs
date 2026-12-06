@@ -19,8 +19,8 @@ internal sealed record DeclaredEventType(string Type, string DisplayType, string
 internal sealed record JsonContextDeclaration(string Context, EquatableArray<string> Listed);
 
 /// <summary>
-/// An agent class: its agent type, the payloads with <c>[EventType]</c> that it handles or answers from other assemblies, and
-/// the requests it answers.
+/// An agent class: its agent type, the payloads with <c>[EventType]</c> that it handles or answers from other assemblies, or
+/// that what it handles upcasts from, the requests it answers, and the upcasts that lead to what it handles.
 /// </summary>
 internal sealed record AgentDeclaration(
     string AgentType,
@@ -28,13 +28,20 @@ internal sealed record AgentDeclaration(
     string DisplayClass,
     LocationInfo? Location,
     EquatableArray<HandledPayload> Handled,
-    EquatableArray<AnsweredRequest> Requests);
+    EquatableArray<AnsweredRequest> Requests,
+    EquatableArray<UpcastDeclaration> Upcasts);
 
 /// <summary>
-/// A payload from another assembly that an agent handles, with the JSON contexts of its own assembly that list it, that the
-/// compilation can use, and that its <c>[EventType]</c> allows.
+/// A payload from another assembly that an agent handles, or that one it handles upcasts from, with the JSON contexts of its
+/// own assembly that list it, that the compilation can use, and that its <c>[EventType]</c> allows.
 /// </summary>
 internal sealed record HandledPayload(string Type, string DisplayType, string EventType, EquatableArray<string> Contexts);
+
+/// <summary>
+/// An upcast that leads to a payload an agent handles: an earlier version, with its event type name if its <c>[EventType]</c>
+/// names one, and the version that implements <c>IUpcastFrom</c> for it.
+/// </summary>
+internal sealed record UpcastDeclaration(string Previous, string DisplayPrevious, string? PreviousEventType, string Next, string DisplayNext);
 
 /// <summary>
 /// A request type that an agent answers: the request, its event type name and the JSON context of its contract if its
@@ -71,6 +78,9 @@ internal sealed record EventTypeRegistration(string EventType, string Type, stri
 /// <summary>A request type to register: its payload type, its response type, and the JSON context with the response's contract.</summary>
 internal sealed record RequestTypeRegistration(string Request, string Response, string Context);
 
+/// <summary>An upcaster to register: the earlier version's payload type, and the next version's, which implements <c>IUpcastFrom</c>.</summary>
+internal sealed record UpcasterRegistration(string Previous, string Next);
+
 /// <summary>A request type that an agent type answers while it handles an event.</summary>
 internal sealed record InterleaveRegistration(string AgentType, string RequestType);
 
@@ -79,6 +89,7 @@ internal sealed record RegistrationsModel(
     Target Target,
     EquatableArray<EventTypeRegistration> EventTypes,
     EquatableArray<RequestTypeRegistration> RequestTypes,
+    EquatableArray<UpcasterRegistration> Upcasters,
     EquatableArray<InterleaveRegistration> Interleaves,
     EquatableArray<SubscriptionModel> Subscriptions,
     EquatableArray<DiagnosticInfo> Diagnostics);

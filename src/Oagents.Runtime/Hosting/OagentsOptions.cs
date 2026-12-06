@@ -28,6 +28,7 @@ public sealed class OagentsOptions
     private readonly HashSet<string> _ephemeralTopics = new(StringComparer.Ordinal);
     private readonly HashSet<Type> _registrations = [];
     private readonly List<RequestType> _requestTypes = [];
+    private readonly List<Upcaster> _upcasters = [];
     private readonly HashSet<(string AgentType, string RequestType)> _interleaved = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
@@ -44,6 +45,8 @@ public sealed class OagentsOptions
     internal IReadOnlyList<Subscription> Subscriptions => _subscriptions;
 
     internal IReadOnlyList<RequestType> RequestTypes => _requestTypes;
+
+    internal IReadOnlyList<Upcaster> Upcasters => _upcasters;
 
     /// <summary>
     /// Gets or sets how the runtime retries an event whose handler throws, unless a policy is set for the agent type or the
@@ -127,6 +130,42 @@ public sealed class OagentsOptions
         }
 
         _requestTypes.Add(new RequestType<TRequest, TResponse>(responseJsonTypeInfo));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers an upcaster, which makes an event type's payload into the next version's: an agent that handles the next
+    /// version, and not this one, takes this one's events too, upcast.
+    /// </summary>
+    /// <typeparam name="TPrevious">The earlier version's payload type, which an event type name names.</typeparam>
+    /// <typeparam name="TNext">The next version's payload type, which an event type name names.</typeparam>
+    /// <param name="upcast">Makes a payload of the earlier version into one of the next: a pure function.</param>
+    /// <returns>These options.</returns>
+    /// <remarks>
+    /// <para>
+    /// The Oagents source generator registers an upcaster for a payload type that implements
+    /// <see cref="IUpcastFrom{TPrevious, TSelf}"/>, in the assemblies of the agents that handle it, with the earlier version's
+    /// event type; this registers one in code, in the silos whose agents handle the next version. Both payload types need
+    /// event type names, and neither can be a request type.
+    /// </para>
+    /// <para>
+    /// Versions form a chain: an event type upcasts to one other at most, and a chain ends. An event goes up the chain to the
+    /// first version that its agent handles, unless the agent handles its own. Registered again, an event type keeps its first
+    /// upcaster. An exception from the upcaster dead-letters the event at once, as an unreadable payload is. The runtime checks
+    /// the upcasters when it starts.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddUpcaster<TPrevious, TNext>(Func<TPrevious, TNext> upcast)
+        where TPrevious : notnull
+        where TNext : notnull
+    {
+        ArgumentNullException.ThrowIfNull(upcast);
+        if (typeof(TPrevious) == typeof(AgentEvent) || typeof(TNext) == typeof(AgentEvent))
+        {
+            throw new ArgumentException("An AgentEvent is an envelope, not a payload: an upcaster takes and makes payloads.");
+        }
+
+        _upcasters.Add(new Upcaster<TPrevious, TNext>(upcast));
         return this;
     }
 
@@ -308,6 +347,7 @@ public sealed class OagentsOptions
     /// <param name="policy">The policy, which comes before the agent type's.</param>
     /// <returns>These options.</returns>
     /// <exception cref="ArgumentException"><paramref name="agentType"/> or <paramref name="eventType"/> isn't valid.</exception>
+    /// <remarks>The handler's policy applies to the events of earlier versions that it handles too, upcast.</remarks>
     public OagentsOptions SetRetryPolicy(string agentType, string eventType, RetryPolicy policy)
     {
         CheckEventType(eventType);
@@ -349,7 +389,8 @@ public sealed class OagentsOptions
     /// <returns>The event types, with their schemas.</returns>
     /// <exception cref="InvalidOperationException">
     /// The registrations conflict, as a silo or client would find: a name with two payload types, a payload type with two
-    /// names, a request type that isn't valid; or an event type's JSON contract can't be described by a JSON Schema.
+    /// names, a request type or an upcaster that isn't valid; or an event type's JSON contract can't be described by a JSON
+    /// Schema.
     /// </exception>
     /// <remarks>
     /// A silo or client adds the registrations of its agents' assemblies after its configuration, so in a host, take its
@@ -359,7 +400,9 @@ public sealed class OagentsOptions
     public IEventTypes BuildEventTypes()
     {
         var eventTypes = new EventTypeMap(_eventTypes);
-        return new EventTypeRegistry(eventTypes, new RequestTypeMap(_requestTypes, eventTypes, TopicOf));
+        var requestTypes = new RequestTypeMap(_requestTypes, eventTypes, TopicOf);
+        _ = new UpcasterMap(_upcasters, eventTypes, requestTypes);
+        return new EventTypeRegistry(eventTypes, requestTypes);
     }
 
     /// <summary>

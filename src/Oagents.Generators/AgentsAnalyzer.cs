@@ -124,9 +124,11 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
     // A subscription the agent can't handle: only when the analyzer knows every event that the agent can. A handler of a
     // payload without [EventType], such as AgentEvent or object, handles events whose names it doesn't know; and since
     // IHandle<in TEvent> is contravariant, so does a handler of a class that others can derive from, which takes their events.
+    // The earlier versions that a handled payload upcasts from are handled too.
     private static void AnalyzeSubscriptions(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol type, INamedTypeSymbol subscribe)
     {
         var handled = new List<string>();
+        var payloads = new List<INamedTypeSymbol>();
         foreach (var payload in oagents.HandlerPayloads(type))
         {
             if (oagents.EventType(payload) is not { } eventType || payload is { TypeKind: TypeKind.Class, IsSealed: false })
@@ -135,7 +137,13 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
             }
 
             handled.Add(eventType);
+            if (payload is INamedTypeSymbol named)
+            {
+                payloads.Add(named);
+            }
         }
+
+        handled.AddRange(oagents.Upcasts(payloads).Select(upcast => oagents.EventType(upcast.Previous)).OfType<string>());
 
         foreach (var attribute in type.GetAttributes().Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, subscribe)))
         {

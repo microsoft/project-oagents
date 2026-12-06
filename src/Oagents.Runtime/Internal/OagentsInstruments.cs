@@ -18,6 +18,7 @@ internal sealed class OagentsInstruments
     public const string StageTag = "oagents.ephemeral.stage";
     public const string DropReasonTag = "oagents.ephemeral.reason";
     public const string RequestTypeTag = "oagents.request.type";
+    public const string UpcastToTag = "oagents.event.upcast_to";
 
     /// <summary>Where a silo publishes its agents' events of ephemeral topics, after their turns.</summary>
     public const string PublishStage = "publish";
@@ -33,6 +34,7 @@ internal sealed class OagentsInstruments
     private static readonly double[] AgeBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900, 3600];
 
     private readonly Counter<long> _handled;
+    private readonly Counter<long> _upcast;
     private readonly Histogram<double> _duration;
     private readonly Histogram<double> _age;
     private readonly Counter<long> _backpressured;
@@ -58,6 +60,10 @@ internal sealed class OagentsInstruments
             "oagents.events.handled",
             "{event}",
             "Events whose handling ended: completed, retried later, or dead-lettered.");
+        _upcast = Meter.CreateCounter<long>(
+            "oagents.events.upcast",
+            "{event}",
+            "Events that agents handled as a later version of their type, through upcasters: while an event type has some, its events remain.");
         _duration = Meter.CreateHistogram(
             "oagents.handler.duration",
             "s",
@@ -129,6 +135,10 @@ internal sealed class OagentsInstruments
     // The reason is permanent, attempts_exhausted, no_handler, or unreadable for a payload that doesn't read.
     public void DeadLettered(string agentType, string? eventType, string reason) =>
         _handled.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType ?? string.Empty), new(OutcomeTag, "dead_lettered"), new(ReasonTag, reason));
+
+    /// <summary>Counts an event that an agent handled as a later version of its type.</summary>
+    public void Upcast(string agentType, string eventType, string upcastTo) =>
+        _upcast.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType), new(UpcastToTag, upcastTo));
 
     public void HandlerDuration(string agentType, string eventType, TimeSpan duration) =>
         _duration.Record(duration.TotalSeconds, new(AgentTypeTag, agentType), new(EventTypeTag, eventType));

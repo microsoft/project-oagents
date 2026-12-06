@@ -47,6 +47,9 @@ public sealed class HostingTests
                 (EventTypes.StepTaken, typeof(Step)),
                 (EventTypes.TickCounted, typeof(Tick)),
                 (EventTypes.OrderPlaced, typeof(OrderPlaced)),
+                (PaymentTypes.TakenV1, typeof(PaymentTakenV1)),
+                (PaymentTypes.TakenV2, typeof(PaymentTakenV2)),
+                (PaymentTypes.TakenV3, typeof(PaymentTaken)),
             ],
             options.EventTypes.Select(eventType => (eventType.Name, eventType.PayloadType)));
         Assert.Same(TestJsonContext.Default.Reminded, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);

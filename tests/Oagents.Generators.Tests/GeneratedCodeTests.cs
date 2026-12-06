@@ -131,6 +131,57 @@ public sealed class GeneratedCodeTests
     }
 
     [Fact]
+    public void TheRegistrationsAddTheUpcastersThatLeadToWhatAgentsHandle()
+    {
+        var assembly = Load("""
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            using System.Text.Json.Serialization.Metadata;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Orders;
+
+            [EventType("com.contoso.orders.placed.v1")]
+            public sealed record OrderPlacedV1(string OrderId);
+
+            [EventType("com.contoso.orders.placed.v2")]
+            public sealed record OrderPlaced(string OrderId, string Channel) : IUpcastFrom<OrderPlacedV1, OrderPlaced>
+            {
+                static OrderPlaced IUpcastFrom<OrderPlacedV1, OrderPlaced>.Upcast(OrderPlacedV1 previous) => new(previous.OrderId, "web");
+            }
+
+            [Agent("billing")]
+            public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+
+            [JsonSerializable(typeof(OrderPlacedV1))]
+            [JsonSerializable(typeof(OrderPlaced))]
+            public sealed class OrdersJsonContext() : JsonSerializerContext(null)
+            {
+                private static readonly JsonSerializerOptions Reflected = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+
+                public static OrdersJsonContext Default { get; } = new();
+
+                public override JsonTypeInfo? GetTypeInfo(Type type) => Reflected.GetTypeInfo(type);
+
+                protected override JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+            """);
+
+        var options = new OagentsOptions().AddAssembly(assembly);
+
+        var upcaster = Assert.Single(options.Upcasters);
+        Assert.Equal(("OrderPlacedV1", "OrderPlaced"), (upcaster.From.Name, upcaster.To.Name));
+        var previous = Activator.CreateInstance(upcaster.From, "o-1")!;
+        Assert.Equal(Activator.CreateInstance(upcaster.To, "o-1", "web"), upcaster.Apply(previous));
+        Assert.Equal(2, options.BuildEventTypes().Count);
+    }
+
+    [Fact]
     public void ARegistrationWhoseContextHasNoContractForItsPayloadFails()
     {
         var assembly = Load($$"""

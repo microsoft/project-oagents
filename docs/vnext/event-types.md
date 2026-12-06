@@ -1,6 +1,6 @@
 # Event types and their schemas
 
-> **Status:** v0.1 · **Date:** 2026-12-06 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); versioned types with upcasters, and the journal's compatibility fixtures, come with its second part
+> **Status:** v0.2 · **Date:** 2026-12-06 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); state migrations and the journal's compatibility fixtures come with its third part
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.2 (the event envelope) and §4.5 (state and journaling) · [ADR-0005](adr/0005-json-schema-first.md) (JSON Schema-first payloads) · [ADR-0020](adr/0020-event-type-names.md) (event type names) · [`testing.md`](testing.md) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-04)
 
 Every event has a type, such as `com.contoso.orders.placed.v1`, which names what happened and, through the event-type registry, the JSON Schema of its data. Agents in other languages, declarative agents and models read events by those schemas, and each event says which schema its data follows, in its `dataschema`. A change to a payload is either compatible, so the type stays, or a new type, the next major version: a test checks which, against every revision of the schema recorded before.
@@ -117,7 +117,51 @@ Some changes the schemas can't show, so the check below can't see them:
 
 A payload with `[JsonExtensionData]` keeps the properties it doesn't declare, so its events can hold any value under any name: adding or removing a property that takes less than any value (`JsonElement`, `object`) breaks the readers of the other revision.
 
-A breaking change is a new event type, the next major version, such as `com.contoso.orders.placed.v2`, with a payload of its own: producers publish it alongside the old one while the old one's events remain, and readers subscribe to both ([ADR-0020](adr/0020-event-type-names.md)). Keep the old one registered until none of its events can remain. Upcasters, which let a reader of the new version take the old one's events, come with P1-04's second part.
+A breaking change is a new event type, the next major version, such as `com.contoso.orders.placed.v2`, with a payload of its own, published alongside the old one while the old one's events remain ([ADR-0020](adr/0020-event-type-names.md)). Keep the old one registered until none of its events can remain: an upcaster does, for the agents that handle the new one.
+
+## Upcasters
+
+During a transition, both versions' events exist: producers move to the new version one at a time, and the old version's events wait in inboxes, streams and dead letters. An agent that handles only the new version takes the old one's events through an upcaster: the new version's payload implements `IUpcastFrom<TPrevious, TSelf>`, a pure function that makes the earlier version's payload into its own.
+
+```csharp
+[EventType("com.contoso.orders.placed.v1")]
+public sealed record OrderPlacedV1(string OrderId, decimal Total);
+
+[EventType("com.contoso.orders.placed.v2")]
+public sealed record OrderPlaced(string OrderId, decimal Total, string Currency) : IUpcastFrom<OrderPlacedV1, OrderPlaced>
+{
+    public static OrderPlaced Upcast(OrderPlacedV1 previous) => new(previous.OrderId, previous.Total, "EUR");
+}
+
+[Agent("billing")]
+[Subscribe("com.contoso.orders.placed.v1")]   // the earlier version's events, while producers still publish them instead of v2's
+public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+{
+    [Subscribe]
+    public ValueTask HandleAsync(OrderPlaced order, EventContext context) { /* … */ }
+}
+```
+
+- **Registration:** the source generator registers the upcaster, and the earlier version's event type, with its contract from its own assembly, in the assemblies of the agents that handle the next version, down the chain to the first version: so the versions can live in a contracts assembly without the generator. `OagentsOptions.AddUpcaster<TPrevious, TNext>(upcast)` registers one in code, where both payload types need event type names.
+- **Dispatch:** an agent handles an event with its own version's handler, if it has one. Otherwise the runtime reads the payload with its version's contract and upcasts it up the chain, to the first version that the agent handles, whose handler gets it, with that handler's retry policy; and otherwise an `IHandle<AgentEvent>` handler gets the envelope. `EventContext.Event` stays as it was published: the earlier version's type, data and `dataschema`.
+- **Chains:** each version upcasts from the one before it, and to one other at most, so versions make a chain that ends. The generator reports an earlier version without an event type name ([OAG0021](diagnostics.md#oag0021)) and upcasts that don't make a chain ([OAG0022](diagnostics.md#oag0022)), and the runtime refuses them where it builds the registry. Request types aren't upcast: an asker reads the response of the request type it asks.
+- **Failures:** an upcaster is a pure function, so one that throws always will: the event is dead-lettered at once, as an `unreadable` payload is. Redrive it once a fix is deployed.
+- **Subscriptions don't follow upcasters:** an agent receives an earlier version's events where it subscribes to them, or where they're sent to it, so it chooses which versions reach it. Subscribed to both, as the example is, it takes each fact in whichever version its producer published. Producers that publish each fact in both versions would reach it twice, so their consumers subscribe to one version. The analyzer counts a subscription to an earlier version as one that the agent can handle ([OAG0015](diagnostics.md#oag0015)).
+- **Metrics:** `oagents.events.upcast` counts the events that agents handled as a later version, by agent type, event type and `oagents.event.upcast_to`: while an event type has some, its events remain.
+
+A transition, consumers first, with producers that publish each fact in one version:
+
+1. Add the next version's payload, with its upcaster, and handle it instead of the earlier version, subscribed to both: the agents take the earlier version's events, upcast, while producers publish them.
+2. Move the producers to the next version.
+3. Once `oagents.events.upcast` shows none of the earlier version's events, and none can remain, as in dead letters or a stream's retention, drop the subscription to it, then its payload and the upcaster, and delete its recorded schemas.
+
+Producers that publish each fact in both versions for a while, as ADR-0020 also allows, need consumers that subscribe to one version only, or each fact reaches them twice: upcasters then take the earlier version's events that already wait for them, as in inboxes and dead letters.
+
+## Request types' responses
+
+A request type, which agents ask rather than publish ([P1-08](02-design-plan.md#46-direct-calls)), has a schema for its response too, generated from the response's contract as an event type's is: `EventTypeInfo.Response` has the response's type, contract, schema and schema id. Its `title` is the request type and `response`, such as `com.contoso.marketing.campaign-view.requested.v1 response`, so two request types with one response type have two schemas. A response of a reference type can be null, which a request's handler can answer, so its schema takes null too.
+
+Answers travel in no envelope, so no `dataschema` names their schemas: they're for askers in other languages, and for the compatibility check, which checks them both ways too, since askers and answerers of different revisions meet during a rollout.
 
 ## The compatibility check
 
@@ -144,12 +188,13 @@ schemas/
 - **New revisions:** a new event type, or a compatible change, makes a revision that isn't recorded yet, which fails the test until it's recorded. Run the test with the environment variable `OAGENTS_RECORD_SCHEMAS=1` to record it, and commit the file: events carry its id. CI only checks.
 - **Recorded revisions are history:** each must match its digest, its id and its event type, so one can't be edited unseen; reformatting it changes nothing. Delete a revision once none of its events can remain anywhere, which lets the schema leave it behind.
 - **Unregistered event types:** a recorded event type that the application no longer registers fails the test, since its events that remain can't be read. Delete its folder once none can remain.
+- **Responses:** a request type's response has its revisions in its folder's `response` folder, checked alike. An event type that has recorded responses, but isn't a request type any more, fails the test: askers that run an earlier version wait for answers that no agent gives.
 
 Tests run in their output folder, and CI's builds name source files by paths of their own (`/_/`), so a test finds the source tree by looking above its output folder, as the [marketing sample's](../../samples/marketing/tests/Marketing.AcceptanceTests/SchemaTests.cs) does for `samples/marketing/schemas`.
 
 The check reads each schema both as what its writers write and as what its readers take, which the schemas say: a required property is one that writers always write and readers need; and an object holds only the properties it declares, unless its `additionalProperties` says otherwise, and readers ignore others unless they refuse unknown properties. A number that the contract reads from a string too may be written as one too, as `JsonNumberHandling.WriteAsString` does, since a schema can't tell; but an integer's strings are a decimal's and any number's, so with web defaults, `int` to `double` breaks only old readers. The check knows the keywords that the exporter writes, the bounds of lengths, sizes and ranges, and local `$ref`s; any other keyword that differs between two revisions counts as breaking, since it can't tell, and annotations, such as `description` and `default`, don't count.
 
-What Oagents generates for a contract is part of its schemas' history, since the revisions were recorded with it. A later release that adds to it, as this one added number types' ranges, must keep the revisions recorded before comparable, so that its additions don't count as changes to their payloads: P1-04's second part marks each revision with the generator that wrote it.
+**Generator versions.** What Oagents generates for a contract is part of its schemas' history, since the revisions were recorded with it, so each revision follows the rules of the generator version that wrote it. The first version's documents carry no mark; a later version's carry `x-oagents-generator` with its version, which their ids digest. A release that changes what the generator writes takes the next version, and keeps writing each earlier version's documents of the current contract, to compare each recorded revision with its own version's: what the later generator adds, such as a constraint that it newly describes, doesn't count as a change of the payloads. A revision that a later generator wrote than the test's `Oagents.Testing` has fails the check, which can't compare it, and blocks recording.
 
 ## Journals name no types
 
@@ -157,7 +202,6 @@ A journal is an agent's state, which it recovers from, so a type's name in it wo
 
 ## Not yet
 
-- Upcasters for events and state, and the journal's compatibility fixtures: old, current, future and pruned journals that each release must recover, adopted from MAF's durable extension (P1-04, part 2).
-- Request types' response schemas, which the registry doesn't have yet (P1-04, part 2).
+- State migrations, and the journal's compatibility fixtures: old, current, future and pruned journals that each release must recover, adopted from MAF's durable extension (P1-04, part 3).
 - Event types defined by a JSON Schema alone, for declarative agents (P4-01), and descriptions in schemas.
 - Publishing the schemas, such as in AsyncAPI documents (P6-07).

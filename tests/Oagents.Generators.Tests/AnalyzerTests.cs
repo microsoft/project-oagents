@@ -469,6 +469,37 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    public async Task OAG0015_ASubscriptionToAnEarlierVersionThatAHandledPayloadUpcastsFrom()
+    {
+        var reported = await Analyze("""
+            [EventType("com.contoso.orders.placed.v2")]
+            public sealed record OrderPlacedV2(string OrderId, string Channel) : IUpcastFrom<OrderPlaced, OrderPlacedV2>
+            {
+                public static OrderPlacedV2 Upcast(OrderPlaced previous) => new(previous.OrderId, "web");
+            }
+
+            [EventType("com.contoso.orders.placed.v3")]
+            public sealed record OrderPlacedV3(string OrderId, string Channel) : IUpcastFrom<OrderPlacedV2, OrderPlacedV3>
+            {
+                public static OrderPlacedV3 Upcast(OrderPlacedV2 previous) => new(previous.OrderId, previous.Channel);
+            }
+
+            // Not reported: each earlier version upcasts to the one it handles.
+            [Agent("billing")]
+            [Subscribe("com.contoso.orders.placed.v1")]
+            [Subscribe("com.contoso.orders.placed.v2")]
+            [Subscribe("com.contoso.orders.shipped.v1")]
+            public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlacedV3>
+            {
+                [Subscribe]
+                public ValueTask HandleAsync(OrderPlacedV3 order, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0015", "Subscribe(\"com.contoso.orders.shipped.v1\")")], Generation.At(reported));
+    }
+
+    [Fact]
     public async Task OAG0016_AnAgentThatTakesDurableStateFromItsServices()
     {
         var reported = await Analyze("""

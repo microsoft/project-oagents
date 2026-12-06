@@ -16,7 +16,7 @@ The canonical end-to-end sample of Oagents vNext. A team of agents turns a campa
 | [`src/Marketing.AppHost`](src/Marketing.AppHost) | The Aspire AppHost: Redis for the cluster's membership and the agents' journals, NATS for the boards' updates, two silos, the API and the front end |
 | [`src/frontend`](src/frontend) | The legacy sample's Next.js front end, kept working until stage 6 brings an AG-UI one |
 | [`src/Marketing.ServiceDefaults`](src/Marketing.ServiceDefaults) | OpenTelemetry for the Aspire dashboard, Orleans' and Oagents' instruments included, and health checks |
-| [`schemas/`](schemas) | The recorded revisions of the event types' JSON Schemas, named after the ids that the events' `dataschema` carries ([event types](../../docs/vnext/event-types.md)) |
+| [`schemas/`](schemas) | The recorded revisions of the event types' JSON Schemas, named after the ids that the events' `dataschema` carries, and of the campaign view's, which the board answers its ask with, in the request type's `response` folder ([event types](../../docs/vnext/event-types.md)) |
 | [`tests/Marketing.AcceptanceTests`](tests/Marketing.AcceptanceTests) | The acceptance harness, with pluggable targets, and the agents' own tests |
 
 ## How it works

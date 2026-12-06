@@ -122,7 +122,8 @@ public sealed class AgentCluster : IAsyncDisposable
             .SetRetryPolicy("flaky", new RetryPolicy { MaxAttempts = 3, MaxDelay = TimeSpan.FromSeconds(1) })
             .SetRetryPolicy("flaky", EventTypes.Audited, RetryPolicy.None)
             .SetRetryPolicy("conflicting", new RetryPolicy { MaxAttempts = 2 })
-            .SetRetryPolicy("patient", RetryPolicy.None);
+            .SetRetryPolicy("patient", RetryPolicy.None)
+            .SetRetryPolicy("cashier", PaymentTypes.TakenV3, RetryPolicy.None);
     }
 
     /// <summary>The routing tables of every process: each silo's, then the client's.</summary>

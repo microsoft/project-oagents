@@ -565,11 +565,19 @@ public sealed class AgentContext
 
         var attempt = EventEnvelopes.AttemptOf(delivery.Envelope);
 
+        // The event's type, if the agent handles it: with its own version's handler, or else with the first later version's
+        // that it handles, through upcasters.
+        EventType? upcastTo = null;
+        var eventType = _runtime.EventTypes.TryGet(@event.Type, out var registered)
+            && (registered.CanHandle(agent) || _runtime.Upcasters.TryFind(registered, agent, out upcastTo))
+                ? registered
+                : null;
+
         // The handler threw after it changed state, or the turn failed to commit, and restarting the agent discarded that:
         // the failure is contained now, without handling the event again.
         if (_failures.TryGet(_grainId, delivery, out var failure))
         {
-            Contain(inbox, order, @event, attempt, failure, exception: null);
+            Contain(inbox, order, @event, upcastTo, attempt, failure, exception: null);
             return;
         }
 
@@ -578,7 +586,7 @@ public sealed class AgentContext
 
         var turn = new AgentTurn(this, inbox, @event, attempt, cancellationToken);
         Func<ValueTask> handle;
-        if (_runtime.EventTypes.TryGet(@event.Type, out var eventType) && eventType.CanHandle(agent))
+        if (eventType is not null)
         {
             object payload;
             try
@@ -594,7 +602,23 @@ public sealed class AgentContext
                 return;
             }
 
-            handle = () => eventType.HandleAsync(agent, payload, turn);
+            if (upcastTo is not null)
+            {
+                try
+                {
+                    payload = _runtime.Upcasters.Upcast(eventType, payload, upcastTo);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // An upcaster is a pure function, so one that throws always will, as a payload that doesn't read.
+                    Fail(inbox, order, $"Event '{@event.Id}' from '{@event.Source}' couldn't be upcast from {eventType.PayloadType.Name} to {upcastTo.PayloadType.Name}, which agent '{Id}' handles: {exception.Message}");
+                    _runtime.Instruments.DeadLettered(Id.Type, @event.Type, "unreadable");
+                    return;
+                }
+            }
+
+            var handler = upcastTo ?? eventType;
+            handle = () => handler.HandleAsync(agent, payload, turn);
         }
         else if (agent is IHandle<AgentEvent> envelopes)
         {
@@ -622,7 +646,7 @@ public sealed class AgentContext
             if (State.Changes.Count == changes)
             {
                 // Nothing is staged: the turn holds the handler's events, and it changed no state. So the attempt ends here.
-                Contain(inbox, order, @event, attempt, HandlerFailure.Of(exception), exception);
+                Contain(inbox, order, @event, upcastTo, attempt, HandlerFailure.Of(exception), exception);
                 return;
             }
 
@@ -659,6 +683,10 @@ public sealed class AgentContext
 
         inbox.Complete();
         _runtime.Instruments.Completed(Id.Type, @event.Type);
+        if (upcastTo is not null)
+        {
+            _runtime.Instruments.Upcast(Id.Type, @event.Type, upcastTo.Name);
+        }
     }
 
     // An event of an ordered topic whose number the agent moved past, giving up on it, before it arrived.
@@ -686,9 +714,10 @@ public sealed class AgentContext
     /// Ends a failed attempt, in one journal write: with the delivery's completion and a copy of it that the agent sends
     /// itself to handle the event again later, or, when no attempt is left, with a dead letter.
     /// </summary>
-    private void Contain(IInboxHandlerContext inbox, Order? order, AgentEvent @event, int attempt, HandlerFailure failure, Exception? exception)
+    private void Contain(IInboxHandlerContext inbox, Order? order, AgentEvent @event, EventType? upcastTo, int attempt, HandlerFailure failure, Exception? exception)
     {
-        var policy = _runtime.RetryPolicyFor(Id.Type, @event.Type);
+        // The retry policy is the handler's: of the version that the event was upcast to, if it was.
+        var policy = _runtime.RetryPolicyFor(Id.Type, upcastTo?.Name ?? @event.Type);
         if (failure.Permanent || attempt >= policy.MaxAttempts)
         {
             var reason = failure.Permanent
