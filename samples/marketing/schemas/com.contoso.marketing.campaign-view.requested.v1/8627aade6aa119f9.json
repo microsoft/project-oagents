@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:8627aade6aa119f9",
+  "title": "com.contoso.marketing.campaign-view.requested.v1",
+  "type": "object"
+}

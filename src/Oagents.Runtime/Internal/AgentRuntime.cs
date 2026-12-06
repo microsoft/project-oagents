@@ -43,6 +43,7 @@ internal sealed class AgentRuntime
         ClusterName = value.ClusterName;
         EventTypes = new EventTypeMap(value.EventTypes);
         Requests = new RequestTypeMap(value.RequestTypes, EventTypes, value.TopicOf);
+        Registry = new EventTypeRegistry(EventTypes, Requests);
         Routing = routing;
         Resolver = resolver;
         Time = time;
@@ -58,6 +59,9 @@ internal sealed class AgentRuntime
     public string ClientSource { get; }
 
     public EventTypeMap EventTypes { get; }
+
+    /// <summary>The registered event types with their JSON Schemas: the event-type registry.</summary>
+    public EventTypeRegistry Registry { get; }
 
     /// <summary>The registered request types, which agents ask, and answer.</summary>
     public RequestTypeMap Requests { get; }
@@ -104,7 +108,10 @@ internal sealed class AgentRuntime
             ? $"Event '{@event.Id}' from '{@event.Source}' is of request type '{@event.Type}', which agents ask with AskAsync, never publish nor send: publish an event of a type of its own."
             : null;
 
-    /// <summary>Puts a payload in an envelope: a new id, the payload type's event type, the time now, and JSON data.</summary>
+    /// <summary>
+    /// Puts a payload in an envelope: a new id, the payload type's event type, the time now, JSON data, and the id of the
+    /// event type's schema.
+    /// </summary>
     public AgentEvent CreateEvent<T>(T payload, string source, string? subject)
         where T : notnull
     {
@@ -115,6 +122,7 @@ internal sealed class AgentRuntime
         {
             Time = now,
             Subject = subject,
+            DataSchema = eventType.Schema.Id,
         };
     }
 }

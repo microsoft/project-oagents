@@ -15,6 +15,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The canonical JSON and the schema ids that the runtime computes, to check the schemas that tests record. -->
+    <Compile Include="..\Oagents.Runtime\Internal\JsonCanonicalizer.cs" Link="Shared\JsonCanonicalizer.cs" />
+    <Compile Include="..\Oagents.Runtime\Internal\SchemaIds.cs" Link="Shared\SchemaIds.cs" />
+    <!-- The kit's tests compare schemas with its compatibility check directly. -->
+    <InternalsVisibleTo Include="Oagents.Testing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Passes on the runtime's source generator, which a test project needs for agents of its own. -->
     <ProjectReference Include="..\Oagents.Runtime\Oagents.Runtime.csproj" PrivateAssets="contentfiles;build" />
   </ItemGroup>

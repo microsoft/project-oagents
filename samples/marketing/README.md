@@ -16,6 +16,7 @@ The canonical end-to-end sample of Oagents vNext. A team of agents turns a campa
 | [`src/Marketing.AppHost`](src/Marketing.AppHost) | The Aspire AppHost: Redis for the cluster's membership and the agents' journals, NATS for the boards' updates, two silos, the API and the front end |
 | [`src/frontend`](src/frontend) | The legacy sample's Next.js front end, kept working until stage 6 brings an AG-UI one |
 | [`src/Marketing.ServiceDefaults`](src/Marketing.ServiceDefaults) | OpenTelemetry for the Aspire dashboard, Orleans' and Oagents' instruments included, and health checks |
+| [`schemas/`](schemas) | The recorded revisions of the event types' JSON Schemas, named after the ids that the events' `dataschema` carries ([event types](../../docs/vnext/event-types.md)) |
 | [`tests/Marketing.AcceptanceTests`](tests/Marketing.AcceptanceTests) | The acceptance harness, with pluggable targets, and the agents' own tests |
 
 ## How it works
@@ -106,7 +107,7 @@ The deterministic mode's model answers each agent after a second (`Marketing:Mod
 dotnet test --project samples/marketing/tests/Marketing.AcceptanceTests
 ```
 
-The definition tests (scenario files, event catalog and campaign view), the deterministic model's tests and the agents' own tests always run. The end-to-end tests (the golden scenario and its escalation and durability variants) run against the target named by `MARKETING_TARGET`: `InProcess` (the default), `Aspire`, `Kind` or `Aks`. `Kind` and `Aks` also read `MARKETING_BASE_URL`. Until the selected target exists, the scenario tests are reported as skipped, together with the stage that adds the target. See [SCENARIO.md](SCENARIO.md#acceptance-harness) for details.
+The definition tests (scenario files, event catalog and campaign view), the deterministic model's tests and the agents' own tests always run, and so does the schema test, which checks that the event types' schemas are compatible both ways with the revisions in [`schemas/`](schemas): after a compatible change to an event, record its new revision by running the test with `OAGENTS_RECORD_SCHEMAS=1`, and commit it; a breaking change is a new event type, the next major version. The end-to-end tests (the golden scenario and its escalation and durability variants) run against the target named by `MARKETING_TARGET`: `InProcess` (the default), `Aspire`, `Kind` or `Aks`. `Kind` and `Aks` also read `MARKETING_BASE_URL`. Until the selected target exists, the scenario tests are reported as skipped, together with the stage that adds the target. See [SCENARIO.md](SCENARIO.md#acceptance-harness) for details.
 
 With `MARKETING_TARGET=Aspire`, the end-to-end tests start the AppHost, without the front end (`Marketing:FrontEnd=false`), as CI does, and go through the API, whose own test checks its answers to a brief without text and to a campaign that it doesn't have. The front end's test goes through the hub, as the front end does, and checks that a page sees each step of each scenario's campaign, in order. The durability variant stops one of the two silos, cleanly, which may or may not host the campaign's agents: the in-process target's kill is the one that always hits them.
 

@@ -18,7 +18,7 @@ Oagents vNext records its architecture decisions as ADRs. The [design plan's dec
 | [ADR-0002](0002-release-alignment.md) | Previews on `net11.0`, 1.0 on .NET 12 LTS | Proposed | Orleans.Durable's stable release plan |
 | [ADR-0003](0003-mei-core-and-maf-bridge.md) | `Microsoft.Extensions.AI` core with a bidirectional MAF bridge | Accepted | MAF bridge (P2-12) |
 | [ADR-0004](0004-per-topic-transports.md) | Per-topic transports, durable messaging by default | Accepted | Spike S2 (P0-04), [findings](../../../spikes/S2-Messaging/FINDINGS.md) |
-| [ADR-0005](0005-json-schema-first.md) | JSON Schema-first payload contracts | Proposed | Schema compatibility suite (P1-04) |
+| [ADR-0005](0005-json-schema-first.md) | JSON Schema-first payload contracts | Accepted | Schema compatibility suite (P1-04), [guide](../event-types.md) |
 | [ADR-0006](0006-expression-language.md) | CEL for every expression, evaluated by Celly behind an Oagents interface | Accepted | Spike S6 (P0-08), [findings](../../../spikes/S6-Expressions/FINDINGS.md); policy hooks (P1-10) |
 | [ADR-0007](0007-definition-registry-and-crds.md) | In-cluster registry as runtime truth, CRDs as the Kubernetes authoring surface | Accepted | Spike S5 (P0-07), [findings](../../../spikes/S5-Declarative/FINDINGS.md); operator (P5-02) |
 | [ADR-0008](0008-dotnet-operator.md) | The operator is written in .NET | Proposed | Operator (P5-02) |

@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:75d36b544cea3eb2",
+  "title": "com.contoso.marketing.campaign-view.updated.v1",
+  "type": "object",
+  "properties": {
+    "view": {
+      "type": "object",
+      "properties": {
+        "campaignId": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "Drafting",
+            "Revising",
+            "NeedsReview",
+            "Finalized",
+            "Ready"
+          ]
+        },
+        "article": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "revision": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            "text": {
+              "type": "string"
+            },
+            "final": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "revision",
+            "text",
+            "final"
+          ]
+        },
+        "audits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "pattern": "^-?(?:0|[1-9]\\d*)$",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              },
+              "approved": {
+                "type": "boolean"
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "revision",
+              "approved",
+              "findings"
+            ]
+          }
+        },
+        "escalated": {
+          "type": "boolean"
+        },
+        "imageUri": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "socialPost": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "campaignId",
+        "brief",
+        "status",
+        "article",
+        "audits",
+        "escalated",
+        "imageUri",
+        "socialPost"
+      ]
+    }
+  },
+  "required": [
+    "view"
+  ]
+}

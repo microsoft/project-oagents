@@ -40,6 +40,8 @@ public interface IDeclarativeAgentTypes
 /// <summary>The grain interface of every agent, which <see cref="Agent"/> implements.</summary>
 /// <remarks>
 /// Orleans registers a grain class only if it implements a grain interface, and agents receive their events through Orleans'
-/// messaging extension rather than through a grain interface of their own. Applications don't call this interface.
+/// messaging extension rather than through a grain interface of their own. Applications don't call this interface. Like
+/// every interface and serialized type of Oagents', it has an alias, so that what Orleans writes names it whatever its CLR name.
 /// </remarks>
+[Alias("oagents.agent")]
 public interface IAgentGrain : IGrainWithStringKey;
