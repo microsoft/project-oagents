@@ -1,6 +1,6 @@
 # Event types and their schemas
 
-> **Status:** v0.2 · **Date:** 2026-12-06 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); state migrations and the journal's compatibility fixtures come with its third part
+> **Status:** v0.3 · **Date:** 2026-12-06 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); v0.3 points to the journals that each release recovers (P1-04, part 3); state migrations come with its fourth part
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.2 (the event envelope) and §4.5 (state and journaling) · [ADR-0005](adr/0005-json-schema-first.md) (JSON Schema-first payloads) · [ADR-0020](adr/0020-event-type-names.md) (event type names) · [`testing.md`](testing.md) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-04)
 
 Every event has a type, such as `com.contoso.orders.placed.v1`, which names what happened and, through the event-type registry, the JSON Schema of its data. Agents in other languages, declarative agents and models read events by those schemas, and each event says which schema its data follows, in its `dataschema`. A change to a payload is either compatible, so the type stays, or a new type, the next major version: a test checks which, against every revision of the schema recorded before.
@@ -198,10 +198,10 @@ The check reads each schema both as what its writers write and as what its reade
 
 ## Journals name no types
 
-A journal is an agent's state, which it recovers from, so a type's name in it would tie recovery to the type's name. The JSON journal writes no type names, and Orleans' binary format writes types by their aliases: every type and interface that Orleans writes for Oagents has an `[Alias]`, and every grain class names its grain type. A test checks both, and that journals in either format name no type that Orleans serializes for Oagents or the application. Errors that a journal keeps as text, such as why a delivery failed, can name anything: recovery reads no type by them. Durable entry points will live on Oagents' own interfaces (spike S1), with the turn engine (P2-03).
+A journal is an agent's state, which it recovers from, so a type's name in it would tie recovery to the type's name. The JSON journal writes no type names, and Orleans' binary format writes types by their aliases: every type and interface that Orleans writes for Oagents has an `[Alias]`, and every grain class names its grain type. A test checks both, and that journals in either format name no type that Orleans serializes for Oagents or the application. Errors that a journal keeps as text, such as why a delivery failed, can name anything: recovery reads no type by them. Durable entry points will live on Oagents' own interfaces (spike S1), with the turn engine (P2-03). That each release recovers the journals that earlier ones wrote, with their pending work, other tests check: [journals that each release recovers](journals.md).
 
 ## Not yet
 
-- State migrations, and the journal's compatibility fixtures: old, current, future and pruned journals that each release must recover, adopted from MAF's durable extension (P1-04, part 3).
+- State migrations, for state whose type changes incompatibly, and the JSON Schemas of what Oagents journals (P1-04, part 4).
 - Event types defined by a JSON Schema alone, for declarative agents (P4-01), and descriptions in schemas.
 - Publishing the schemas, such as in AsyncAPI documents (P6-07).

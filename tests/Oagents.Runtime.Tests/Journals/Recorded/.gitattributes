@@ -1,0 +1,2 @@
+# Recorded journals are kept byte for byte: recovery reads them as the store held them.
+* -text

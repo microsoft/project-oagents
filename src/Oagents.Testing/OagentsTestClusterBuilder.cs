@@ -5,6 +5,7 @@ using Oagents.Hosting;
 using Orleans.Configuration;
 using Orleans.Durable.Jobs;
 using Orleans.Durable.Journaling;
+using Orleans.Durable.Messaging.Configuration;
 using Orleans.Hosting;
 using Orleans.TestingHost;
 
@@ -30,6 +31,7 @@ public sealed class OagentsTestClusterBuilder
     private readonly List<Action<IClientBuilder>> _clients = [];
     private short _initialSilos = 1;
     private bool _fakeTime;
+    private JournalSet? _recovered;
 
     /// <summary>Sets how many silos the cluster starts with: one, unless set.</summary>
     /// <param name="count">The number of silos.</param>
@@ -95,6 +97,34 @@ public sealed class OagentsTestClusterBuilder
         return this;
     }
 
+    /// <summary>
+    /// Starts the cluster with a set of journals in its store, which its agents recover as they activate: such as those that an
+    /// earlier build wrote, to check that this one recovers them, with the work they left pending.
+    /// </summary>
+    /// <param name="journals">The journals, from <see cref="RecordedJournals.CopyAsync"/> or <see cref="JournalSet.Load"/>.</param>
+    /// <returns>The builder.</returns>
+    /// <remarks>
+    /// <para>
+    /// The silos must write the set's journal format, <see cref="JournalSet.Format"/>: JSON, unless configured otherwise.
+    /// </para>
+    /// <para>
+    /// With <see cref="UseFakeTime"/>, the clock starts at the set's time, so that the agents recover the journals as if no
+    /// time had passed: durable messaging measures a pending delivery's retries, and an inbox the events it remembers, from
+    /// when they were sent, by that clock. Dead letters, which durable messaging stamps and expires on real time, stay however
+    /// long ago the set was copied: the silos keep them for a century, unless configured otherwise.
+    /// </para>
+    /// <para>
+    /// A Durable Jobs shard keeps its due times, without the owner and membership version that the stopped cluster recorded, so
+    /// that the new silos take it over, and wake the agents whose work it holds.
+    /// </para>
+    /// </remarks>
+    public OagentsTestClusterBuilder RecoverJournals(JournalSet journals)
+    {
+        ArgumentNullException.ThrowIfNull(journals);
+        _recovered = journals;
+        return this;
+    }
+
     /// <summary>Starts a cluster, as configured so far.</summary>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <returns>The cluster, with its silos and client started.</returns>
@@ -104,8 +134,9 @@ public sealed class OagentsTestClusterBuilder
         Action<OagentsOptions>[] oagents = [.. _oagents];
         Action<ISiloBuilder>[] silos = [.. _silos];
         Action<IClientBuilder>[] clients = [.. _clients];
-        var time = _fakeTime ? new FakeTimeProvider(DateTimeOffset.UtcNow) : null;
-        var journals = new RecordingJournalStorage();
+        var recovered = _recovered;
+        var time = _fakeTime ? new FakeTimeProvider(recovered?.Time ?? DateTimeOffset.UtcNow) : null;
+        var journals = new RecordingJournalStorage(recovered);
         var deliveries = new DeliveryLog();
         var clusterId = $"oagents-{Guid.NewGuid():N}";
 
@@ -129,6 +160,11 @@ public sealed class OagentsTestClusterBuilder
             silo.Services.AddSingleton<IJournalStorageCatalog>(services => journals.For(services));
             silo.Services.AddSingleton(deliveries);
             silo.AddIncomingGrainCallFilter<DeliveryFilter>();
+            if (recovered is not null)
+            {
+                silo.Services.Configure<DurableMessagingOptions>(static options => options.DeadLetterRetentionPeriod = TimeSpan.FromDays(36_525));
+            }
+
             if (time is not null)
             {
                 // Only durable time: what takes the default clock includes Orleans' grain directory and placement, whose waits
