@@ -46,7 +46,7 @@ internal static partial class SchemaCompatibility
     private static readonly HashSet<string> Annotations = new(StringComparer.Ordinal)
     {
         "$schema", "$id", "$anchor", "$comment", "$defs", "definitions", "title", "description", "default", "examples",
-        "deprecated", "readOnly", "writeOnly", "contentMediaType",
+        "deprecated", "readOnly", "writeOnly", "contentMediaType", SchemaGenerations.Keyword,
     };
 
     // Keywords that the check knows.

@@ -55,7 +55,29 @@ internal static class SchemaDocuments
     /// then what the exporter writes for the payload's contract.
     /// </summary>
     /// <exception cref="InvalidOperationException">The exporter can't describe the contract, as one that preserves references.</exception>
-    public static SchemaDocument Create(string eventType, JsonTypeInfo contract)
+    public static SchemaDocument Create(string eventType, JsonTypeInfo contract) =>
+        Create(
+            eventType,
+            contract,
+            nullable: false,
+            exception => $"Event type '{eventType}' has no JSON Schema: the JSON contract of its payload, {contract.Type}, can't be described by one ({exception.Message}). Every event type has a schema, which other languages and declarative agents read its events by (ADR-0005): give the payload a contract that a schema describes, such as one that doesn't preserve references.");
+
+    /// <summary>
+    /// Generates the schema document of a request type's response: as an event type's, with <c>{request type} response</c> as
+    /// its <c>title</c>. A response of a reference type can be null, which a handler can return.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The exporter can't describe the contract, as one that preserves references.</exception>
+    public static SchemaDocument CreateResponse(string requestType, JsonTypeInfo contract) =>
+        Create(
+            ResponseTitle(requestType),
+            contract,
+            nullable: !contract.Type.IsValueType,
+            exception => $"Request type '{requestType}' has no JSON Schema for its response: the JSON contract of {contract.Type} can't be described by one ({exception.Message}). Every request type has a schema for its response, which askers in any language read it by (ADR-0005): give the response a contract that a schema describes, such as one that doesn't preserve references.");
+
+    /// <summary>Gets the title of the schema of a request type's response.</summary>
+    public static string ResponseTitle(string requestType) => $"{requestType} response";
+
+    private static SchemaDocument Create(string title, JsonTypeInfo contract, bool nullable, Func<Exception, string> failure)
     {
         JsonNode exported;
         try
@@ -64,9 +86,7 @@ internal static class SchemaDocuments
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            throw new InvalidOperationException(
-                $"Event type '{eventType}' has no JSON Schema: the JSON contract of its payload, {contract.Type}, can't be described by one ({exception.Message}). Every event type has a schema, which other languages and declarative agents read its events by (ADR-0005): give the payload a contract that a schema describes, such as one that doesn't preserve references.",
-                exception);
+            throw new InvalidOperationException(failure(exception), exception);
         }
 
         // A schema that takes any value, or none, is a boolean, which can't hold the document's keywords.
@@ -77,7 +97,22 @@ internal static class SchemaDocuments
             _ => new JsonObject(),
         };
 
-        var document = new JsonObject { ["$schema"] = Dialect, ["title"] = eventType };
+        // The root takes null too, where it's typed. A type that refers to itself from within takes null there too, since a
+        // reference to the root is one to this schema: a little more than the contract writes, never less.
+        if (nullable)
+        {
+            switch (body["type"])
+            {
+                case JsonValue type when type.GetValue<string>() != "null":
+                    body["type"] = new JsonArray(type.GetValue<string>(), "null");
+                    break;
+                case JsonArray types when !types.Any(type => type?.GetValue<string>() == "null"):
+                    types.Add(JsonValue.Create("null"));
+                    break;
+            }
+        }
+
+        var document = new JsonObject { ["$schema"] = Dialect, ["title"] = title };
         foreach (var (name, value) in body.ToList())
         {
             body.Remove(name);

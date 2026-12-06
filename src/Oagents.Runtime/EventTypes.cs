@@ -36,17 +36,20 @@ public interface IEventTypes : IReadOnlyCollection<EventTypeInfo>
     bool TryGet(Type payloadType, [NotNullWhen(true)] out EventTypeInfo? info);
 }
 
-/// <summary>A registered event type: its name, its payload's type and JSON contract, and its JSON Schema.</summary>
+/// <summary>
+/// A registered event type: its name, its payload's type and JSON contract, and its JSON Schema; and for a request type, its
+/// response's.
+/// </summary>
 public sealed class EventTypeInfo
 {
-    internal EventTypeInfo(string name, Type payloadType, JsonTypeInfo jsonTypeInfo, JsonElement schema, string schemaId, bool isRequest)
+    internal EventTypeInfo(string name, Type payloadType, JsonTypeInfo jsonTypeInfo, JsonElement schema, string schemaId, ResponseTypeInfo? response)
     {
         Name = name;
         PayloadType = payloadType;
         JsonTypeInfo = jsonTypeInfo;
         Schema = schema;
         SchemaId = schemaId;
-        IsRequest = isRequest;
+        Response = response;
     }
 
     /// <summary>Gets the event type name, such as <c>com.contoso.orders.placed.v1</c>.</summary>
@@ -76,8 +79,40 @@ public sealed class EventTypeInfo
     public string SchemaId { get; }
 
     /// <summary>Gets a value indicating whether the event type is a request type, which agents ask, and never publish nor send.</summary>
-    public bool IsRequest { get; }
+    [MemberNotNullWhen(true, nameof(Response))]
+    public bool IsRequest => Response is not null;
+
+    /// <summary>Gets the response of a request type, which agents answer it with; or <see langword="null"/> for an event type.</summary>
+    public ResponseTypeInfo? Response { get; }
 
     /// <inheritdoc/>
     public override string ToString() => Name;
+}
+
+/// <summary>The response of a request type: its type and JSON contract, and its JSON Schema.</summary>
+public sealed class ResponseTypeInfo
+{
+    internal ResponseTypeInfo(Type type, JsonTypeInfo jsonTypeInfo, JsonElement schema, string schemaId)
+    {
+        Type = type;
+        JsonTypeInfo = jsonTypeInfo;
+        Schema = schema;
+        SchemaId = schemaId;
+    }
+
+    /// <summary>Gets the response's type.</summary>
+    public Type Type { get; }
+
+    /// <summary>Gets the response's JSON contract, which writes the answers and reads them.</summary>
+    public JsonTypeInfo JsonTypeInfo { get; }
+
+    /// <summary>
+    /// Gets the response's JSON Schema (2020-12), generated from its JSON contract as an event type's is: a document whose
+    /// <c>$id</c> is <see cref="SchemaId"/> and whose <c>title</c> is the request type's name and <c>response</c>. A response of a
+    /// reference type can be null, which a request's handler can answer.
+    /// </summary>
+    public JsonElement Schema { get; }
+
+    /// <summary>Gets the schema's id: <c>urn:oagents:schema:</c> and the digest of its content, as an event type's schema's is.</summary>
+    public string SchemaId { get; }
 }

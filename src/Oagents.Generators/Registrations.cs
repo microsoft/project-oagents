@@ -125,6 +125,70 @@ internal static class Registrations
             }
         }
 
+        // The upcasters that lead to what the agents handle: each earlier version, named by its [EventType], upcasts to one
+        // next version, and a chain of them ends.
+        var upcasts = agents
+            .OrderBy(agent => agent.Class, StringComparer.Ordinal)
+            .SelectMany(agent => agent.Upcasts.Select(upcast => (Agent: agent, Upcast: upcast)))
+            .GroupBy(entry => (entry.Upcast.Previous, entry.Upcast.Next))
+            .Select(group => group.First())
+            .ToList();
+        var chained = new Dictionary<string, (AgentDeclaration Agent, UpcastDeclaration Upcast)>(StringComparer.Ordinal);
+        foreach (var previous in upcasts.GroupBy(entry => entry.Upcast.Previous, StringComparer.Ordinal))
+        {
+            var first = previous.First();
+            if (first.Upcast.PreviousEventType is null)
+            {
+                diagnostics.AddRange(previous.Select(entry => DiagnosticInfo.Create(Descriptors.UnnamedUpcast, entry.Agent.Location, entry.Upcast.DisplayNext, entry.Upcast.DisplayPrevious)));
+            }
+            else if (previous.Count() > 1)
+            {
+                var all = string.Join(", ", previous.Select(entry => $"'{entry.Upcast.DisplayNext}'").OrderBy(next => next, StringComparer.Ordinal));
+                diagnostics.Add(DiagnosticInfo.Create(
+                    Descriptors.UnchainedUpcasts,
+                    first.Agent.Location,
+                    first.Upcast.DisplayPrevious,
+                    $"more than one type upcasts from it, {all}: a version upcasts from the one before it only, so that its versions make a chain"));
+            }
+            else
+            {
+                chained[previous.Key] = first;
+            }
+        }
+
+        // A chain that comes back to a version it passed has no end to upcast to.
+        var looped = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var start in chained.Keys.OrderBy(previous => previous, StringComparer.Ordinal))
+        {
+            var passed = new List<string> { start };
+            for (var current = chained[start].Upcast.Next; chained.TryGetValue(current, out var step); current = step.Upcast.Next)
+            {
+                if (passed.Contains(current))
+                {
+                    if (current == start)
+                    {
+                        var through = string.Join(", ", passed.Skip(1).Select(type => $"'{chained[type].Upcast.DisplayPrevious}'"));
+                        diagnostics.Add(DiagnosticInfo.Create(
+                            Descriptors.UnchainedUpcasts,
+                            chained[start].Agent.Location,
+                            chained[start].Upcast.DisplayPrevious,
+                            $"its upcasts come back to it{(through.Length > 0 ? $", through {through}" : string.Empty)}: each version upcasts to a later one, so that a chain of versions ends"));
+                    }
+
+                    looped.Add(start);
+                    break;
+                }
+
+                passed.Add(current);
+            }
+        }
+
+        var upcasters = chained
+            .Where(entry => !looped.Contains(entry.Key))
+            .Select(entry => new UpcasterRegistration(entry.Value.Upcast.Previous, entry.Value.Upcast.Next))
+            .OrderBy(upcaster => upcaster.Previous, StringComparer.Ordinal)
+            .ToEquatableArray();
+
         // An interleaved request needs its event type's name: the analyzer reports a request without one (OAG0019).
         var interleaves = answered
             .Where(entry => entry.Request.Interleave && entry.Request.EventType is not null)
@@ -150,6 +214,7 @@ internal static class Registrations
             target,
             eventTypes.OrderBy(eventType => eventType.EventType, StringComparer.Ordinal).ToEquatableArray(),
             requestTypes.OrderBy(requestType => requestType.Request, StringComparer.Ordinal).ToEquatableArray(),
+            upcasters,
             interleaves,
             subscriptions
                 .SelectMany(declaration => declaration.Subscriptions)

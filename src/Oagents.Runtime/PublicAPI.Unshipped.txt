@@ -56,6 +56,7 @@ Oagents.EventTypeInfo.IsRequest.get -> bool
 Oagents.EventTypeInfo.JsonTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo!
 Oagents.EventTypeInfo.Name.get -> string!
 Oagents.EventTypeInfo.PayloadType.get -> System.Type!
+Oagents.EventTypeInfo.Response.get -> Oagents.ResponseTypeInfo?
 Oagents.EventTypeInfo.Schema.get -> System.Text.Json.JsonElement
 Oagents.EventTypeInfo.SchemaId.get -> string!
 Oagents.Hosting.IOagentsRegistrations
@@ -68,6 +69,7 @@ Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Te
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddRequestType<TRequest, TResponse>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse>! responseJsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddStreamTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddUpcaster<TPrevious, TNext>(System.Func<TPrevious, TNext>! upcast) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.BuildEventTypes() -> Oagents.IEventTypes!
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
 Oagents.Hosting.OagentsOptions.ClusterName.set -> void
@@ -105,6 +107,11 @@ Oagents.OrderingPolicy.GapTimeout.init -> void
 Oagents.OrderingPolicy.MaxHeldEvents.get -> int
 Oagents.OrderingPolicy.MaxHeldEvents.init -> void
 Oagents.OrderingPolicy.OrderingPolicy() -> void
+Oagents.ResponseTypeInfo
+Oagents.ResponseTypeInfo.JsonTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo!
+Oagents.ResponseTypeInfo.Schema.get -> System.Text.Json.JsonElement
+Oagents.ResponseTypeInfo.SchemaId.get -> string!
+Oagents.ResponseTypeInfo.Type.get -> System.Type!
 Oagents.RetryPolicy
 Oagents.RetryPolicy.<Clone>$() -> Oagents.RetryPolicy!
 Oagents.RetryPolicy.Equals(Oagents.RetryPolicy? other) -> bool

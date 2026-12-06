@@ -12,6 +12,7 @@ internal sealed class OagentsSymbols
     private readonly INamedTypeSymbol _handleRequest;
     private readonly INamedTypeSymbol _interleaveAttribute;
     private readonly INamedTypeSymbol _agentEvent;
+    private readonly INamedTypeSymbol _upcastFrom;
 
     private OagentsSymbols(
         INamedTypeSymbol agent,
@@ -20,7 +21,8 @@ internal sealed class OagentsSymbols
         INamedTypeSymbol handle,
         INamedTypeSymbol handleRequest,
         INamedTypeSymbol interleaveAttribute,
-        INamedTypeSymbol agentEvent)
+        INamedTypeSymbol agentEvent,
+        INamedTypeSymbol upcastFrom)
     {
         _agent = agent;
         _agentAttribute = agentAttribute;
@@ -29,6 +31,7 @@ internal sealed class OagentsSymbols
         _handleRequest = handleRequest;
         _interleaveAttribute = interleaveAttribute;
         _agentEvent = agentEvent;
+        _upcastFrom = upcastFrom;
     }
 
     /// <summary>Gets the compilation's Oagents types, or <see langword="null"/> if it doesn't reference the runtime.</summary>
@@ -40,7 +43,8 @@ internal sealed class OagentsSymbols
         && compilation.GetTypeByMetadataName("Oagents.IHandleRequest`2") is { } handleRequest
         && compilation.GetTypeByMetadataName("Oagents.InterleaveAttribute") is { } interleaveAttribute
         && compilation.GetTypeByMetadataName("Oagents.AgentEvent") is { } agentEvent
-            ? new OagentsSymbols(agent, agentAttribute, eventTypeAttribute, handle, handleRequest, interleaveAttribute, agentEvent)
+        && compilation.GetTypeByMetadataName("Oagents.IUpcastFrom`2") is { } upcastFrom
+            ? new OagentsSymbols(agent, agentAttribute, eventTypeAttribute, handle, handleRequest, interleaveAttribute, agentEvent, upcastFrom)
             : null;
 
     /// <summary>Whether a type is an agent class that Orleans can activate: a concrete class that derives from <c>Agent</c>.</summary>
@@ -88,6 +92,37 @@ internal sealed class OagentsSymbols
         agent.AllInterfaces
             .Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, _handle))
             .Select(contract => contract.TypeArguments[0]);
+
+    /// <summary>
+    /// Gets the upcasts that lead to payload types, through the earlier versions that each upcasts from: each
+    /// <c>IUpcastFrom&lt;TPrevious, TSelf&gt;</c> that a payload type implements for itself, and those of its earlier
+    /// versions, once each.
+    /// </summary>
+    public IEnumerable<(INamedTypeSymbol Previous, INamedTypeSymbol Next)> Upcasts(IEnumerable<INamedTypeSymbol> payloads)
+    {
+        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Queue<INamedTypeSymbol>(payloads);
+        while (pending.Count > 0)
+        {
+            var next = pending.Dequeue();
+            if (!visited.Add(next))
+            {
+                continue;
+            }
+
+            foreach (var contract in next.AllInterfaces)
+            {
+                // TSelf is the payload type itself: an interface implemented for another type is that type's upcaster.
+                if (SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, _upcastFrom)
+                    && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[1], next)
+                    && contract.TypeArguments[0] is INamedTypeSymbol { TypeKind: not TypeKind.Error } previous)
+                {
+                    yield return (previous, next);
+                    pending.Enqueue(previous);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the payload type whose <c>IHandle&lt;T&gt;.HandleAsync</c> a method of an agent class implements, if any: itself,

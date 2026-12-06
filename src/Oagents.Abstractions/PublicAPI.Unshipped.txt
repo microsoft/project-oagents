@@ -84,6 +84,8 @@ Oagents.IHandle<TEvent>
 Oagents.IHandle<TEvent>.HandleAsync(TEvent event, Oagents.EventContext! context) -> System.Threading.Tasks.ValueTask
 Oagents.IHandleRequest<TRequest, TResponse>
 Oagents.IHandleRequest<TRequest, TResponse>.HandleAsync(TRequest request, Oagents.AgentRequestContext! context) -> System.Threading.Tasks.ValueTask<TResponse>
+Oagents.IUpcastFrom<TPrevious, TSelf>
+Oagents.IUpcastFrom<TPrevious, TSelf>.Upcast(TPrevious previous) -> TSelf
 Oagents.PermanentFailureException
 Oagents.PermanentFailureException.PermanentFailureException() -> void
 Oagents.PermanentFailureException.PermanentFailureException(string? message) -> void

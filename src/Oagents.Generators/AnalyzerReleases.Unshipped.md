@@ -25,3 +25,5 @@ OAG0017 | Oagents | Warning | Request type without a JSON contract for its respo
 OAG0018 | Oagents | Warning | Request type with more than one JSON contract for its response
 OAG0019 | Oagents | Warning | [Interleave] that interleaves no requests
 OAG0020 | Oagents | Error | Request type answered with more than one response type
+OAG0021 | Oagents | Error | Upcast from a payload type without an event type name
+OAG0022 | Oagents | Error | Upcasts that don't make a chain of versions

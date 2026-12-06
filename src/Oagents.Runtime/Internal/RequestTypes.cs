@@ -10,9 +10,20 @@ namespace Oagents.Runtime;
 /// </summary>
 internal abstract class RequestType
 {
+    private readonly Lazy<SchemaDocument> _responseSchema;
+
+    protected RequestType() => _responseSchema = new(() => SchemaDocuments.CreateResponse(Name, ResponseContract));
+
     public abstract Type PayloadType { get; }
 
     public abstract Type ResponseType { get; }
+
+    /// <summary>The response's JSON contract.</summary>
+    public abstract JsonTypeInfo ResponseContract { get; }
+
+    /// <summary>The response's JSON Schema, generated from its contract when it's first asked for, once the request type is bound.</summary>
+    /// <exception cref="InvalidOperationException">The contract can't be described by a JSON Schema.</exception>
+    public SchemaDocument ResponseSchema => _responseSchema.Value;
 
     /// <summary>The request payload's event type, which names the request and reads it.</summary>
     public abstract EventType Event { get; }
@@ -43,6 +54,8 @@ internal sealed class RequestType<TRequest, TResponse>(JsonTypeInfo<TResponse> r
     public EventType<TRequest> Request => eventType ?? throw new InvalidOperationException($"{typeof(TRequest)} isn't bound to its event type yet.");
 
     public JsonTypeInfo<TResponse> ResponseJsonTypeInfo => responseJsonTypeInfo;
+
+    public override JsonTypeInfo ResponseContract => responseJsonTypeInfo;
 
     public override bool CanAnswer(object agent) => agent is IHandleRequest<TRequest, TResponse>;
 

@@ -43,6 +43,7 @@ internal sealed class AgentRuntime
         ClusterName = value.ClusterName;
         EventTypes = new EventTypeMap(value.EventTypes);
         Requests = new RequestTypeMap(value.RequestTypes, EventTypes, value.TopicOf);
+        Upcasters = new UpcasterMap(value.Upcasters, EventTypes, Requests);
         Registry = new EventTypeRegistry(EventTypes, Requests);
         Routing = routing;
         Resolver = resolver;
@@ -65,6 +66,9 @@ internal sealed class AgentRuntime
 
     /// <summary>The registered request types, which agents ask, and answer.</summary>
     public RequestTypeMap Requests { get; }
+
+    /// <summary>The registered upcasters, which take events of earlier versions to agents that handle later ones.</summary>
+    public UpcasterMap Upcasters { get; }
 
     /// <summary>The process's routing table, which publishing reads, and calls no grain.</summary>
     public RoutingTables Routing { get; }

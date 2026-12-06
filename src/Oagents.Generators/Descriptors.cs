@@ -187,4 +187,22 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         helpLinkUri: HelpLinks + "oag0020");
+
+    public static readonly DiagnosticDescriptor UnnamedUpcast = new(
+        "OAG0021",
+        "Upcast from a payload type without an event type name",
+        "'{0}' upcasts from '{1}', which has no [EventType] that names its event type, so the upcaster isn't registered: give '{1}' the earlier version's [EventType], since its events have that type",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0021");
+
+    public static readonly DiagnosticDescriptor UnchainedUpcasts = new(
+        "OAG0022",
+        "Upcasts that don't make a chain of versions",
+        "'{0}' isn't upcast, since {1}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0022");
 }

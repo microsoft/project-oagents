@@ -4,8 +4,9 @@ using System.Diagnostics.CodeAnalysis;
 namespace Oagents.Runtime;
 
 /// <summary>
-/// The registered event types with their JSON Schemas, which it generates when it's built, with the configuration's other
-/// checks: so a contract that no schema describes fails there, rather than at the first event of its type.
+/// The registered event types with their JSON Schemas, and request types' responses with theirs, which it generates when it's
+/// built, with the configuration's other checks: so a contract that no schema describes fails there, rather than at the first
+/// event of its type.
 /// </summary>
 internal sealed class EventTypeRegistry : IEventTypes
 {
@@ -19,13 +20,20 @@ internal sealed class EventTypeRegistry : IEventTypes
         foreach (var eventType in eventTypes.All)
         {
             var schema = eventType.Schema;
+            ResponseTypeInfo? response = null;
+            if (requestTypes.TryGet(eventType.Name, out var requestType))
+            {
+                var responseSchema = requestType.ResponseSchema;
+                response = new ResponseTypeInfo(requestType.ResponseType, requestType.ResponseContract, responseSchema.Document, responseSchema.Id);
+            }
+
             var info = new EventTypeInfo(
                 eventType.Name,
                 eventType.PayloadType,
                 eventType.Contract,
                 schema.Document,
                 schema.Id,
-                requestTypes.IsRequest(eventType.Name));
+                response);
             _byName.Add(info.Name, info);
             _byPayloadType.Add(info.PayloadType, info);
         }

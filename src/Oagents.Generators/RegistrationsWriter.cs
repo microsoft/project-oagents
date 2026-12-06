@@ -19,7 +19,7 @@ internal static class RegistrationsWriter
             .AppendLine()
             .AppendLine("namespace Oagents.Generated")
             .AppendLine("{")
-            .AppendLine("    /// <summary>Registers the event types, request types and subscriptions that this assembly declares with attributes.</summary>")
+            .AppendLine("    /// <summary>Registers the event types, request types, upcasters and subscriptions that this assembly declares with attributes.</summary>")
             .AppendLine($"    [global::System.CodeDom.Compiler.GeneratedCode(\"Oagents.Generators\", \"{Version}\")]")
             .AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]")
             .AppendLine($"    internal sealed class {name} : global::Oagents.Hosting.IOagentsRegistrations")
@@ -34,6 +34,7 @@ internal static class RegistrationsWriter
                 $"options.AddEventType({Literal(eventType.EventType)}, Contract<{eventType.Type}>({eventType.Context}.Default));")],
             [.. model.RequestTypes.Select(requestType =>
                 $"options.AddRequestType<{requestType.Request}, {requestType.Response}>(Contract<{requestType.Response}>({requestType.Context}.Default));")],
+            [.. model.Upcasters.Select(upcaster => $"options.AddUpcaster<{upcaster.Previous}, {upcaster.Next}>(Upcast<{upcaster.Previous}, {upcaster.Next}>);")],
             [.. model.Interleaves.Select(interleave => $"options.InterleaveRequests({Literal(interleave.AgentType)}, {Literal(interleave.RequestType)});")],
             [.. model.Subscriptions.Select(subscription =>
                 $"options.Subscribe(new global::Oagents.Subscription(global::Oagents.SubscriptionKind.{subscription.Kind}, {Literal(subscription.EventType)}, {Literal(subscription.AgentType)}, {Literal(subscription.Key)}, {Literal(subscription.Tenant)}));")],
@@ -62,6 +63,16 @@ internal static class RegistrationsWriter
                 .AppendLine("        private static global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> Contract<T>(global::System.Text.Json.Serialization.JsonSerializerContext context) =>")
                 .AppendLine("            context.GetTypeInfo(typeof(T)) as global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>")
                 .AppendLine("                ?? throw new global::System.InvalidOperationException($\"{context.GetType()} has no JSON contract for {typeof(T)}.\");");
+        }
+
+        if (model.Upcasters.Count > 0)
+        {
+            // An upcaster through the interface, so that an explicit implementation of IUpcastFrom works too.
+            code.AppendLine()
+                .AppendLine("        private static TNext Upcast<TPrevious, TNext>(TPrevious previous)")
+                .AppendLine("            where TPrevious : notnull")
+                .AppendLine("            where TNext : notnull, global::Oagents.IUpcastFrom<TPrevious, TNext> =>")
+                .AppendLine("            TNext.Upcast(previous);");
         }
 
         return code

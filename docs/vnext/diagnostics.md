@@ -1,17 +1,18 @@
 # Oagents diagnostics
 
-> **Status:** v0.3 · **Date:** 2026-12-05 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08)
+> **Status:** v0.4 · **Date:** 2026-12-06 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04)
 
-Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types and subscriptions that an assembly declares with attributes:
+Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types, upcasters and subscriptions that an assembly declares with attributes:
 
 - the payload types with `[EventType]` that the assembly declares, and those its agents handle or answer from other assemblies, each with its JSON contract;
 - the request types that its agents answer, `IHandleRequest<TRequest, TResponse>`, each with its response's JSON contract, and those they answer while they handle an event, whose handlers have `[Interleave]`;
+- the upcasters that lead to the payloads its agents handle, which implement `IUpcastFrom<TPrevious, TSelf>`, down the chain to the first version, with each earlier version's event type;
 - its agents' `[Subscribe]`s.
 
 Every assembly that references the runtime has registrations, even with nothing to register. Silos and clients add them for every assembly whose agents Orleans finds, and `OagentsOptions.AddAssembly` adds another assembly's. An assembly with agents but no registrations was built without the generator, so the runtime refuses it when it starts: its attributes would otherwise be lost.
 
-When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
+When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020–OAG0022). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
 
 - names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), and event types defined with a name that doesn't say what happened (OAG0011);
 - agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); and with `[Interleave]`s that interleave nothing (OAG0019).
@@ -42,6 +43,8 @@ They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig
 | [OAG0018](#oag0018) | Request type with more than one JSON contract for its response | Warning |
 | [OAG0019](#oag0019) | [Interleave] that interleaves no requests | Warning |
 | [OAG0020](#oag0020) | Request type answered with more than one response type | Error |
+| [OAG0021](#oag0021) | Upcast from a payload type without an event type name | Error |
+| [OAG0022](#oag0022) | Upcasts that don't make a chain of versions | Error |
 
 ## OAG0001
 
@@ -419,3 +422,37 @@ public sealed class Archive(AgentContext context) : Agent(context), IHandleReque
 ```
 
 **Fix:** answer the request type with one response type, or give one of them a request type of its own.
+
+## OAG0021
+
+**Upcast from a payload type without an event type name** (error)
+
+An upcaster takes the events of an earlier version's event type, so the earlier version's payload names its type with `[EventType]`, as its events did. The generator reports a payload that upcasts from a type without one once, at the first agent class, by name, whose handled versions lead to it, and registers no upcaster for it.
+
+```csharp
+public sealed record Draft(string OrderId);
+
+[EventType("com.contoso.orders.drafted.v2")]
+public sealed record OrderDrafted(string OrderId) : IUpcastFrom<Draft, OrderDrafted> // OAG0021, at an agent that handles it
+{
+    public static OrderDrafted Upcast(Draft previous) => new(previous.OrderId);
+}
+```
+
+**Fix:** give the earlier version the `[EventType]` that its events have, such as `com.contoso.orders.drafted.v1`.
+
+## OAG0022
+
+**Upcasts that don't make a chain of versions** (error)
+
+Each version upcasts from the one before it, so an event of any version goes up one chain to the version that its agent handles: an event type upcasts to one other at most, and a chain ends. The generator reports an earlier version that more than one type upcasts from, and each version whose upcasts come back to it, once, at the first agent class, by name, whose handled versions lead to it, and registers no upcaster from them; the runtime refuses such upcasters registered in code.
+
+```csharp
+[EventType("com.contoso.orders.priced.v2")]
+public sealed record PricedV2(string OrderId) : IUpcastFrom<PricedV1, PricedV2> { /* … */ }
+
+[EventType("com.contoso.orders.priced.v3")]
+public sealed record PricedV3(string OrderId) : IUpcastFrom<PricedV1, PricedV3> { /* … */ } // OAG0022: v1 upcasts to v2 and to v3
+```
+
+**Fix:** upcast each version from the one before it only: `PricedV3` from `PricedV2`. An event of the first version then goes up to whichever version its agent handles.

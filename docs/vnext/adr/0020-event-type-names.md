@@ -35,3 +35,5 @@ A compatible payload change keeps the type. A breaking change gets the next majo
 ## Confirmation
 
 The marketing sample uses the convention and tests it (PM-01). The analyzer checks every event type name that code writes ([OAG0008, OAG0011](../diagnostics.md#oag0008)), and the registry every event type it registers.
+
+P1-04 eases the transition from one major version to the next: the next version's payload declares an upcaster from the one before it (`IUpcastFrom`), so an agent that handles only the next version takes the earlier version's events, from producers that haven't moved yet and from inboxes, streams and dead letters, while both exist ([event types](../event-types.md#upcasters)). Subscriptions don't follow upcasters: an agent receives an earlier version's events where it subscribes to them, so one that subscribes to a single version gets no fact twice from producers that publish both for a while.

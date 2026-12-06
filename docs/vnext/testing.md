@@ -1,6 +1,6 @@
 # Testing Oagents applications
 
-> **Status:** v0.5 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04)
+> **Status:** v0.6 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
@@ -175,7 +175,7 @@ The marketing sample's deterministic mode is such a client: [`ScriptedModel`](..
 
 ## Event type schemas
 
-`EventTypeSchemas.Verify` checks each event type's JSON Schema against the revisions of it that a directory of the source tree records: compatible both ways with each, so that a change to a payload breaks neither the readers nor the events of another revision. It needs no cluster: `OagentsOptions.BuildEventTypes` builds the registry of an application's event types, from the assemblies that register them.
+`EventTypeSchemas.Verify` checks each event type's JSON Schema against the revisions of it that a directory of the source tree records: compatible both ways with each, so that a change to a payload breaks neither the readers nor the events of another revision. It checks each request type's response the same way, in the request type's `response` folder. It needs no cluster: `OagentsOptions.BuildEventTypes` builds the registry of an application's event types, from the assemblies that register them.
 
 ```csharp
 [Fact]

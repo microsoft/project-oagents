@@ -74,8 +74,15 @@ internal static class Declarations
                 && !oagents.IsEnvelope(request.Request))
             .ToList();
 
+        // The earlier versions that the payloads it handles upcast from, which its events can be of too.
+        var upcasts = oagents.Upcasts(oagents.HandledPayloads(type).Where(payload => payload.TypeKind != TypeKind.Error)).ToList();
+
         var handled = new List<HandledPayload>();
-        foreach (var payload in oagents.HandledPayloads(type).Concat(answered.Select(request => (INamedTypeSymbol)request.Request)).Distinct(SymbolEqualityComparer.Default).OfType<INamedTypeSymbol>())
+        foreach (var payload in oagents.HandledPayloads(type)
+            .Concat(answered.Select(request => (INamedTypeSymbol)request.Request))
+            .Concat(upcasts.Select(upcast => upcast.Previous))
+            .Distinct(SymbolEqualityComparer.Default)
+            .OfType<INamedTypeSymbol>())
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -111,7 +118,17 @@ internal static class Declarations
             Names.Display(type),
             LocationInfo.From(location),
             handled.OrderBy(payload => payload.Type, StringComparer.Ordinal).ToEquatableArray(),
-            requests.OrderBy(request => request.Request, StringComparer.Ordinal).ThenBy(request => request.Response, StringComparer.Ordinal).ToEquatableArray());
+            requests.OrderBy(request => request.Request, StringComparer.Ordinal).ThenBy(request => request.Response, StringComparer.Ordinal).ToEquatableArray(),
+            upcasts
+                .Select(upcast => new UpcastDeclaration(
+                    Names.Code(upcast.Previous),
+                    Names.Display(upcast.Previous),
+                    oagents.EventType(upcast.Previous),
+                    Names.Code(upcast.Next),
+                    Names.Display(upcast.Next)))
+                .OrderBy(upcast => upcast.Previous, StringComparer.Ordinal)
+                .ThenBy(upcast => upcast.Next, StringComparer.Ordinal)
+                .ToEquatableArray());
     }
 
     /// <summary>Reads the <c>[Subscribe]</c>s of an agent class or handler: their subscriptions, or why they make none.</summary>

@@ -440,6 +440,107 @@ public sealed class DiagnosticTests
         """;
 
     // Compiles the declarations with the orders' payload and context, and runs the generator on them.
+    [Fact]
+    public void OAG0021_AnUpcastFromAPayloadTypeWithoutAnEventTypeName()
+    {
+        var generated = Generate("""
+            public sealed record Draft(string OrderId);
+
+            [EventType("com.contoso.orders.drafted.v2")]
+            public sealed record OrderDrafted(string OrderId) : IUpcastFrom<Draft, OrderDrafted>
+            {
+                public static OrderDrafted Upcast(Draft previous) => new(previous.OrderId);
+            }
+
+            [JsonSerializable(typeof(OrderDrafted))]
+            public sealed class DraftsJsonContext() : JsonSerializerContext(null)
+            {
+                public static DraftsJsonContext Default { get; } = new();
+
+                public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+                protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+
+            [Agent("drafts")]
+            public sealed class DraftsAgent(AgentContext context) : Agent(context), IHandle<OrderDrafted>
+            {
+                public ValueTask HandleAsync(OrderDrafted order, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0021", "DraftsAgent")], generated.Diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, generated.Result.Diagnostics[0].Severity);
+        Assert.StartsWith("'Contoso.Tests.OrderDrafted' upcasts from 'Contoso.Tests.Draft', which has no [EventType]", generated.Result.Diagnostics[0].GetMessage(), StringComparison.Ordinal);
+        Assert.DoesNotContain("AddUpcaster", generated.Source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OAG0022_UpcastsThatDontMakeAChainOfVersions()
+    {
+        var generated = Generate("""
+            // Two versions upcast from the first, and two others from each other.
+            [EventType("com.contoso.orders.priced.v1")]
+            public sealed record PricedV1(string OrderId);
+
+            [EventType("com.contoso.orders.priced.v2")]
+            public sealed record PricedV2(string OrderId) : IUpcastFrom<PricedV1, PricedV2>
+            {
+                public static PricedV2 Upcast(PricedV1 previous) => new(previous.OrderId);
+            }
+
+            [EventType("com.contoso.orders.priced.v3")]
+            public sealed record PricedV3(string OrderId) : IUpcastFrom<PricedV1, PricedV3>
+            {
+                public static PricedV3 Upcast(PricedV1 previous) => new(previous.OrderId);
+            }
+
+            [EventType("com.contoso.orders.ping.v1")]
+            public sealed record Ping(string OrderId) : IUpcastFrom<Pong, Ping>
+            {
+                public static Ping Upcast(Pong previous) => new(previous.OrderId);
+            }
+
+            [EventType("com.contoso.orders.pong.v1")]
+            public sealed record Pong(string OrderId) : IUpcastFrom<Ping, Pong>
+            {
+                public static Pong Upcast(Ping previous) => new(previous.OrderId);
+            }
+
+            [JsonSerializable(typeof(PricedV1))]
+            [JsonSerializable(typeof(PricedV2))]
+            [JsonSerializable(typeof(PricedV3))]
+            [JsonSerializable(typeof(Ping))]
+            [JsonSerializable(typeof(Pong))]
+            public sealed class PricesJsonContext() : JsonSerializerContext(null)
+            {
+                public static PricesJsonContext Default { get; } = new();
+
+                public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) => null;
+
+                protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions => null;
+            }
+
+            [Agent("prices")]
+            public sealed class PricesAgent(AgentContext context) : Agent(context), IHandle<PricedV2>, IHandle<PricedV3>, IHandle<Ping>
+            {
+                public ValueTask HandleAsync(PricedV2 order, EventContext context) => default;
+
+                public ValueTask HandleAsync(PricedV3 order, EventContext context) => default;
+
+                public ValueTask HandleAsync(Ping ping, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0022", "PricesAgent"), ("OAG0022", "PricesAgent"), ("OAG0022", "PricesAgent")], generated.Diagnostics);
+        Assert.All(generated.Result.Diagnostics, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
+        var messages = generated.Result.Diagnostics.Select(diagnostic => diagnostic.GetMessage()).ToList();
+        Assert.Contains("'Contoso.Tests.PricedV1' isn't upcast, since more than one type upcasts from it, 'Contoso.Tests.PricedV2', 'Contoso.Tests.PricedV3':", messages[0], StringComparison.Ordinal);
+        Assert.Contains(messages, message => message.StartsWith("'Contoso.Tests.Ping' isn't upcast, since its upcasts come back to it, through 'Contoso.Tests.Pong':", StringComparison.Ordinal));
+        Assert.Contains(messages, message => message.StartsWith("'Contoso.Tests.Pong' isn't upcast, since its upcasts come back to it, through 'Contoso.Tests.Ping':", StringComparison.Ordinal));
+        Assert.DoesNotContain("AddUpcaster", generated.Source, StringComparison.Ordinal);
+    }
+
     private static Generated Generate(string declarations) =>
         Generation.Run(Generation.Compile("Contoso.Tests", $"""
             {Usings}

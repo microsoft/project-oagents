@@ -194,6 +194,181 @@ public sealed class RegistrationsGeneratorTests
     }
 
     [Fact]
+    public void RegistersTheUpcastersThatLeadToWhatAgentsHandleWithTheEarlierVersionsEventTypes()
+    {
+        var contracts = Generation.Reference(Generation.Compile("Contoso.Payments", $$"""
+            using System.Text.Json.Serialization;
+            using Oagents;
+
+            namespace Contoso.Payments;
+
+            [EventType("com.contoso.payments.taken.v1")]
+            public sealed record PaymentTakenV1(string OrderId, int Cents);
+
+            [EventType("com.contoso.payments.taken.v2")]
+            public sealed record PaymentTakenV2(string OrderId, decimal Amount) : IUpcastFrom<PaymentTakenV1, PaymentTakenV2>
+            {
+                public static PaymentTakenV2 Upcast(PaymentTakenV1 previous) => new(previous.OrderId, previous.Cents / 100m);
+            }
+
+            // Implemented explicitly.
+            [EventType("com.contoso.payments.taken.v3")]
+            public sealed record PaymentTaken(string OrderId, decimal Amount, string Currency) : IUpcastFrom<PaymentTakenV2, PaymentTaken>
+            {
+                static PaymentTaken IUpcastFrom<PaymentTakenV2, PaymentTaken>.Upcast(PaymentTakenV2 previous) => new(previous.OrderId, previous.Amount, "EUR");
+            }
+
+            [JsonSerializable(typeof(PaymentTakenV1))]
+            [JsonSerializable(typeof(PaymentTakenV2))]
+            [JsonSerializable(typeof(PaymentTaken))]
+            public sealed class PaymentsJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "PaymentsJsonContext")}}
+            }
+            """));
+
+        var generated = Generation.Run(Generation.Compile("Contoso.Ledger", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Contoso.Payments;
+            using Oagents;
+
+            namespace Contoso.Ledger;
+
+            [EventType("com.contoso.ledger.entry-posted.v1")]
+            public sealed record EntryPostedV1(string Account, decimal Amount);
+
+            [EventType("com.contoso.ledger.entry-posted.v2")]
+            public sealed record EntryPosted(string Account, decimal Amount, string? Memo) : IUpcastFrom<EntryPostedV1, EntryPosted>
+            {
+                public static EntryPosted Upcast(EntryPostedV1 previous) => new(previous.Account, previous.Amount, null);
+            }
+
+            [JsonSerializable(typeof(EntryPostedV1))]
+            [JsonSerializable(typeof(EntryPosted))]
+            internal sealed class LedgerJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "LedgerJsonContext")}}
+            }
+
+            // The earlier versions' events reach it where it subscribes to them: subscriptions don't follow upcasters.
+            [Agent("ledger")]
+            [Subscribe("com.contoso.payments.taken.v1")]
+            public sealed class LedgerAgent(AgentContext context) : Agent(context), IHandle<PaymentTaken>, IHandle<EntryPosted>
+            {
+                [Subscribe]
+                public ValueTask HandleAsync(PaymentTaken payment, EventContext context) => default;
+
+                public ValueTask HandleAsync(EntryPosted entry, EventContext context) => default;
+            }
+
+            // Another agent that handles a version in the chain registers nothing twice.
+            [Agent("audit")]
+            public sealed class AuditAgent(AgentContext context) : Agent(context), IHandle<PaymentTakenV2>
+            {
+                public ValueTask HandleAsync(PaymentTakenV2 payment, EventContext context) => default;
+            }
+            """, contracts));
+
+        // Each version up the chain, from the payments' assembly with its contract, and each upcaster once.
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
+    public void AnUpcastImplementedForAnotherTypeIsThatTypesOnly()
+    {
+        var generated = Generation.Run(Generation.Compile("Contoso.Quotes", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Quotes;
+
+            [EventType("com.contoso.quotes.issued.v1")]
+            public sealed record QuoteIssuedV1(string Id);
+
+            [EventType("com.contoso.quotes.issued.v2")]
+            public sealed record QuoteIssued(string Id) : IUpcastFrom<QuoteIssuedV1, QuoteIssued>
+            {
+                public static QuoteIssued Upcast(QuoteIssuedV1 previous) => new(previous.Id);
+            }
+
+            // It implements QuoteIssued's upcast, which makes QuoteIssued, not a Quote.
+            [EventType("com.contoso.quotes.sent.v1")]
+            public sealed record QuoteSent(string Id) : IUpcastFrom<QuoteIssuedV1, QuoteIssued>
+            {
+                public static QuoteIssued Upcast(QuoteIssuedV1 previous) => new(previous.Id);
+            }
+
+            [JsonSerializable(typeof(QuoteIssuedV1))]
+            [JsonSerializable(typeof(QuoteIssued))]
+            [JsonSerializable(typeof(QuoteSent))]
+            public sealed class QuotesJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "QuotesJsonContext")}}
+            }
+
+            [Agent("quotes")]
+            public sealed class QuotesAgent(AgentContext context) : Agent(context), IHandle<QuoteSent>
+            {
+                public ValueTask HandleAsync(QuoteSent quote, EventContext context) => default;
+            }
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Assert.DoesNotContain("AddUpcaster", generated.Source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAgentThatHandlesTheLatestVersionAloneRegistersTheUpcastersDownToTheFirst()
+    {
+        var generated = Generation.Run(Generation.Compile("Contoso.Shipping", $$"""
+            using System.Text.Json.Serialization;
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Shipping;
+
+            [EventType("com.contoso.shipping.shipped.v1")]
+            public sealed record ShippedV1(string Id);
+
+            [EventType("com.contoso.shipping.shipped.v2")]
+            public sealed record ShippedV2(string Id) : IUpcastFrom<ShippedV1, ShippedV2>
+            {
+                public static ShippedV2 Upcast(ShippedV1 previous) => new(previous.Id);
+            }
+
+            [EventType("com.contoso.shipping.shipped.v3")]
+            public sealed record Shipped(string Id) : IUpcastFrom<ShippedV2, Shipped>
+            {
+                public static Shipped Upcast(ShippedV2 previous) => new(previous.Id);
+            }
+
+            [JsonSerializable(typeof(ShippedV1))]
+            [JsonSerializable(typeof(ShippedV2))]
+            [JsonSerializable(typeof(Shipped))]
+            public sealed class ShippingJsonContext() : JsonSerializerContext(null)
+            {
+                {{string.Format(Context, "ShippingJsonContext")}}
+            }
+
+            [Agent("dispatch")]
+            public sealed class DispatchAgent(AgentContext context) : Agent(context), IHandle<Shipped>
+            {
+                public ValueTask HandleAsync(Shipped shipped, EventContext context) => default;
+            }
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Assert.Contains("options.AddUpcaster<global::Contoso.Shipping.ShippedV1, global::Contoso.Shipping.ShippedV2>", generated.Source, StringComparison.Ordinal);
+        Assert.Contains("options.AddUpcaster<global::Contoso.Shipping.ShippedV2, global::Contoso.Shipping.Shipped>", generated.Source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RegistersTheRequestTypesThatAgentsAnswerWithTheirResponsesContracts()
     {
         var contracts = Generation.Reference(Generation.Compile("Contoso.Campaigns", $$"""
