@@ -7,8 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace Marketing.AcceptanceTests.Targets;
 
 /// <summary>
-/// The sample's AppHost, started as <c>aspire run</c> does: Redis in a container, two silos and the API. It needs Docker and the
-/// Aspire CLI's bundle.
+/// The sample's AppHost, started as <c>aspire run</c> does: Redis and NATS in containers, two silos and the API, without the
+/// front end, which the tests reach through the API's hub instead. It needs Docker and the Aspire CLI's bundle.
 /// </summary>
 /// <remarks>
 /// Its chaos stops one of the two silos, cleanly, as a rolling update does. It can't tell which silo hosts the campaign's
@@ -41,7 +41,8 @@ internal sealed class AspireTarget : HttpTarget, ITargetChaos
     {
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         patience.CancelAfter(Patience);
-        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Program>([$"AppHost:BuildConfiguration={Configuration}"], patience.Token);
+        var appHost = await DistributedApplicationTestingBuilder.CreateAsync<Program>(
+            [$"AppHost:BuildConfiguration={Configuration}", "Marketing:FrontEnd=false"], patience.Token);
 
         // The AppHost's and the services' logs go to the test's output, which shows when the test fails.
         if (TestContext.Current.TestOutputHelper is { } output)

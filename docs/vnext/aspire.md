@@ -1,6 +1,6 @@
 # Running Oagents locally with Aspire
 
-> **Status:** v0.2 · **Date:** 2026-12-05 · the Aspire hosting integration and the starter app (P1-13); v0.2 adds the marketing sample's AppHost (PM-02)
+> **Status:** v0.3 · **Date:** 2026-12-06 · the Aspire hosting integration and the starter app (P1-13); v0.2 adds the marketing sample's AppHost (PM-02); v0.3 its front end (PM-02)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §9.5 (local and CI) · [`streams.md`](streams.md) (the NATS transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-13)
 
 `Oagents.Aspire.Hosting` runs an Oagents cluster from an [Aspire](https://aspire.dev) AppHost, with one command:
@@ -118,6 +118,24 @@ builder.UseOrleans(silo => silo
 - NATS' connection string carries the credentials that Aspire generates for it, which NATS.Net reads from the URL. Oagents' messages give the URL without them.
 
 A client does the same with `UseOrleansClient`, without the journals. The starter's service defaults export Orleans' and Oagents' instruments, `Microsoft.Orleans` and `Oagents.Runtime`, and Orleans' traces, to the dashboard.
+
+## A front end
+
+An AppHost runs a JavaScript front end with `Aspire.Hosting.JavaScript`. The marketing sample's runs its legacy Next.js front end, which reaches the API from the browser:
+
+```csharp
+var frontEnd = builder.AddNextJsApp("frontend", "../frontend")
+    .WithNpm()                                                       // installs its packages first
+    .WithEndpoint("http", endpoint => endpoint.Port = 5302)
+    .WithEnvironment("NEXT_PUBLIC_BACKEND_URI", api.GetEndpoint("http"))
+    .WaitFor(api)
+    .WithExternalHttpEndpoints();
+api.WithEnvironment("Marketing__FrontEndOrigin", frontEnd.GetEndpoint("http"));   // the origin that the API's CORS lets in
+```
+
+- `AddNextJsApp` runs the app's `dev` script with `-- -p {port}`, so the script runs `next dev` itself: a wrapper whose `-p` means something else, as Refine's CLI's does, fails.
+- The page reaches the API at the API's own endpoint, from the front end's origin, which the AppHost gives the API for its CORS policy. In development, the API lets in any local origin too, so the front end can also run on its own, with `npm run dev`.
+- The sample's tests leave the front end out, with `Marketing:FrontEnd=false`, since it needs Node.js and its packages, and go through the API's SignalR hub, as the front end does.
 
 ## Testing an AppHost
 

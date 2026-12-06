@@ -5,6 +5,7 @@ using Marketing.Deterministic;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Oagents;
+using Oagents.Hosting;
 using Oagents.Testing;
 using Orleans.Durable.Journaling.Json;
 
@@ -13,11 +14,14 @@ namespace Marketing.AcceptanceTests;
 /// <summary>
 /// What the agents do besides the scenario's steps: an event that they handled already, under a new id, or an audit of an
 /// earlier revision, changes nothing; the writer revises with the auditor's findings; the board applies the events that arrive
-/// before the campaign's request; and the auditor approves only a revision without findings.
+/// before the campaign's request, and publishes each change of its view once, in the request's session; and the auditor
+/// approves only a revision without findings.
 /// </summary>
 public sealed class AgentTests
 {
     private const string Campaign = "campaign-1";
+
+    private const string Source = "https://contoso.com/marketing/tests";
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -130,6 +134,44 @@ public sealed class AgentTests
     }
 
     [Fact]
+    public async Task TheBoardPublishesEachChangeOnceInTheRequestsSession()
+    {
+        // The updates go to an agent that the test subscribes to them, as the API's relay watches them on NATS.
+        const string Session = "session-1";
+        var scenario = MarketingScenario.Golden;
+        await using var cluster = await StartAsync(ScriptedModel.Create(), options => options.Subscribe(CampaignViewUpdated.TypeName, UiProbeAgent.Type));
+        using var metrics = new MetricRecorder(cluster);
+        var brief = new CampaignRequested(Campaign, scenario.Brief);
+        var request = AgentEvent.Create("request-1", TypeOf<CampaignRequested>(), Source, brief, MarketingJsonContext.Default.CampaignRequested) with
+        {
+            Subject = Campaign,
+            SessionId = Session,
+        };
+        await cluster.Agents.PublishAsync(request, CancellationToken);
+        var settled = Json(await ReadViewAsync(cluster, MarketingScenario.IsSettled));
+
+        // From the campaign's start to its end, and every event of the campaign carried the request's session over, so every
+        // update has it, as the relay needs.
+        var updates = await Eventually.ReadAsync(() => Task.FromResult(Updates(cluster)), updates => updates.Any(update => update.View == settled), cancellationToken: CancellationToken);
+        Assert.Contains(Json(CampaignView.Start(brief)), updates.Select(update => update.View));
+        Assert.Contains(settled, updates.Select(update => update.View));
+        Assert.All(updates, update => Assert.Equal(Session, update.Session));
+        Assert.Equal(updates.Count, updates.Select(update => update.View).Distinct().Count());
+
+        // The board's events again change nothing, so it publishes nothing.
+        var handled = scenario.ExpectedEvents(Campaign).Count;
+        await HandledAsync(metrics, handled, MarketingAgents.CampaignBoard);
+        foreach (var marketingEvent in scenario.ExpectedEvents(Campaign))
+        {
+            await cluster.Agents.SendAsync(Board, Again(TypeOf(marketingEvent), marketingEvent), CancellationToken);
+        }
+
+        await HandledAsync(metrics, 2 * handled, MarketingAgents.CampaignBoard);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken);
+        Assert.Equal(updates.Count, Updates(cluster).Count);
+    }
+
+    [Fact]
     public async Task TheAuditorApprovesOnlyARevisionWithoutFindings()
     {
         // The model approves the first revision, yet finds something; and rejects the second, yet finds nothing.
@@ -148,14 +190,23 @@ public sealed class AgentTests
         }
     }
 
-    private static Task<OagentsTestCluster> StartAsync(IChatClient model) =>
+    private static Task<OagentsTestCluster> StartAsync(IChatClient model, Action<OagentsOptions>? configure = null) =>
         new OagentsTestClusterBuilder()
+            .ConfigureOagents(configure ?? (_ => { }))
             .ConfigureSilo(silo =>
             {
                 silo.UseJsonJournalFormat(MarketingAgentsJsonContext.Default);
                 silo.Services.AddSingleton(model);
             })
             .StartAsync(CancellationToken);
+
+    // The board's updates that the probe took: their session, and their view's JSON.
+    private static List<(string? Session, string View)> Updates(OagentsTestCluster cluster) =>
+    [
+        .. cluster.Deliveries.All
+            .Where(delivery => delivery.Receiver == new AgentId(UiProbeAgent.Type, Campaign))
+            .Select(delivery => (delivery.Event.SessionId, Json(delivery.Event.GetData(MarketingAgentsJsonContext.Default.CampaignViewUpdated)!.View))),
+    ];
 
     private static async Task<CampaignView> ReadViewAsync(OagentsTestCluster cluster, Func<CampaignView, bool> done)
     {
@@ -186,16 +237,29 @@ public sealed class AgentTests
 
     private static string TypeOf<TEvent>() => EventCatalog.V1.Single(descriptor => descriptor.PayloadType == typeof(TEvent)).Type;
 
+    private static string TypeOf(IMarketingEvent marketingEvent) => EventCatalog.V1.Single(descriptor => descriptor.PayloadType == marketingEvent.GetType()).Type;
+
     // The same content as an event of the scenario's, under a new id.
     private static AgentEvent Again(string type, IMarketingEvent marketingEvent) => new()
     {
         Id = Guid.NewGuid().ToString("N"),
         Type = type,
-        Source = "https://contoso.com/marketing/tests",
+        Source = Source,
         Subject = Campaign,
         DataContentType = AgentEvent.JsonContentType,
         Data = JsonSerializer.SerializeToUtf8Bytes(marketingEvent, marketingEvent.GetType(), MarketingJsonContext.Default),
     };
 
     private static string Json(object value) => JsonSerializer.Serialize(value, value.GetType(), MarketingJsonContext.Default);
+}
+
+/// <summary>Takes the campaign boards' updates, which the tests find among the deliveries, where a test subscribes it to them.</summary>
+[Agent(Type)]
+public sealed class UiProbeAgent(AgentContext context) : Agent(context), IHandle<CampaignViewUpdated>
+{
+    /// <summary>The probe's agent type.</summary>
+    public const string Type = "ui-probe";
+
+    /// <inheritdoc />
+    public ValueTask HandleAsync(CampaignViewUpdated update, EventContext context) => ValueTask.CompletedTask;
 }

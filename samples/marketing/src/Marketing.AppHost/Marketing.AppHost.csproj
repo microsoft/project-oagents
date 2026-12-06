@@ -9,7 +9,14 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.JavaScript" />
+    <PackageReference Include="Aspire.Hosting.Nats" />
     <PackageReference Include="Aspire.Hosting.Redis" />
+    <!--
+      Aspire.Hosting.Nats checks NATS' health with NATS.Net 2.8.2 or later. The AppHost is a process of its own, so it takes
+      that version, and the services keep the one that Oagents.Streams.Nats is built with.
+    -->
+    <PackageReference Include="NATS.Net" VersionOverride="2.8.2" />
   </ItemGroup>
 
   <ItemGroup>
