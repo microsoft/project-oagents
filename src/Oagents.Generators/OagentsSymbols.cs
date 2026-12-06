@@ -50,6 +50,9 @@ internal sealed class OagentsSymbols
     /// <summary>Whether a type is an agent class that Orleans can activate: a concrete class that derives from <c>Agent</c>.</summary>
     public bool IsAgentClass(INamedTypeSymbol type) => type is { TypeKind: TypeKind.Class, IsAbstract: false } && DerivesFromAgent(type);
 
+    /// <summary>Whether a class is <c>Agent</c> itself.</summary>
+    public bool IsAgentBase(INamedTypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, _agent);
+
     /// <summary>Whether a class derives from <c>Agent</c>, abstract or not.</summary>
     public bool DerivesFromAgent(INamedTypeSymbol type)
     {

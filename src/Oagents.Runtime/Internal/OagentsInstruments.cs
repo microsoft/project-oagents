@@ -19,6 +19,8 @@ internal sealed class OagentsInstruments
     public const string DropReasonTag = "oagents.ephemeral.reason";
     public const string RequestTypeTag = "oagents.request.type";
     public const string UpcastToTag = "oagents.event.upcast_to";
+    public const string FromVersionTag = "oagents.state.from_version";
+    public const string ToVersionTag = "oagents.state.to_version";
 
     /// <summary>Where a silo publishes its agents' events of ephemeral topics, after their turns.</summary>
     public const string PublishStage = "publish";
@@ -35,6 +37,8 @@ internal sealed class OagentsInstruments
 
     private readonly Counter<long> _handled;
     private readonly Counter<long> _upcast;
+    private readonly Counter<long> _migrated;
+    private readonly Counter<long> _refused;
     private readonly Histogram<double> _duration;
     private readonly Histogram<double> _age;
     private readonly Counter<long> _backpressured;
@@ -64,6 +68,14 @@ internal sealed class OagentsInstruments
             "oagents.events.upcast",
             "{event}",
             "Events that agents handled as a later version of their type, through upcasters: while an event type has some, its events remain.");
+        _migrated = Meter.CreateCounter<long>(
+            "oagents.state.migrated",
+            "{activation}",
+            "Activations that migrated their agent's state to its class's version: a new agent's too, from version 0, until its first journal write.");
+        _refused = Meter.CreateCounter<long>(
+            "oagents.state.refused",
+            "{activation}",
+            "Activations that failed because a later release had written their agent's state: their events wait for a silo of that release.");
         _duration = Meter.CreateHistogram(
             "oagents.handler.duration",
             "s",
@@ -139,6 +151,11 @@ internal sealed class OagentsInstruments
     /// <summary>Counts an event that an agent handled as a later version of its type.</summary>
     public void Upcast(string agentType, string eventType, string upcastTo) =>
         _upcast.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType), new(UpcastToTag, upcastTo));
+
+    public void StateMigrated(string agentType, int from, int to) =>
+        _migrated.Add(1, new(AgentTypeTag, agentType), new(FromVersionTag, from), new(ToVersionTag, to));
+
+    public void StateRefused(string agentType) => _refused.Add(1, new KeyValuePair<string, object?>(AgentTypeTag, agentType));
 
     public void HandlerDuration(string agentType, string eventType, TimeSpan duration) =>
         _duration.Record(duration.TotalSeconds, new(AgentTypeTag, agentType), new(EventTypeTag, eventType));

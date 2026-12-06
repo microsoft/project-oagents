@@ -182,3 +182,5 @@ static Oagents.Subscription.ForType(string! eventType, string! agentType, string
 static Oagents.Subscription.operator !=(Oagents.Subscription? left, Oagents.Subscription? right) -> bool
 static Oagents.Subscription.operator ==(Oagents.Subscription? left, Oagents.Subscription? right) -> bool
 static readonly Oagents.RetryPolicy.ShortestDelay -> System.TimeSpan
+virtual Oagents.Agent.MigrateState(int version) -> void
+virtual Oagents.Agent.StateVersion.get -> int

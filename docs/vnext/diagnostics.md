@@ -1,7 +1,7 @@
 # Oagents diagnostics
 
-> **Status:** v0.4 · **Date:** 2026-12-06 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04)
+> **Status:** v0.5 · **Date:** 2026-12-06 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2); v0.5 adds a state migration that never runs (P1-04, part 4)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`journals.md`](journals.md#migrating-an-agents-state) (state migrations) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04)
 
 Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types, upcasters and subscriptions that an assembly declares with attributes:
 
@@ -15,7 +15,7 @@ Every assembly that references the runtime has registrations, even with nothing 
 When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020–OAG0022). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
 
 - names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), and event types defined with a name that doesn't say what happened (OAG0011);
-- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); and with `[Interleave]`s that interleave nothing (OAG0019).
+- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); with `[Interleave]`s that interleave nothing (OAG0019); and with a state migration that never runs (OAG0023).
 
 Oagents' APIs name the parameters that take names `eventType`, `prefix` and `agentType`, which is how the analyzers find them. They don't check the candidates of predicates, which return a `bool` for any string, such as `EventTypeName.IsValid` and `IDeclarativeAgentTypes.Contains`.
 
@@ -45,6 +45,7 @@ They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig
 | [OAG0020](#oag0020) | Request type answered with more than one response type | Error |
 | [OAG0021](#oag0021) | Upcast from a payload type without an event type name | Error |
 | [OAG0022](#oag0022) | Upcasts that don't make a chain of versions | Error |
+| [OAG0023](#oag0023) | State migration that never runs | Warning |
 
 ## OAG0001
 
@@ -456,3 +457,24 @@ public sealed record PricedV3(string OrderId) : IUpcastFrom<PricedV1, PricedV3> 
 ```
 
 **Fix:** upcast each version from the one before it only: `PricedV3` from `PricedV2`. An event of the first version then goes up to whichever version its agent handles.
+
+## OAG0023
+
+**State migration that never runs** (warning)
+
+The runtime migrates an agent's state as it activates, from the version that its journal holds to its class's `StateVersion`, by calling `MigrateState` ([state migrations](journals.md#migrating-an-agents-state)). A class that keeps version 0, the default, has no earlier version to migrate from, so its `MigrateState` never runs. The analyzer reports an agent class that overrides `MigrateState`, or inherits an override, without a `StateVersion` of its own or of a base class's.
+
+```csharp
+[Agent("billing")]
+public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+{
+    private readonly IDurableDictionary<string, Invoice> _invoices = context.State.GetOrAddDictionary<string, Invoice>("invoices.v1");
+    private readonly IDurableDictionary<string, decimal> _amounts = context.State.GetOrAddDictionary<string, decimal>("invoices");
+
+    protected override void MigrateState(int version) { /* … */ } // OAG0023: version 0 has nothing to migrate from
+
+    public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+}
+```
+
+**Fix:** override `StateVersion` with the version that the migration migrates to, such as `protected override int StateVersion => 1;`.

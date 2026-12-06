@@ -1,0 +1,66 @@
+{
+  "format": "orleans-binary",
+  "time": "2026-12-06T19:29:43.8767050+00:00",
+  "journals": [
+    {
+      "id": "jobs/shards/20261206T1900000000000Z-027bdd2085684aa583c050f6f8524c2c",
+      "file": "jobs%2Fshards%2F20261206T1900000000000Z-027bdd2085684aa583c050f6f8524c2c.190b4e48.bin",
+      "properties": {
+        "DurableJobsClosed": "True",
+        "DurableJobsMaxDueTime": "2026-12-06T20:00:00.0000000+00:00",
+        "DurableJobsMembershipVersion": "2",
+        "DurableJobsMinDueTime": "2026-12-06T19:00:00.0000000+00:00"
+      }
+    },
+    {
+      "id": "jobs/shards/20261206T2000000000000Z-b539949465684844b674be6ec8ac061e",
+      "file": "jobs%2Fshards%2F20261206T2000000000000Z-b539949465684844b674be6ec8ac061e.f70a3766.bin",
+      "properties": {
+        "DurableJobsClosed": "True",
+        "DurableJobsMaxDueTime": "2026-12-06T21:00:00.0000000+00:00",
+        "DurableJobsMembershipVersion": "2",
+        "DurableJobsMinDueTime": "2026-12-06T20:00:00.0000000+00:00"
+      }
+    },
+    {
+      "id": "oagents.agent.dispatcher/d-1",
+      "file": "oagents.agent.dispatcher%2Fd-1.5497ea43.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.agent.inventory/i-1",
+      "file": "oagents.agent.inventory%2Fi-1.6f0ab390.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.agent.packer/p-1",
+      "file": "oagents.agent.packer%2Fp-1.b6931dbf.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.agent.picker/k-1",
+      "file": "oagents.agent.picker%2Fk-1.d9ce8d81.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.agent.stocktaker/s-1",
+      "file": "oagents.agent.stocktaker%2Fs-1.61f63414.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.agent.stocktaker/s-2",
+      "file": "oagents.agent.stocktaker%2Fs-2.601e6d5f.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.agent.warehouse/w-1",
+      "file": "oagents.agent.warehouse%2Fw-1.4ce45ae7.bin",
+      "properties": {}
+    },
+    {
+      "id": "oagents.subscription-registry/default",
+      "file": "oagents.subscription-registry%2Fdefault.7d88d887.bin",
+      "properties": {}
+    }
+  ]
+}

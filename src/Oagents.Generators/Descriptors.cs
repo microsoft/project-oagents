@@ -205,4 +205,13 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         helpLinkUri: HelpLinks + "oag0022");
+
+    public static readonly DiagnosticDescriptor MigrationThatNeverRuns = new(
+        "OAG0023",
+        "State migration that never runs",
+        "'{0}' never migrates the state of agent class '{1}', which keeps version 0 of its state: override StateVersion with the version that the migration migrates to",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0023");
 }

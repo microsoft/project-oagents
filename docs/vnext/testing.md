@@ -1,6 +1,6 @@
 # Testing Oagents applications
 
-> **Status:** v0.7 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3)
+> **Status:** v0.8 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3); v0.8 tests state migrations with them (P1-04, part 4)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`journals.md`](journals.md) (journals that each release recovers) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
@@ -99,7 +99,7 @@ await using var after = await new OagentsTestClusterBuilder().UseFakeTime().Reco
 await after.AdvanceTimeAsync(TimeSpan.FromHours(1), cancellationToken);
 ```
 
-Oagents' own tests recover the journals that its earlier builds recorded, and those that a later release would write, this way: [journals that each release recovers](journals.md).
+Oagents' own tests recover the journals that its earlier builds recorded, and those that a later release would write, this way: [journals that each release recovers](journals.md). So does a test of a [state migration](journals.md#migrating-an-agents-state): the journals that the release before it recorded migrate as their agents activate.
 
 ## Faults
 

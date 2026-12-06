@@ -115,9 +115,10 @@ public static class OagentsHostingExtensions
     }
 }
 
-// The state manager's own journaled types (spike S5, upstream issue 1), the subscription registry's, and agents' sent events
-// and ordered streams.
+// The state manager's own journaled types (spike S5, upstream issue 1), the subscription registry's, and agents' sent events,
+// ordered streams and state versions.
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(uint))]
 [JsonSerializable(typeof(DateTime))]
 [JsonSerializable(typeof(long))]

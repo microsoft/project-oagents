@@ -98,7 +98,7 @@ internal static class WarehouseScenario
 
         // The deliveries that went out retire, and nothing else moves until the clock does: so each run stops with the same
         // work pending.
-        await SettleAsync(cluster, cancellationToken);
+        await cluster.SettleAsync(cancellationToken);
         return withheld;
     }
 
@@ -110,25 +110,6 @@ internal static class WarehouseScenario
         Assert.True(
             Holds(await Eventually.ReadAsync(() => Task.FromResult<IReadOnlyList<string>>([.. journal.Writes, .. journal.Snapshots]), Holds, cancellationToken: cancellationToken)),
             $"{agent}'s journal doesn't hold '{text}'.");
-    }
-
-    // Waits until no journal has been written for a second.
-    private static async Task SettleAsync(AgentCluster cluster, CancellationToken cancellationToken)
-    {
-        var started = DateTime.UtcNow;
-        var operations = Operations(cluster);
-        var since = DateTime.UtcNow;
-        while (DateTime.UtcNow - since < TimeSpan.FromSeconds(1))
-        {
-            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30), "The warehouse's journals were still being written after 30 seconds.");
-            await Task.Delay(100, cancellationToken);
-            if (Operations(cluster) is var current && current != operations)
-            {
-                (operations, since) = (current, DateTime.UtcNow);
-            }
-        }
-
-        static int Operations(AgentCluster cluster) => cluster.Journals.All.Sum(journal => journal.Writes.Count + journal.Snapshots.Count);
     }
 
     /// <summary>Finishes the work that the recovered journals left pending, and checks what each agent did.</summary>
@@ -161,7 +142,7 @@ internal static class WarehouseScenario
         await StateOfAsync(cluster, Inventory, state => state.Length == 5, cancellationToken);
 
         Assert.Equal(
-            ["last o-1", "order o-1: pear, apple", "received o-1", "backlog o-1", "items apple, pear", "history received o-1"],
+            ["last o-1", "order o-1: apple 1, pear 1", "received o-1", "backlog o-1", "items apple, pear", "history received o-1"],
             await StateOfAsync(cluster, Warehouse, cancellationToken));
         Assert.Equal(["o-1", "o-9"], await StateOfAsync(cluster, new AgentId("packer", "p-1"), state => state.Length == 2, cancellationToken));
         Assert.Equal(["o-1", "o-9"], await StateOfAsync(cluster, new AgentId("packer", "p-2"), state => state.Length == 2, cancellationToken));
