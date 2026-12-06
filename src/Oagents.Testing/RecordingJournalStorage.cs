@@ -44,6 +44,9 @@ internal sealed class RecordingJournalStorage : IJournalStorageProvider, IJourna
 
     public Journal JournalOf(JournalId journalId) => _journals.GetOrAdd(journalId, static _ => new Journal());
 
+    /// <summary>Every journal the store has.</summary>
+    public IEnumerable<KeyValuePair<JournalId, Journal>> Journals => _journals;
+
     /// <summary>What a journal's store did: its writes and its snapshots, in order.</summary>
     internal sealed class Journal
     {

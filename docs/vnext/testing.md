@@ -1,7 +1,7 @@
 # Testing Oagents applications
 
-> **Status:** v0.4 · **Date:** 2026-12-05 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08)
+> **Status:** v0.5 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
 
@@ -10,7 +10,8 @@
 - faults: deliveries withheld, journal writes failed, and silos killed or stopped where an agent is active;
 - durable time, which is the agents' time, on a fake clock that only the test advances;
 - the measurements of Oagents' instruments;
-- a fake chat client, which answers from scripts, and records the requests it gets.
+- a fake chat client, which answers from scripts, and records the requests it gets;
+- a check of event types' schemas against the revisions of them that the source tree records.
 
 Oagents' own runtime tests run on it.
 
@@ -58,7 +59,7 @@ An event that an agent sends itself, such as a retry of one that its handler fai
 
 ## Journals
 
-`Journals.Of(agent)` is an agent's journal as the store recorded it. `Of` also takes a grain id, for grains that aren't agents.
+`Journals.Of(agent)` is an agent's journal as the store recorded it. `Of` also takes a grain id, for grains that aren't agents, and `All` has every journal the store has, such as to check something of all of them.
 
 | Member | What it is |
 |---|---|
@@ -171,6 +172,20 @@ The marketing sample's deterministic mode is such a client: [`ScriptedModel`](..
 **As a model answers.** It answers asynchronously, and each request with a copy of its answer, which holds the values that the script does. Its response, messages, text, tool calls and usage are its own, so a caller can change them, as M.E.AI's tool loop marks the calls it ran and adds their usage up, without changing the next answer; its other contents, and the values of its properties, are the script's. A streamed answer comes a word at a time, among its other contents in their order, so a reader sees it as it streams; text with citations comes whole. A conversation that a model provider would reject fails, without taking an answer: a tool call needs its result in the tool messages that follow the message that made it, before any other message, even when a tool loop marked the call informational once it ran it; and a result needs its call. A call that the provider ran itself has its result after it in the same message. A request with a conversation id isn't checked, since a provider that keeps the conversation gets only what's new to it.
 
 `Requests` holds every request the client got, answered or not: its messages, its options as they were when it got them, and whether it streamed. The test cluster's silos are in the test's process, so they can share one client, which records every agent's requests: it's safe to share.
+
+## Event type schemas
+
+`EventTypeSchemas.Verify` checks each event type's JSON Schema against the revisions of it that a directory of the source tree records: compatible both ways with each, so that a change to a payload breaks neither the readers nor the events of another revision. It needs no cluster: `OagentsOptions.BuildEventTypes` builds the registry of an application's event types, from the assemblies that register them.
+
+```csharp
+[Fact]
+public void TheEventTypesSchemasAreCompatibleWithTheirRecordedRevisions() =>
+    EventTypeSchemas.Verify(
+        new OagentsOptions().AddAssembly(typeof(BillingAgent).Assembly).BuildEventTypes(),
+        Path.Combine(SourceFolder(), "schemas"));
+```
+
+A new event type, or a compatible change, fails the test until its revision is recorded: run the test with `OAGENTS_RECORD_SCHEMAS=1`, and commit the file. A breaking change fails it, with each incompatibility, and is never recorded: it's the next major version. [Event types and their schemas](event-types.md#the-compatibility-check) says what the check compares, and how to evolve an event type.
 
 ## With xUnit
 

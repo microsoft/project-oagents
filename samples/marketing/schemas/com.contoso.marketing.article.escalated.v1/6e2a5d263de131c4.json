@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:6e2a5d263de131c4",
+  "title": "com.contoso.marketing.article.escalated.v1",
+  "type": "object",
+  "properties": {
+    "campaignId": {
+      "type": "string"
+    },
+    "revision": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^-?(?:0|[1-9]\\d*)$",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "text": {
+      "type": "string"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "campaignId",
+    "revision",
+    "text",
+    "findings"
+  ]
+}

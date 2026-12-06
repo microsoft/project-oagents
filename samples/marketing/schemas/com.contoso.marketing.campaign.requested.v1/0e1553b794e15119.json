@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:0e1553b794e15119",
+  "title": "com.contoso.marketing.campaign.requested.v1",
+  "type": "object",
+  "properties": {
+    "campaignId": {
+      "type": "string"
+    },
+    "brief": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "campaignId",
+    "brief"
+  ]
+}

@@ -5,11 +5,26 @@ using System.Text.Json.Serialization.Metadata;
 namespace Oagents.Runtime;
 
 /// <summary>A payload type registered with its event type name: how to read, write and dispatch its events.</summary>
-internal abstract class EventType(string name)
+internal abstract class EventType
 {
-    public string Name { get; } = name;
+    private readonly Lazy<SchemaDocument> _schema;
+
+    protected EventType(string name)
+    {
+        Name = name;
+        _schema = new(() => SchemaDocuments.Create(Name, Contract));
+    }
+
+    public string Name { get; }
 
     public abstract Type PayloadType { get; }
+
+    /// <summary>The payload's JSON contract.</summary>
+    public abstract JsonTypeInfo Contract { get; }
+
+    /// <summary>The event type's JSON Schema, generated from its contract when it's first asked for.</summary>
+    /// <exception cref="InvalidOperationException">The contract can't be described by a JSON Schema.</exception>
+    public SchemaDocument Schema => _schema.Value;
 
     /// <summary>Whether <paramref name="agent"/> has a handler for this payload type.</summary>
     public abstract bool CanHandle(object agent);
@@ -28,6 +43,8 @@ internal sealed class EventType<T>(string name, JsonTypeInfo<T> jsonTypeInfo) : 
     public JsonTypeInfo<T> JsonTypeInfo { get; } = jsonTypeInfo;
 
     public override Type PayloadType => typeof(T);
+
+    public override JsonTypeInfo Contract => JsonTypeInfo;
 
     public override bool CanHandle(object agent) => agent is IHandle<T>;
 
@@ -70,6 +87,9 @@ internal sealed class EventTypeMap
     public bool TryGet(string name, [NotNullWhen(true)] out EventType? eventType) => _byName.TryGetValue(name, out eventType);
 
     public bool TryGet(Type payloadType, [NotNullWhen(true)] out EventType? eventType) => _byPayloadType.TryGetValue(payloadType, out eventType);
+
+    /// <summary>Gets every registered event type, once.</summary>
+    public IEnumerable<EventType> All => _byName.Values;
 
     public EventType<T> Get<T>()
         where T : notnull

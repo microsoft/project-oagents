@@ -109,6 +109,7 @@ public static class OagentsHostingExtensions
         services.AddHostedService<RoutingTableFollower>();
         services.TryAddSingleton<OagentsInstruments>();
         services.TryAddSingleton<AgentRuntime>();
+        services.TryAddSingleton<IEventTypes>(static services => services.GetRequiredService<AgentRuntime>().Registry);
         services.TryAddSingleton<IAgentClient, AgentClient>();
         services.TryAddSingleton<IDeadLetters, DeadLetters>();
     }

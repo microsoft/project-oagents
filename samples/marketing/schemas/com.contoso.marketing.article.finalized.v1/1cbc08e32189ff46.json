@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:1cbc08e32189ff46",
+  "title": "com.contoso.marketing.article.finalized.v1",
+  "type": "object",
+  "properties": {
+    "campaignId": {
+      "type": "string"
+    },
+    "revision": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^-?(?:0|[1-9]\\d*)$",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "campaignId",
+    "revision",
+    "text"
+  ]
+}

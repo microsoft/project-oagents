@@ -75,8 +75,14 @@ public sealed class OagentsOptions
     /// <returns>These options.</returns>
     /// <exception cref="ArgumentException"><paramref name="eventType"/> isn't an event type name.</exception>
     /// <remarks>
+    /// <para>
     /// A name has one payload type, and a payload type one name. A payload type registered again keeps the JSON contract it
     /// was first registered with, so one registered in code keeps its own when an assembly's registrations name it too.
+    /// </para>
+    /// <para>
+    /// The event type's JSON Schema is generated from the contract, so the contract must be one that a schema describes: one
+    /// that preserves references isn't. Events created from the payload carry the schema's id (<see cref="IEventTypes"/>).
+    /// </para>
     /// </remarks>
     public OagentsOptions AddEventType<TEvent>(string eventType, JsonTypeInfo<TEvent> jsonTypeInfo)
         where TEvent : notnull
@@ -333,6 +339,27 @@ public sealed class OagentsOptions
         }
 
         return this;
+    }
+
+    /// <summary>
+    /// Builds the event-type registry of the event types that these options register so far, with their JSON Schemas, as a
+    /// silo or client builds it: for tools and tests that read the schemas without a host, such as a test that checks them
+    /// against those recorded before.
+    /// </summary>
+    /// <returns>The event types, with their schemas.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The registrations conflict, as a silo or client would find: a name with two payload types, a payload type with two
+    /// names, a request type that isn't valid; or an event type's JSON contract can't be described by a JSON Schema.
+    /// </exception>
+    /// <remarks>
+    /// A silo or client adds the registrations of its agents' assemblies after its configuration, so in a host, take its
+    /// <see cref="IEventTypes"/> from its services instead. Here, add the assemblies whose registrations to include with
+    /// <see cref="AddAssembly(Assembly)"/>.
+    /// </remarks>
+    public IEventTypes BuildEventTypes()
+    {
+        var eventTypes = new EventTypeMap(_eventTypes);
+        return new EventTypeRegistry(eventTypes, new RequestTypeMap(_requestTypes, eventTypes, TopicOf));
     }
 
     /// <summary>

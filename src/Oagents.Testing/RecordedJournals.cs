@@ -29,6 +29,10 @@ public sealed class RecordedJournals
         var id = JournalId.FromGrainId(grain);
         return new RecordedJournal(id, _storage.JournalOf(id));
     }
+
+    /// <summary>Gets every journal that the store has, such as to check something of all of them.</summary>
+    /// <remarks>It includes the journals asked for with <see cref="Of(GrainId)"/>, which are empty until their grains write them.</remarks>
+    public IReadOnlyList<RecordedJournal> All => [.. _storage.Journals.Select(journal => new RecordedJournal(journal.Key, journal.Value))];
 }
 
 /// <summary>A journal, as the store recorded it: its writes, the snapshots that replaced it, and the entries of its writes.</summary>

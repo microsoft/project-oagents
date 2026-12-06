@@ -1,6 +1,6 @@
 # Stream topics, the journal tap and ephemeral topics on NATS
 
-> **Status:** v0.4 · **Date:** 2026-12-05 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3); v0.4 notes that the URL's credentials stay out of messages (P1-13)
+> **Status:** v0.5 · **Date:** 2026-12-06 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3); v0.4 notes that the URL's credentials stay out of messages (P1-13); v0.5 notes that the tap's events name their schemas (P1-04)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.3 (topics, subscriptions and delivery) and §4.5 (state and journaling) · [ADR-0004](adr/0004-per-topic-transports.md) (per-topic transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-07)
 
 By default a topic's events go from each publisher's outbox to each subscriber's inbox: the `durable` transport. A **stream topic**'s events go through a NATS JetStream stream instead, which systems outside the cluster publish to and read:
@@ -237,7 +237,7 @@ A silo creates the tap's stream when it first publishes to it, if it's missing. 
 
 ### Reading it
 
-Any NATS client, in any language, reads the tap: an ordered consumer from the stream's start replays it, and one on `oagents.{cluster}.tap.com.contoso.>` reads one organization's events. A reader checks each message's `Content-Type`, since an event that JSON can't carry is in protobuf. [`read_tap.py`](../../tests/Oagents.Streams.Nats.Tests/read_tap.py), which the tests run, reads both with nothing but Python's standard library.
+Any NATS client, in any language, reads the tap: an ordered consumer from the stream's start replays it, and one on `oagents.{cluster}.tap.com.contoso.>` reads one organization's events. A reader checks each message's `Content-Type`, since an event that JSON can't carry is in protobuf. [`read_tap.py`](../../tests/Oagents.Streams.Nats.Tests/read_tap.py), which the tests run, reads both with nothing but Python's standard library. An event that an agent created from a payload carries its schema's id as its `dataschema`, which names the JSON Schema of its data ([event types](event-types.md#schema-ids-and-dataschema)).
 
 ## Ephemeral topics
 

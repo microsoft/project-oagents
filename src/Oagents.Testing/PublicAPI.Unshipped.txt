@@ -12,6 +12,12 @@ Oagents.Testing.DeliveryLog
 Oagents.Testing.DeliveryLog.All.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.Delivery!>!
 Oagents.Testing.DeliveryLog.WaitForAsync(System.Func<Oagents.Testing.Delivery!, bool>! match, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.Delivery!>!
 Oagents.Testing.DeliveryLog.Withhold(System.Func<Oagents.Testing.Delivery!, bool>! withhold) -> System.IDisposable!
+Oagents.Testing.EventTypeSchemaException
+Oagents.Testing.EventTypeSchemaException.EventTypeSchemaException() -> void
+Oagents.Testing.EventTypeSchemaException.EventTypeSchemaException(string? message) -> void
+Oagents.Testing.EventTypeSchemaException.EventTypeSchemaException(string? message, System.Exception? innerException) -> void
+Oagents.Testing.EventTypeSchemaException.Problems.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Oagents.Testing.EventTypeSchemas
 Oagents.Testing.Eventually
 Oagents.Testing.FakeChatClient
 Oagents.Testing.FakeChatClient.Dispose() -> void
@@ -83,6 +89,7 @@ Oagents.Testing.RecordedJournal.Id.get -> Orleans.Durable.Journaling.JournalId
 Oagents.Testing.RecordedJournal.Snapshots.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Oagents.Testing.RecordedJournal.Writes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Oagents.Testing.RecordedJournals
+Oagents.Testing.RecordedJournals.All.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.RecordedJournal!>!
 Oagents.Testing.RecordedJournals.Of(Oagents.AgentId agent) -> Oagents.Testing.RecordedJournal!
 Oagents.Testing.RecordedJournals.Of(Orleans.Runtime.GrainId grain) -> Oagents.Testing.RecordedJournal!
 Oagents.Testing.RecordedMeasurement
@@ -98,6 +105,7 @@ Oagents.Testing.RecordedMeasurement.Tags.init -> void
 Oagents.Testing.RecordedMeasurement.Value.get -> double
 Oagents.Testing.RecordedMeasurement.Value.init -> void
 Oagents.Testing.ScriptedResponse
+const Oagents.Testing.EventTypeSchemas.RecordVariable = "OAGENTS_RECORD_SCHEMAS" -> string!
 override Oagents.Testing.Delivery.Equals(object? obj) -> bool
 override Oagents.Testing.Delivery.GetHashCode() -> int
 override Oagents.Testing.Delivery.ToString() -> string!
@@ -112,6 +120,7 @@ override Oagents.Testing.RecordedMeasurement.GetHashCode() -> int
 override Oagents.Testing.RecordedMeasurement.ToString() -> string!
 static Oagents.Testing.Delivery.operator !=(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
 static Oagents.Testing.Delivery.operator ==(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
+static Oagents.Testing.EventTypeSchemas.Verify(Oagents.IEventTypes! eventTypes, string! directory, bool? record = null) -> void
 static Oagents.Testing.Eventually.ReadAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! read, System.Func<T, bool>! done, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
 static Oagents.Testing.JournalEntry.operator !=(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
 static Oagents.Testing.JournalEntry.operator ==(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
