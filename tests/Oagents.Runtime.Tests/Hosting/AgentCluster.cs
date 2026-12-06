@@ -43,13 +43,15 @@ public sealed class AgentCluster : IAsyncDisposable
     /// <param name="messaging">Configures durable messaging after Oagents does, as an application would.</param>
     /// <param name="oagents">Configures Oagents in the silos and the client, after the tests' own configuration.</param>
     /// <param name="configureSilo">Configures each silo, after the tests' own configuration.</param>
+    /// <param name="test">Configures the test cluster, such as to run on a fake clock or recover journals.</param>
     public static async Task<AgentCluster> StartAsync(
         CancellationToken cancellationToken,
         IDeclarativeAgentTypes? declarativeTypes = null,
         short silos = 1,
         Action<DurableMessagingOptions>? messaging = null,
         Action<OagentsOptions>? oagents = null,
-        Action<ISiloBuilder>? configureSilo = null)
+        Action<ISiloBuilder>? configureSilo = null,
+        Action<OagentsTestClusterBuilder>? test = null)
     {
         var hooks = new TestHooks();
         var builder = new OagentsTestClusterBuilder()
@@ -109,6 +111,7 @@ public sealed class AgentCluster : IAsyncDisposable
             builder.ConfigureClient(client => client.Services.AddSingleton(declarativeTypes));
         }
 
+        test?.Invoke(builder);
         return new AgentCluster(await builder.StartAsync(cancellationToken), hooks);
     }
 

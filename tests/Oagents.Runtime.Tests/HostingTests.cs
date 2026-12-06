@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Oagents.Hosting;
 using Oagents.Runtime.Tests.Agents;
+using Warehouse = Oagents.Runtime.Tests.Journals;
 using Orleans.Durable.Journaling.Json;
 
 namespace Oagents.Runtime.Tests;
@@ -50,6 +51,12 @@ public sealed class HostingTests
                 (PaymentTypes.TakenV1, typeof(PaymentTakenV1)),
                 (PaymentTypes.TakenV2, typeof(PaymentTakenV2)),
                 (PaymentTypes.TakenV3, typeof(PaymentTaken)),
+                (Warehouse.WarehouseTypes.CountRequested, typeof(Warehouse.CountRequested)),
+                (Warehouse.WarehouseTypes.DispatchDue, typeof(Warehouse.DispatchDue)),
+                (Warehouse.WarehouseTypes.OrderPicked, typeof(Warehouse.OrderPicked)),
+                (Warehouse.WarehouseTypes.OrderReceived, typeof(Warehouse.OrderReceived)),
+                (Warehouse.WarehouseTypes.ShelfCounted, typeof(Warehouse.ShelfCounted)),
+                (Warehouse.WarehouseTypes.TaskAssigned, typeof(Warehouse.TaskAssigned)),
             ],
             options.EventTypes.Select(eventType => (eventType.Name, eventType.PayloadType)));
         Assert.Same(TestJsonContext.Default.Reminded, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);

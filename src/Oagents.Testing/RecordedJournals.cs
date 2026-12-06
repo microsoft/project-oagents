@@ -9,21 +9,23 @@ public sealed class RecordedJournals
 {
     private readonly RecordingJournalStorage _storage;
     private readonly IAgentIdResolver _resolver;
+    private readonly TimeProvider? _time;
 
-    internal RecordedJournals(RecordingJournalStorage storage, IAgentIdResolver resolver)
+    internal RecordedJournals(RecordingJournalStorage storage, IAgentIdResolver resolver, TimeProvider? time)
     {
         _storage = storage;
         _resolver = resolver;
+        _time = time;
     }
 
     /// <summary>Gets an agent's journal.</summary>
     /// <param name="agent">The agent.</param>
-    /// <returns>Its journal, which is empty until the agent first writes it.</returns>
+    /// <returns>Its journal, which is empty until the agent first writes it, unless the cluster recovered it.</returns>
     public RecordedJournal Of(AgentId agent) => Of(_resolver.GetGrainId(agent));
 
     /// <summary>Gets a grain's journal.</summary>
     /// <param name="grain">The grain.</param>
-    /// <returns>Its journal, which is empty until the grain first writes it.</returns>
+    /// <returns>Its journal, which is empty until the grain first writes it, unless the cluster recovered it.</returns>
     public RecordedJournal Of(GrainId grain)
     {
         var id = JournalId.FromGrainId(grain);
@@ -31,8 +33,23 @@ public sealed class RecordedJournals
     }
 
     /// <summary>Gets every journal that the store has, such as to check something of all of them.</summary>
-    /// <remarks>It includes the journals asked for with <see cref="Of(GrainId)"/>, which are empty until their grains write them.</remarks>
+    /// <remarks>
+    /// It includes the journals that the cluster recovered, and those asked for with <see cref="Of(GrainId)"/>, which are empty
+    /// until their grains write them.
+    /// </remarks>
     public IReadOnlyList<RecordedJournal> All => [.. _storage.Journals.Select(journal => new RecordedJournal(journal.Key, journal.Value))];
+
+    /// <summary>
+    /// Copies every journal that the store has, with its metadata, and the agents' time if the cluster runs on a fake clock: to
+    /// save in the source tree, and recover in a later build's cluster, with <see cref="OagentsTestClusterBuilder.RecoverJournals"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the copy.</param>
+    /// <returns>The copy.</returns>
+    /// <remarks>
+    /// Copy them once the cluster is disposed, which stops its silos as a deployment does, so that each agent's journal holds
+    /// what it writes when it stops, and none is being written: the store outlives the cluster.
+    /// </remarks>
+    public Task<JournalSet> CopyAsync(CancellationToken cancellationToken = default) => _storage.CopyAsync(_time?.GetUtcNow(), cancellationToken);
 }
 
 /// <summary>A journal, as the store recorded it: its writes, the snapshots that replaced it, and the entries of its writes.</summary>
@@ -57,33 +74,45 @@ public sealed class RecordedJournal
     /// <summary>Gets the writes that the store appended, in order, as the UTF-8 text that each wrote.</summary>
     public IReadOnlyList<string> Writes => [.. _journal.Operations.Where(operation => !operation.Snapshot).Select(operation => operation.Text)];
 
-    /// <summary>Gets the snapshots that replaced the journal, in order, as the UTF-8 text that each wrote.</summary>
+    /// <summary>
+    /// Gets the snapshots that replaced the journal, in order, as the UTF-8 text that each wrote: for a journal that the cluster
+    /// recovered, the first is what it recovered.
+    /// </summary>
     public IReadOnlyList<string> Snapshots => [.. _journal.Operations.Where(operation => operation.Snapshot).Select(operation => operation.Text)];
 
     /// <summary>Gets the entries of the JSON journal's writes, in order, each with the write it's in and the state it changes.</summary>
     /// <exception cref="JsonException">The journal isn't a JSON journal.</exception>
+    /// <remarks>
+    /// The journal's directory names each piece of state, in the write or snapshot that adds it, and every snapshot after it: a
+    /// journal that the cluster recovered from <see cref="OagentsTestClusterBuilder.RecoverJournals"/> starts with a snapshot
+    /// of what it recovered, which names its states.
+    /// </remarks>
     public IReadOnlyList<JournalEntry> Entries
     {
         get
         {
-            // The directory names each piece of state in the write that adds it, which later writes, and snapshots, keep.
             var names = new Dictionary<int, string> { [0] = "directory" };
             var entries = new List<JournalEntry>();
-            var writes = Writes;
-            for (var write = 0; write < writes.Count; write++)
+            var write = 0;
+            foreach (var (snapshot, text) in _journal.Operations)
             {
-                foreach (var line in writes[write].Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
                     using var document = JsonDocument.Parse(line);
                     var state = document.RootElement[0].GetInt32();
                     var change = document.RootElement[1].Clone();
-                    if (state == 0 && JournalEntry.CommandOf(change) == "set")
+                    if (state == 0)
                     {
-                        names[change[2].GetInt32()] = change[1].GetString()!;
+                        Name(names, change);
                     }
 
-                    entries.Add(new JournalEntry(write, names.GetValueOrDefault(state, $"#{state}"), change));
+                    if (!snapshot)
+                    {
+                        entries.Add(new JournalEntry(write, names.GetValueOrDefault(state, $"#{state}"), change));
+                    }
                 }
+
+                write += snapshot ? 0 : 1;
             }
 
             return entries;
@@ -92,6 +121,25 @@ public sealed class RecordedJournal
 
     /// <summary>Fails the journal's next write, as if the store were unavailable: the write throws an <see cref="IOException"/>.</summary>
     public void FailNextWrite() => _journal.FailNextWrite();
+
+    // The directory names a piece of state with ["set", name, number], and all of them in a snapshot, with
+    // ["snapshot", [[name, number], ...]].
+    private static void Name(Dictionary<int, string> names, JsonElement change)
+    {
+        switch (JournalEntry.CommandOf(change))
+        {
+            case "set":
+                names[change[2].GetInt32()] = change[1].GetString()!;
+                break;
+            case "snapshot":
+                foreach (var state in change[1].EnumerateArray())
+                {
+                    names[state[1].GetInt32()] = state[0].GetString()!;
+                }
+
+                break;
+        }
+    }
 }
 
 /// <summary>An entry of a JSON journal: the write it's in, the state it changes, and the change.</summary>

@@ -20,7 +20,7 @@ public sealed class OagentsTestCluster : IAsyncDisposable
         Cluster = cluster;
         Deliveries = deliveries;
         _time = time;
-        Journals = new RecordedJournals(journals, Resolver);
+        Journals = new RecordedJournals(journals, Resolver, time);
     }
 
     /// <summary>Gets the Orleans cluster: its silos, and what the test cluster doesn't wrap.</summary>

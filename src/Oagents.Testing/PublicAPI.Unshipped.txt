@@ -31,6 +31,17 @@ Oagents.Testing.FakeChatClient.RecordsRequests.init -> void
 Oagents.Testing.FakeChatClient.Requests.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.RecordedChatRequest!>!
 Oagents.Testing.FakeChatClient.Script(System.Func<Oagents.Testing.RecordedChatRequest!, bool>! match, params System.Collections.Generic.IEnumerable<Oagents.Testing.ScriptedResponse!>! answers) -> Oagents.Testing.FakeChatClient!
 Oagents.Testing.FakeChatClient.Script(params System.Collections.Generic.IEnumerable<Oagents.Testing.ScriptedResponse!>! answers) -> Oagents.Testing.FakeChatClient!
+Oagents.Testing.JournalCopy
+Oagents.Testing.JournalCopy.<Clone>$() -> Oagents.Testing.JournalCopy!
+Oagents.Testing.JournalCopy.Content.get -> System.ReadOnlyMemory<byte>
+Oagents.Testing.JournalCopy.Content.init -> void
+Oagents.Testing.JournalCopy.Deconstruct(out Orleans.Durable.Journaling.JournalId Id, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Properties, out System.ReadOnlyMemory<byte> Content) -> void
+Oagents.Testing.JournalCopy.Equals(Oagents.Testing.JournalCopy? other) -> bool
+Oagents.Testing.JournalCopy.Id.get -> Orleans.Durable.Journaling.JournalId
+Oagents.Testing.JournalCopy.Id.init -> void
+Oagents.Testing.JournalCopy.JournalCopy(Orleans.Durable.Journaling.JournalId Id, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Properties, System.ReadOnlyMemory<byte> Content) -> void
+Oagents.Testing.JournalCopy.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Oagents.Testing.JournalCopy.Properties.init -> void
 Oagents.Testing.JournalEntry
 Oagents.Testing.JournalEntry.<Clone>$() -> Oagents.Testing.JournalEntry!
 Oagents.Testing.JournalEntry.Change.get -> System.Text.Json.JsonElement
@@ -44,6 +55,12 @@ Oagents.Testing.JournalEntry.State.get -> string!
 Oagents.Testing.JournalEntry.State.init -> void
 Oagents.Testing.JournalEntry.Write.get -> int
 Oagents.Testing.JournalEntry.Write.init -> void
+Oagents.Testing.JournalSet
+Oagents.Testing.JournalSet.Format.get -> string!
+Oagents.Testing.JournalSet.JournalSet(string! format, System.DateTimeOffset? time, System.Collections.Generic.IEnumerable<Oagents.Testing.JournalCopy!>! journals) -> void
+Oagents.Testing.JournalSet.Journals.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.JournalCopy!>!
+Oagents.Testing.JournalSet.Save(string! directory) -> void
+Oagents.Testing.JournalSet.Time.get -> System.DateTimeOffset?
 Oagents.Testing.MetricRecorder
 Oagents.Testing.MetricRecorder.Dispose() -> void
 Oagents.Testing.MetricRecorder.Measurements.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.RecordedMeasurement!>!
@@ -68,6 +85,7 @@ Oagents.Testing.OagentsTestClusterBuilder.ConfigureClient(System.Action<Orleans.
 Oagents.Testing.OagentsTestClusterBuilder.ConfigureOagents(System.Action<Oagents.Hosting.OagentsOptions!>! configure) -> Oagents.Testing.OagentsTestClusterBuilder!
 Oagents.Testing.OagentsTestClusterBuilder.ConfigureSilo(System.Action<Orleans.Hosting.ISiloBuilder!>! configure) -> Oagents.Testing.OagentsTestClusterBuilder!
 Oagents.Testing.OagentsTestClusterBuilder.OagentsTestClusterBuilder() -> void
+Oagents.Testing.OagentsTestClusterBuilder.RecoverJournals(Oagents.Testing.JournalSet! journals) -> Oagents.Testing.OagentsTestClusterBuilder!
 Oagents.Testing.OagentsTestClusterBuilder.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.OagentsTestCluster!>!
 Oagents.Testing.OagentsTestClusterBuilder.UseFakeTime() -> Oagents.Testing.OagentsTestClusterBuilder!
 Oagents.Testing.OagentsTestClusterBuilder.WithSilos(int count) -> Oagents.Testing.OagentsTestClusterBuilder!
@@ -90,6 +108,7 @@ Oagents.Testing.RecordedJournal.Snapshots.get -> System.Collections.Generic.IRea
 Oagents.Testing.RecordedJournal.Writes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Oagents.Testing.RecordedJournals
 Oagents.Testing.RecordedJournals.All.get -> System.Collections.Generic.IReadOnlyList<Oagents.Testing.RecordedJournal!>!
+Oagents.Testing.RecordedJournals.CopyAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Oagents.Testing.JournalSet!>!
 Oagents.Testing.RecordedJournals.Of(Oagents.AgentId agent) -> Oagents.Testing.RecordedJournal!
 Oagents.Testing.RecordedJournals.Of(Orleans.Runtime.GrainId grain) -> Oagents.Testing.RecordedJournal!
 Oagents.Testing.RecordedMeasurement
@@ -106,9 +125,13 @@ Oagents.Testing.RecordedMeasurement.Value.get -> double
 Oagents.Testing.RecordedMeasurement.Value.init -> void
 Oagents.Testing.ScriptedResponse
 const Oagents.Testing.EventTypeSchemas.RecordVariable = "OAGENTS_RECORD_SCHEMAS" -> string!
+const Oagents.Testing.JournalSet.ListFileName = "journals.json" -> string!
 override Oagents.Testing.Delivery.Equals(object? obj) -> bool
 override Oagents.Testing.Delivery.GetHashCode() -> int
 override Oagents.Testing.Delivery.ToString() -> string!
+override Oagents.Testing.JournalCopy.Equals(object? obj) -> bool
+override Oagents.Testing.JournalCopy.GetHashCode() -> int
+override Oagents.Testing.JournalCopy.ToString() -> string!
 override Oagents.Testing.JournalEntry.Equals(object? obj) -> bool
 override Oagents.Testing.JournalEntry.GetHashCode() -> int
 override Oagents.Testing.JournalEntry.ToString() -> string!
@@ -122,8 +145,11 @@ static Oagents.Testing.Delivery.operator !=(Oagents.Testing.Delivery? left, Oage
 static Oagents.Testing.Delivery.operator ==(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
 static Oagents.Testing.EventTypeSchemas.Verify(Oagents.IEventTypes! eventTypes, string! directory, bool? record = null) -> void
 static Oagents.Testing.Eventually.ReadAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! read, System.Func<T, bool>! done, System.TimeSpan? timeout = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+static Oagents.Testing.JournalCopy.operator !=(Oagents.Testing.JournalCopy? left, Oagents.Testing.JournalCopy? right) -> bool
+static Oagents.Testing.JournalCopy.operator ==(Oagents.Testing.JournalCopy? left, Oagents.Testing.JournalCopy? right) -> bool
 static Oagents.Testing.JournalEntry.operator !=(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
 static Oagents.Testing.JournalEntry.operator ==(Oagents.Testing.JournalEntry? left, Oagents.Testing.JournalEntry? right) -> bool
+static Oagents.Testing.JournalSet.Load(string! directory) -> Oagents.Testing.JournalSet!
 static Oagents.Testing.RecordedChatRequest.operator !=(Oagents.Testing.RecordedChatRequest? left, Oagents.Testing.RecordedChatRequest? right) -> bool
 static Oagents.Testing.RecordedChatRequest.operator ==(Oagents.Testing.RecordedChatRequest? left, Oagents.Testing.RecordedChatRequest? right) -> bool
 static Oagents.Testing.RecordedMeasurement.operator !=(Oagents.Testing.RecordedMeasurement? left, Oagents.Testing.RecordedMeasurement? right) -> bool

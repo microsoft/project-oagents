@@ -1,12 +1,13 @@
 # Testing Oagents applications
 
-> **Status:** v0.6 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
+> **Status:** v0.7 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`journals.md`](journals.md) (journals that each release recovers) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
 
 - the events that the agents' inboxes accept, and a wait for the one a test expects;
 - every write of every agent's journal, with the state that each entry changes;
+- copies of every journal, to save in the source tree and recover in a later build's cluster;
 - faults: deliveries withheld, journal writes failed, and silos killed or stopped where an agent is active;
 - durable time, which is the agents' time, on a fake clock that only the test advances;
 - the measurements of Oagents' instruments;
@@ -64,8 +65,8 @@ An event that an agent sends itself, such as a retry of one that its handler fai
 | Member | What it is |
 |---|---|
 | `Writes` | Each write the store appended, as the UTF-8 text that the JSON journal writes. |
-| `Snapshots` | Each snapshot that replaced the journal, the same way. |
-| `Entries` | The entries of the writes: the write each is in, the name of the state it changes, and the change, a JSON array such as `["set", 42]`. `Command` is the change's first element, and `Kind` the kind of a durable messaging record, such as an inbox's `complete`. |
+| `Snapshots` | Each snapshot that replaced the journal, the same way: for a journal that the cluster recovered (below), the first is what it recovered. |
+| `Entries` | The entries of the writes: the write each is in, the name of the state it changes, which the journal's directory gives, in a write or a snapshot, and the change, a JSON array such as `["set", 42]`. `Command` is the change's first element, and `Kind` the kind of a durable messaging record, such as an inbox's `complete`. |
 | `FailNextWrite()` | Fails the journal's next write, as if the store were unavailable. |
 
 A test can see that a handler's state change committed with the event's delivery:
@@ -78,6 +79,27 @@ Assert.Equal(completed.Write, invoiced.Write);
 ```
 
 The store keeps each journal as a silo's volatile journal storage would, in the silos' journal format and with their snapshot thresholds (`VolatileJournalStorageOptions`), so agents recover from it as in production. The entries read Orleans' JSON journal, which is what agents' journals are written in unless an application configures another format: with another, `Writes` and `Snapshots` hold that format's bytes as text, and `Entries` throws a `JsonException`.
+
+## Journals to recover
+
+`Journals.CopyAsync()` copies every journal in the cluster's store, as the store holds it, with its metadata: a `JournalSet`, in one journal format, and with the clock's time if the cluster runs on a fake one. Copy them once the cluster is disposed, which stops its silos as a deployment does, so that each journal holds what its agent writes when it stops: the store outlives the cluster. `Save` writes a set to a directory, with a file for each journal's content, named by the journal's id and a digest of it, `.jsonl` for the JSON journal, which a reviewer can read, and `journals.json`, which lists the journals with their metadata and files; `JournalSet.Load` reads it back. Keep the files' line endings as they are.
+
+`RecoverJournals` starts a cluster with a set in its store, whose agents recover it as they activate, and finish the work it left pending: such as the journals that an earlier build of an application wrote, to check that this build recovers them. With `UseFakeTime`, the clock starts at the set's time, so that the agents recover as if no time had passed: durable messaging measures a delivery's retries, and an inbox the events it remembers, from when they were sent, by that clock. The silos must write the set's journal format, and they keep dead letters, which durable messaging stamps and expires on real time, for a century. A Durable Jobs shard keeps its due times, without the owner and membership version that the stopped cluster recorded, so that the new silos take it over, and wake the agents whose work it holds. `Journals.All` lists every journal that the cluster recovered, and a recovered journal's `Snapshots` start with its recovered content.
+
+```csharp
+var before = await new OagentsTestClusterBuilder().UseFakeTime().StartAsync(cancellationToken);
+await before.Agents.SendAsync(new AgentId("billing", "contoso"), new OrderPlaced("o-1", 42m), cancellationToken);
+// … until the work that the test checks is pending.
+await before.DisposeAsync();
+(await before.Journals.CopyAsync(cancellationToken)).Save(Path.Combine(SourceFolder(), "journals", "1.0"));
+
+// In a later build: recover the journals that 1.0 wrote, and finish their work.
+var journals = JournalSet.Load(Path.Combine(SourceFolder(), "journals", "1.0"));
+await using var after = await new OagentsTestClusterBuilder().UseFakeTime().RecoverJournals(journals).StartAsync(cancellationToken);
+await after.AdvanceTimeAsync(TimeSpan.FromHours(1), cancellationToken);
+```
+
+Oagents' own tests recover the journals that its earlier builds recorded, and those that a later release would write, this way: [journals that each release recovers](journals.md).
 
 ## Faults
 
