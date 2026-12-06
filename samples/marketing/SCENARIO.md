@@ -1,6 +1,6 @@
 # Marketing sample — canonical scenario
 
-> **Stage 1, parts 1 and 2 (PM-02):** the agents on the core runtime, in deterministic mode, which run locally on Aspire behind the sample's API; the acceptance tests run them in-process and on Aspire, in CI. Part 3 adds the UI. Stage 0 (PM-01) wrote this specification, the event contracts and the acceptance harness.
+> **Stage 1 (PM-02):** the agents on the core runtime, in deterministic mode, which run locally on Aspire behind the sample's API and the legacy front end; the acceptance tests run them in-process and on Aspire, in CI. Stage 0 (PM-01) wrote this specification, the event contracts and the acceptance harness.
 
 The marketing sample is the single end-to-end sample used to build and test Oagents vNext ([design plan §14.1](../../docs/vnext/02-design-plan.md)). It grows with every phase, and the golden scenario below is the acceptance test of each phase. **End goal:** the sample runs locally on kind with one command and deploys to AKS with `azd up`.
 
@@ -72,7 +72,7 @@ Planned additions, all prefixed with `com.contoso.marketing.`:
 
 ## Campaign view
 
-`CampaignView` is what the UI shows and what the acceptance tests assert on. The `campaign-board` agent keeps it: a pure fold over the campaign's events (`CampaignView.Start` + `Apply`). The fold is idempotent and ignores stale drafts, so at-least-once delivery cannot change the outcome. The board answers `GetCampaign` (`com.contoso.marketing.campaign-view.requested.v1`), an ask, with the view, or with nothing while it has no request for the campaign. The user's request reaches the board another way than the agents' events do, which can arrive first: the board fails such an event, and the runtime retries it until the request is in. Its status is derived from its content:
+`CampaignView` is what the UI shows and what the acceptance tests assert on. The `campaign-board` agent keeps it: a pure fold over the campaign's events (`CampaignView.Start` + `Apply`). The fold is idempotent and ignores stale drafts, so at-least-once delivery cannot change the outcome. The board answers `GetCampaign` (`com.contoso.marketing.campaign-view.requested.v1`), an ask, with the view, or with nothing while it has no request for the campaign. Each time the view changes, the board publishes it for the UI, as `CampaignViewUpdated` (`com.contoso.marketing.campaign-view.updated.v1`), on an ephemeral topic: best effort, with the whole view, so a UI that misses an update catches up with the next. It's not in the catalog, since it's no event between the cast's agents, and it carries the session of the request that started the campaign, which the API's hub sets to the page's and the relay sends the update's messages to. The user's request reaches the board another way than the agents' events do, which can arrive first: the board fails such an event, and the runtime retries it until the request is in. Its status is derived from its content:
 
 | Status | When |
 |---|---|
@@ -99,7 +99,7 @@ CI runs the scenarios without model keys:
 | `MARKETING_TARGET` | System under test | Available from |
 |---|---|---|
 | `InProcess` (default) | In-process Orleans test cluster of two silos | stage 1 (PM-02) |
-| `Aspire` | The Aspire AppHost: Redis in Docker, two silos and the API | stage 1 (PM-02) |
+| `Aspire` | The Aspire AppHost: Redis and NATS in Docker, two silos and the API | stage 1 (PM-02) |
 | `Kind` | The sample on kind, at `MARKETING_BASE_URL` | stage 5a (PM-06) |
 | `Aks` | The sample on AKS, at `MARKETING_BASE_URL` | stage 5b (PM-07) |
 
@@ -111,7 +111,7 @@ HTTP targets use the sample's API:
 | `GET /api/campaigns/{campaignId}` | `200` with the `CampaignView`, or `404` |
 | `POST /api/campaigns/{campaignId}/approval` with `{ "approved": true }` (stage 2) | `202` |
 
-The end-to-end tests run the golden scenario and its escalation and durability variants. Until the selected target exists, they are reported as skipped with the stage that enables them. A target that can inject faults runs the durability variant. The `InProcess` target kills the silo of the campaign's writer, which is revising the article by then. The `Aspire` target stops one of its two silos, cleanly, as a rolling update does: it can't tell which one hosts the campaign's agents, so the stop may move them, or leave them on the other silo. A target that records the events its agents accept also shows that a run loses and duplicates nothing: each event reaches each of its consumers in the catalog once. The definition tests (scenario files, event catalog and campaign view) always run, and so do the deterministic model's and the agents' own tests. On a target with the API, the API's test checks its answers to what the scenarios don't send: `400` for a brief without text, and `404` for a campaign that it doesn't have. CI runs the end-to-end tests in-process, then the end-to-end and API tests on Aspire.
+The end-to-end tests run the golden scenario and its escalation and durability variants. Until the selected target exists, they are reported as skipped with the stage that enables them. A target that can inject faults runs the durability variant. The `InProcess` target kills the silo of the campaign's writer, which is revising the article by then. The `Aspire` target stops one of its two silos, cleanly, as a rolling update does: it can't tell which one hosts the campaign's agents, so the stop may move them, or leave them on the other silo. A target that records the events its agents accept also shows that a run loses and duplicates nothing: each event reaches each of its consumers in the catalog once. The definition tests (scenario files, event catalog and campaign view) always run, and so do the deterministic model's and the agents' own tests. On a target with the API, the API's test checks its answers to what the scenarios don't send: `400` for a brief without text, and `404` for a campaign that it doesn't have; and the front end's test goes through the API's SignalR hub, as the front end does, and checks that a page sees each step of each scenario's campaign, in order. CI runs the end-to-end tests in-process, then the end-to-end, API and front end tests on Aspire, and builds the front end.
 
 ## Stages
 

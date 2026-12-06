@@ -2,7 +2,7 @@
 
 The canonical end-to-end sample of Oagents vNext. A team of agents turns a campaign brief into an audited article, an image and a social media post. The sample grows with every phase, and its golden scenario is each phase's acceptance test. **End goal:** it runs on kind with one command and deploys to AKS with `azd up`.
 
-**Current stage: 1, part 2 of 3.** The agents run on the core runtime: code-defined and keyed by campaign, with typed events, subscriptions, durable delivery and journaled state. The deterministic mode's model answers them from the scenario files. They run locally on Aspire, behind the sample's API, and the acceptance tests run them in-process and on Aspire. Part 3 adds the UI. The pre-vNext version of the sample is in [`legacy/samples/marketing`](../../legacy/samples/marketing).
+**Current stage: 1.** The agents run on the core runtime: code-defined and keyed by campaign, with typed events, subscriptions, durable delivery and journaled state. The deterministic mode's model answers them from the scenario files. They run locally on Aspire, behind the sample's API and the legacy front end, and the acceptance tests run them in-process and on Aspire. The pre-vNext version of the sample is in [`legacy/samples/marketing`](../../legacy/samples/marketing).
 
 | Path | Contents |
 |---|---|
@@ -12,8 +12,9 @@ The canonical end-to-end sample of Oagents vNext. A team of agents turns a campa
 | [`src/Marketing.Agents`](src/Marketing.Agents) | The agents: writer, auditor, graphic designer, community manager and campaign board |
 | [`src/Marketing.Deterministic`](src/Marketing.Deterministic) | The deterministic mode's model, which answers each agent from the scenario files' scripts |
 | [`src/Marketing.Silo`](src/Marketing.Silo) | An Orleans silo that hosts the agents, with the deterministic mode's model |
-| [`src/Marketing.Api`](src/Marketing.Api) | An Orleans client: the sample's API, which submits briefs and reads campaigns |
-| [`src/Marketing.AppHost`](src/Marketing.AppHost) | The Aspire AppHost: Redis for the cluster's membership and the agents' journals, two silos, and the API |
+| [`src/Marketing.Api`](src/Marketing.Api) | An Orleans client: the sample's API, which submits briefs and reads campaigns, and the front end's SignalR hub, which relays the campaign boards' updates |
+| [`src/Marketing.AppHost`](src/Marketing.AppHost) | The Aspire AppHost: Redis for the cluster's membership and the agents' journals, NATS for the boards' updates, two silos, the API and the front end |
+| [`src/frontend`](src/frontend) | The legacy sample's Next.js front end, kept working until stage 6 brings an AG-UI one |
 | [`src/Marketing.ServiceDefaults`](src/Marketing.ServiceDefaults) | OpenTelemetry for the Aspire dashboard, Orleans' and Oagents' instruments included, and health checks |
 | [`tests/Marketing.AcceptanceTests`](tests/Marketing.AcceptanceTests) | The acceptance harness, with pluggable targets, and the agents' own tests |
 
@@ -31,6 +32,7 @@ flowchart LR
     designer -- image.created --> board[(campaign-board)]
     manager -- social-post.drafted --> board
     writer -- article.escalated --> board
+    board -. campaign-view.updated .-> ui([front end])
 ```
 
 An agent is a class whose handlers subscribe to its events. It asks the model first, then changes its journaled state and publishes its events, which the runtime commits together once the handler returns. The auditor, without its instructions to the model:
@@ -60,11 +62,13 @@ public sealed class AuditorAgent(AgentContext context, IChatClient model) : Agen
 }
 ```
 
-The campaign board folds the events into the campaign's `CampaignView`, and answers `GetCampaign`, an ask, with it. A silo that hosts the agents needs the JSON contracts of their state for its journals, and a chat client:
+The campaign board folds the events into the campaign's `CampaignView`, and answers `GetCampaign`, an ask, with it. Each time the view changes, the board publishes it for the UI, as `CampaignViewUpdated`, on an ephemeral topic: best effort, on NATS, with the session of the request that started the campaign, which every event of the campaign carries. A silo that hosts the agents needs the JSON contracts of their state for its journals, a chat client, and the ephemeral topic's transport:
 
 ```csharp
-silo.UseJsonJournalFormat(MarketingAgentsJsonContext.Default);
-silo.Services.AddSingleton(ScriptedModel.Create());   // the deterministic mode's model, until stage 2 brings real ones
+silo.UseJsonJournalFormat(MarketingAgentsJsonContext.Default)
+    .AddOagents(options => options.AddMarketing())        // the boards' updates go on an ephemeral topic
+    .AddNatsEphemeralTopics(nats => nats.Url = natsUrl);
+silo.Services.AddSingleton(ScriptedModel.Create());       // the deterministic mode's model, until stage 2 brings real ones
 ```
 
 A client submits a brief by publishing `CampaignRequested` on the new campaign's topic, and reads the campaign by asking its board:
@@ -74,6 +78,8 @@ await agents.PublishAsync(new CampaignRequested(campaignId, brief), campaignId);
 var view = await agents.AskAsync<GetCampaign, CampaignView?>(new AgentId(MarketingAgents.CampaignBoard, campaignId), new GetCampaign());
 ```
 
+The front end talks to the API's SignalR hub, `/articlehub`, as it did to the legacy sample's. A page joins its session, a new id for each page load, and each message that it sends is a new campaign's brief, which the hub publishes in the page's session. The API's relay watches the boards' updates, and sends the pages of each update's session the messages for what the view shows that the last update didn't: the writer's revisions, the auditor's findings and approvals, the outcome, the image and the post. An update that's lost shows with the next, but for a revision in between, since a view keeps the latest revision only.
+
 ## Run it
 
 You need the .NET 11 SDK, Docker, and the [Aspire CLI](https://get.aspire.dev) 17. From this directory:
@@ -82,7 +88,9 @@ You need the .NET 11 SDK, Docker, and the [Aspire CLI](https://get.aspire.dev) 1
 aspire run
 ```
 
-Submit the golden scenario's brief, then read the campaign as it goes:
+Open the front end at http://localhost:5302, and send the golden scenario's brief from its chat: *"Launch Contoso Stride, our new running shoe made from recycled ocean plastic, to urban runners."* The writer's revisions, the auditor's findings, the image and the post show in the chat as they happen, and the post with its image under "Social Media posts". The AppHost installs the front end's packages first, with npm, so it needs Node.js 18 or later.
+
+Or submit the brief through the API, then read the campaign as it goes:
 
 ```bash
 curl -X POST http://localhost:5300/api/campaigns -H 'Content-Type: application/json' \
@@ -100,6 +108,6 @@ dotnet test --project samples/marketing/tests/Marketing.AcceptanceTests
 
 The definition tests (scenario files, event catalog and campaign view), the deterministic model's tests and the agents' own tests always run. The end-to-end tests (the golden scenario and its escalation and durability variants) run against the target named by `MARKETING_TARGET`: `InProcess` (the default), `Aspire`, `Kind` or `Aks`. `Kind` and `Aks` also read `MARKETING_BASE_URL`. Until the selected target exists, the scenario tests are reported as skipped, together with the stage that adds the target. See [SCENARIO.md](SCENARIO.md#acceptance-harness) for details.
 
-With `MARKETING_TARGET=Aspire`, the end-to-end tests start the AppHost, as CI does, and go through the API, whose own test checks its answers to a brief without text and to a campaign that it doesn't have. The durability variant stops one of the two silos, cleanly, which may or may not host the campaign's agents: the in-process target's kill is the one that always hits them.
+With `MARKETING_TARGET=Aspire`, the end-to-end tests start the AppHost, without the front end (`Marketing:FrontEnd=false`), as CI does, and go through the API, whose own test checks its answers to a brief without text and to a campaign that it doesn't have. The front end's test goes through the hub, as the front end does, and checks that a page sees each step of each scenario's campaign, in order. The durability variant stops one of the two silos, cleanly, which may or may not host the campaign's agents: the in-process target's kill is the one that always hits them.
 
 The `InProcess` target runs the agents on two silos in the test's process. Its model takes half a second to answer, as a real one takes its time, so the durability variant's kill lands while the campaign is under way: it kills the silo of the campaign's writer while the writer revises, and the campaign completes on the other silo. The target records the events that the agents accept, so each end-to-end test also checks that each event reached each of its consumers once.

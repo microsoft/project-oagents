@@ -8,7 +8,12 @@
 
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <!-- The tests' own agent, which takes the campaign boards' updates. -->
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
     <PackageReference Include="xunit.v3" />
+    <!-- As in the AppHost, whose Aspire.Hosting.Nats needs NATS.Net 2.8.2. -->
+    <PackageReference Include="NATS.Net" VersionOverride="2.8.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -17,6 +22,12 @@
     <ProjectReference Include="..\..\src\Marketing.Agents\Marketing.Agents.csproj" />
     <ProjectReference Include="..\..\src\Marketing.Deterministic\Marketing.Deterministic.csproj" />
     <ProjectReference Include="..\..\..\..\src\Oagents.Testing\Oagents.Testing.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Oagents.Generators\Oagents.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!--
+      The front end's messages, which the API's relay makes of the boards' updates. Under an alias, since the API's Program
+      class is public, as the AppHost's is.
+    -->
+    <ProjectReference Include="..\..\src\Marketing.Api\Marketing.Api.csproj" Aliases="api" />
     <!-- The Aspire target: the AppHost, which starts the silos and the API as they were built. -->
     <ProjectReference Include="..\..\src\Marketing.AppHost\Marketing.AppHost.csproj" />
   </ItemGroup>

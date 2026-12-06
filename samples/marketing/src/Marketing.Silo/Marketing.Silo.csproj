@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <Description>The marketing sample's silo: an Orleans silo that hosts its agents, with its membership and journals in Redis, and the deterministic mode's model.</Description>
+    <Description>The marketing sample's silo: an Orleans silo that hosts its agents, with its membership and journals in Redis, the campaign board's updates on NATS, and the deterministic mode's model.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Oagents.Streams.Nats\Oagents.Streams.Nats.csproj" />
     <ProjectReference Include="..\Marketing.Agents\Marketing.Agents.csproj" />
     <ProjectReference Include="..\Marketing.Deterministic\Marketing.Deterministic.csproj" />
     <ProjectReference Include="..\Marketing.ServiceDefaults\Marketing.ServiceDefaults.csproj" />

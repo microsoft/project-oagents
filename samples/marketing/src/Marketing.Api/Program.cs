@@ -1,3 +1,5 @@
+using Marketing.Agents;
+using Marketing.Api;
 using Marketing.Contracts;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Oagents;
@@ -6,15 +8,37 @@ using Oagents.Hosting;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 
-// Orleans' membership, through which the client finds the silos' gateways, finds Redis by the name that the AppHost gives it.
+// Orleans' membership, through which the client finds the silos' gateways, finds Redis by the name that the AppHost gives it;
+// and the campaign boards' updates come on NATS.
 builder.AddKeyedRedisClient("redis");
-builder.UseOrleansClient(client => client.AddOagents());
+builder.UseOrleansClient(client => client
+    .AddOagents(options => options.AddMarketing())
+    .AddNatsEphemeralTopics(nats => nats.Url = builder.Configuration.GetConnectionString("nats")
+        ?? throw new InvalidOperationException("The API needs NATS' connection string, 'nats', which the AppHost gives it.")));
+
+// The legacy front end's hub, and the relay that brings each page what the agents do with its briefs: the API is healthy
+// once the relay watches.
+builder.Services.AddSignalR();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<CampaignRelay>();
+builder.Services.AddHostedService(services => services.GetRequiredService<CampaignRelay>());
+builder.Services.AddHealthChecks().AddCheck<CampaignRelay>("relay");
+
+// The front end's page connects to the hub from the front end's origin, which the AppHost gives; in development, from any local
+// origin too, such as the front end's own development server's.
+var frontEnd = builder.Configuration["Marketing:FrontEndOrigin"];
+builder.Services.AddCors(cors => cors.AddDefaultPolicy(policy => policy
+    .SetIsOriginAllowed(origin => string.Equals(origin, frontEnd, StringComparison.OrdinalIgnoreCase) || (builder.Environment.IsDevelopment() && IsLocal(origin)))
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
 
 // The API's bodies are in the contracts' JSON, as the agents keep the campaign's view.
 builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.TypeInfoResolverChain.Insert(0, MarketingJsonContext.Default));
 
 var app = builder.Build();
 app.MapDefaultEndpoints();
+app.UseCors();
+app.MapHub<ArticleHub>("/articlehub");
 
 // Submits a campaign's brief: the request goes on the new campaign's topic, to its writer and its board, once the cluster has it.
 app.MapPost("/api/campaigns", async Task<Results<Accepted<SubmittedCampaign>, ValidationProblem>> (
@@ -39,3 +63,5 @@ app.MapGet("/api/campaigns/{campaignId}", async Task<Results<Ok<CampaignView>, N
         : TypedResults.NotFound());
 
 app.Run();
+
+static bool IsLocal(string origin) => Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.IsLoopback;
