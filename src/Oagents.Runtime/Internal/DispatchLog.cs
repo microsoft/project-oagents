@@ -42,4 +42,10 @@ internal static partial class DispatchLog
         Level = LogLevel.Error,
         Message = "Agent {Agent}'s handler of request {RequestId} from {Source} of type {RequestType} didn't return within a deadline after the request gave up on it, as it didn't stop when cancelled: the runtime restarts the agent, which only a restart frees from it.")]
     public static partial void RequestHandlerStuck(ILogger logger, AgentId agent, string requestId, string source, string requestType);
+
+    [LoggerMessage(
+        EventId = 1007,
+        Level = LogLevel.Debug,
+        Message = "Agent {Agent} migrated its state from version {From} to {To}, as it activated: the migration commits with its next journal write.")]
+    public static partial void StateMigrated(ILogger logger, AgentId agent, int from, int to);
 }

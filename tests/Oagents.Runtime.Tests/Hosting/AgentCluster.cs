@@ -129,6 +129,29 @@ public sealed class AgentCluster : IAsyncDisposable
             .SetRetryPolicy("cashier", PaymentTypes.TakenV3, RetryPolicy.None);
     }
 
+    /// <summary>
+    /// Waits until no journal has been written for a second, or <paramref name="quiet"/>: what agents set off, such as
+    /// deliveries, is done.
+    /// </summary>
+    public async Task SettleAsync(CancellationToken cancellationToken, TimeSpan? quiet = null)
+    {
+        var wait = quiet ?? TimeSpan.FromSeconds(1);
+        var started = DateTime.UtcNow;
+        var operations = Operations();
+        var since = DateTime.UtcNow;
+        while (DateTime.UtcNow - since < wait)
+        {
+            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30), "The cluster's journals were still being written after 30 seconds.");
+            await Task.Delay(100, cancellationToken);
+            if (Operations() is var current && current != operations)
+            {
+                (operations, since) = (current, DateTime.UtcNow);
+            }
+        }
+
+        int Operations() => Journals.All.Sum(journal => journal.Writes.Count + journal.Snapshots.Count);
+    }
+
     /// <summary>The routing tables of every process: each silo's, then the client's.</summary>
     internal IReadOnlyList<RoutingTables> RoutingTables =>
         [.. Cluster.Silos.Select(silo => silo.ServiceProvider.GetRequiredService<RoutingTables>()), Client.ServiceProvider.GetRequiredService<RoutingTables>()];

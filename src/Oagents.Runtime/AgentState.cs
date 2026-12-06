@@ -8,8 +8,9 @@ namespace Oagents;
 /// <para>
 /// Get each piece of state once, when the agent is constructed, such as in a field initializer: the runtime recovers state
 /// from the journal when it activates the agent, so it must know every name by then. A name identifies the state in the
-/// journal for as long as the agent exists, so keep it stable. Names that start with <c>orleans.</c> or <c>oagents.</c> are
-/// reserved for the runtime.
+/// journal for as long as the agent exists, so keep it stable: a piece of state whose type changes incompatibly takes a new
+/// name, to which the agent class migrates the old one's state, with the next <see cref="Agent.StateVersion"/>. Names that
+/// start with <c>orleans.</c> or <c>oagents.</c> are reserved for the runtime.
 /// </para>
 /// <para>
 /// Change state only in an event handler, after its asynchronous work and anything else that can throw: the runtime commits

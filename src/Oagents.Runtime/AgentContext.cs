@@ -50,6 +50,12 @@ public sealed class AgentContext
     /// <summary>The most interleaved requests that run at once: those beyond it aren't answered.</summary>
     internal const int MaxInterleavedRequests = 100;
 
+    /// <summary>The name of the state that holds the version of the agent's state: <c>oagents.state.version</c>.</summary>
+    internal const string StateVersionName = "oagents.state.version";
+
+    // After the journal's recovery, at SetupState, and before durable messaging starts, at Activate, which can write it.
+    private const int MigrationStage = GrainLifecycleStage.SetupState + 1;
+
     private readonly AgentRuntime _runtime;
     private readonly IOutbox _outbox;
     private readonly GrainId _grainId;
@@ -57,6 +63,7 @@ public sealed class AgentContext
     private readonly SentEvents _sent;
     private readonly OrderedStreams _ordering;
     private readonly IEphemeralOutbox? _ephemeral;
+    private readonly IDurableValue<int> _stateVersion;
     private readonly IGrainContext _grain;
     private readonly IGrainFactory _grains;
 
@@ -104,6 +111,18 @@ public sealed class AgentContext
 
         // Only with an ephemeral transport: the state journals nothing, but the journal's directory lists it.
         _ephemeral = _runtime.Ephemeral is null ? null : state.GetOrAddState<IEphemeralOutbox>(EphemeralOutbox.StateName);
+
+        // The version of the agent's state, which the agent's class migrates to once the journal is recovered.
+        _stateVersion = state.GetOrAddValue<int>(StateVersionName);
+        grain.ObservableLifecycle.Subscribe(
+            nameof(AgentState),
+            MigrationStage,
+            _ =>
+            {
+                MigrateState();
+                return Task.CompletedTask;
+            },
+            static _ => Task.CompletedTask);
 
         // Registered while the agent is constructed, so that the events and deliveries recovered from the journal find them.
         _outbox.Register(_sent);
@@ -231,6 +250,39 @@ public sealed class AgentContext
         if (State.Changes.Answering)
         {
             throw new InvalidOperationException($"Agent '{Id}' is answering a request, which only reads: the agent's event handlers stage events.");
+        }
+    }
+
+    // As the agent activates, once its journal is recovered: migrates its state to its class's version, which commits with the
+    // agent's next journal write, so that every write of this activation's has the version; or refuses state that a later
+    // version wrote, before anything writes the journal, so that the release that wrote it reads it whole again.
+    private void MigrateState()
+    {
+        if (_grain.GrainInstance is not Agent agent)
+        {
+            return;
+        }
+
+        var version = agent.VersionOfState;
+        if (version < 0)
+        {
+            throw new InvalidOperationException($"Agent '{Id}' has state version {version}: an agent class's StateVersion is 0 or more.");
+        }
+
+        var recovered = _stateVersion.Value;
+        if (recovered > version)
+        {
+            _runtime.Instruments.StateRefused(Id.Type);
+            throw new InvalidOperationException(
+                $"Agent '{Id}' has state of version {recovered}, which a later release wrote, and its class reads version {version}: it runs only where its class reads version {recovered} or later, so its events wait for such a silo.");
+        }
+
+        if (recovered < version)
+        {
+            agent.Migrate(recovered);
+            _stateVersion.Value = version;
+            _runtime.Instruments.StateMigrated(Id.Type, recovered, version);
+            DispatchLog.StateMigrated(Logger, Id, recovered, version);
         }
     }
 

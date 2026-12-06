@@ -5,8 +5,9 @@ namespace Oagents.Runtime.Tests.Journals;
 
 // A small application whose agents the journal compatibility tests run, and whose journals Journals/Recorded keeps: each
 // release of Oagents must recover those, and finish the work they left pending. So change these agents only as an
-// application changes its agents across a deployment: compatibly, keeping their state's names and types. The agents keep in
-// their state everything that the tests check, so that a cluster that recovers their journals can show it.
+// application changes its agents across a deployment: compatibly, keeping their state's names and types, or migrating a
+// piece of state to a new name, with the next state version. The agents keep in their state everything that the tests
+// check, so that a cluster that recovers their journals can show it.
 public static class WarehouseTypes
 {
     public const string OrderReceived = "com.contoso.warehouse.order-received.v1";
@@ -40,9 +41,23 @@ public sealed record ShelfCounted(int Number);
 [EventType(WarehouseTypes.TaskAssigned)]
 public sealed record TaskAssigned(string Task);
 
-/// <summary>An order, as the warehouse keeps it.</summary>
+/// <summary>An order, as the warehouse kept it before version 1 of its state: its items, each as often as it was ordered.</summary>
 [GenerateSerializer, Immutable, Alias("warehouse.order")]
 public sealed record StoredOrder([property: Id(0)] string OrderId, [property: Id(1)] string[] Items, [property: Id(2)] DateTimeOffset ReceivedAt);
+
+/// <summary>An order, as the warehouse keeps it from version 1 of its state: a line for each item, with its quantity.</summary>
+[GenerateSerializer, Immutable, Alias("warehouse.stock-order")]
+public sealed record StockOrder([property: Id(0)] string OrderId, [property: Id(1)] OrderLine[] Lines, [property: Id(2)] DateTimeOffset ReceivedAt)
+{
+    public static StockOrder Of(string orderId, IEnumerable<string> items, DateTimeOffset receivedAt) => new(
+        orderId,
+        [.. items.GroupBy(item => item, StringComparer.Ordinal).Select(item => new OrderLine(item.Key, item.Count())).OrderBy(line => line.Item, StringComparer.Ordinal)],
+        receivedAt);
+}
+
+/// <summary>An item of an order, and how many of it.</summary>
+[GenerateSerializer, Immutable, Alias("warehouse.order-line")]
+public sealed record OrderLine([property: Id(0)] string Item, [property: Id(1)] int Quantity);
 
 [JsonSerializable(typeof(OrderReceived))]
 [JsonSerializable(typeof(OrderPicked))]
@@ -51,6 +66,7 @@ public sealed record StoredOrder([property: Id(0)] string OrderId, [property: Id
 [JsonSerializable(typeof(ShelfCounted))]
 [JsonSerializable(typeof(TaskAssigned))]
 [JsonSerializable(typeof(StoredOrder))]
+[JsonSerializable(typeof(StockOrder))]
 [JsonSerializable(typeof(string))]
 public sealed partial class WarehouseJsonContext : JsonSerializerContext;
 
@@ -62,22 +78,42 @@ public interface IWarehouseProbe : IGrainWithStringKey
 
 /// <summary>
 /// Receives orders: keeps each in every kind of state that agents journal, publishes that it's picked, to the packers and the
-/// order's auditor, and, for an hour later, publishes a reminder to the dispatchers and sends the picker a task.
+/// order's auditor, and, for an hour later, publishes a reminder to the dispatchers and sends the picker a task. Version 1 of
+/// its state keeps each order's items as lines, with their quantities, under a new name, to which it migrates the orders
+/// that earlier releases kept.
 /// </summary>
 [Agent("warehouse")]
 public sealed class WarehouseAgent(AgentContext context) : Agent(context), IHandle<OrderReceived>, IWarehouseProbe
 {
     private readonly IDurableValue<string> _last = context.State.GetOrAddValue<string>("last");
+    private readonly IDurableDictionary<string, StockOrder> _stock = context.State.GetOrAddDictionary<string, StockOrder>("stock-orders");
+
+    // The orders as earlier releases kept them, for as long as journals that they wrote can remain: such as the recorded ones.
     private readonly IDurableDictionary<string, StoredOrder> _orders = context.State.GetOrAddDictionary<string, StoredOrder>("orders");
     private readonly IDurableList<string> _received = context.State.GetOrAddList<string>("received");
     private readonly IDurableQueue<string> _backlog = context.State.GetOrAddQueue<string>("backlog");
     private readonly IDurableSet<string> _items = context.State.GetOrAddSet<string>("items");
     private readonly IDurableLog<string> _history = context.State.GetOrAddLog<string>("history");
 
+    protected override int StateVersion => 1;
+
+    protected override void MigrateState(int version)
+    {
+        if (version < 1 && _orders.Count > 0)
+        {
+            foreach (var (orderId, order) in _orders)
+            {
+                _stock[orderId] = StockOrder.Of(orderId, order.Items, order.ReceivedAt);
+            }
+
+            _orders.Clear();
+        }
+    }
+
     public ValueTask HandleAsync(OrderReceived order, EventContext context)
     {
         _last.Value = order.OrderId;
-        _orders[order.OrderId] = new StoredOrder(order.OrderId, order.Items, Context.Time.GetUtcNow());
+        _stock[order.OrderId] = StockOrder.Of(order.OrderId, order.Items, Context.Time.GetUtcNow());
         _received.Add(order.OrderId);
         _backlog.Enqueue(order.OrderId);
         foreach (var item in order.Items)
@@ -98,7 +134,8 @@ public sealed class WarehouseAgent(AgentContext context) : Agent(context), IHand
     public Task<string[]> GetStateAsync() => Task.FromResult<string[]>(
     [
         $"last {_last.Value}",
-        .. _orders.OrderBy(order => order.Key, StringComparer.Ordinal).Select(order => $"order {order.Key}: {string.Join(", ", order.Value.Items)}"),
+        .. _stock.OrderBy(order => order.Key, StringComparer.Ordinal).Select(order => $"order {order.Key}: {string.Join(", ", order.Value.Lines.Select(line => $"{line.Item} {line.Quantity}"))}"),
+        .. _orders.Select(order => $"unmigrated order {order.Key}"),
         $"received {string.Join(", ", _received)}",
         $"backlog {string.Join(", ", _backlog)}",
         $"items {string.Join(", ", _items.Order(StringComparer.Ordinal))}",

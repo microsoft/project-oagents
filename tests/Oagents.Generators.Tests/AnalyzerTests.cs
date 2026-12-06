@@ -625,6 +625,68 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    public async Task OAG0023_AStateMigrationThatNeverRuns()
+    {
+        var reported = await Analyze("""
+            [Agent("orders")]
+            public sealed class OrdersAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+
+                protected override void MigrateState(int version) { }
+            }
+
+            // Inherited from an abstract base: reported at the agent class.
+            public abstract class LedgerBase(AgentContext context) : Agent(context)
+            {
+                protected override void MigrateState(int version) { }
+            }
+
+            [Agent("ledger")]
+            public sealed class LedgerAgent(AgentContext context) : LedgerBase(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+
+            // Not reported: a class with a version, or whose base has one, and one that doesn't migrate.
+            [Agent("billing")]
+            public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                protected override int StateVersion => 2;
+
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+
+                protected override void MigrateState(int version) { }
+            }
+
+            public abstract class VersionedBase(AgentContext context) : Agent(context)
+            {
+                protected override int StateVersion => 1;
+            }
+
+            [Agent("audit")]
+            public sealed class AuditAgent(AgentContext context) : VersionedBase(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+
+                protected override void MigrateState(int version) { }
+            }
+
+            [Agent("shipping")]
+            public sealed class ShippingAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0023", "MigrateState"), ("OAG0023", "LedgerAgent")], Generation.At(reported));
+        Assert.All(reported, diagnostic => Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity));
+        Assert.Equal(
+            "'Contoso.Tests.OrdersAgent.MigrateState(int)' never migrates the state of agent class 'Contoso.Tests.OrdersAgent', which keeps version 0 of its state: override StateVersion with the version that the migration migrates to",
+            reported[0].GetMessage());
+    }
+
+    [Fact]
     public async Task AttributesThatTakeArraysDontStopTheAnalyzers()
     {
         var compilation = Compile("""

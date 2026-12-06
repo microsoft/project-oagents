@@ -7,7 +7,8 @@ namespace Oagents.Generators;
 /// <summary>
 /// Checks agent classes: that they name their agent type (OAG0012, OAG0013), that their handlers are handlers (OAG0014),
 /// that they can handle the events they subscribe to (OAG0015), that they keep their durable state where the runtime
-/// sees its changes (OAG0016), and that their <c>[Interleave]</c>s interleave requests (OAG0019).
+/// sees its changes (OAG0016), that their <c>[Interleave]</c>s interleave requests (OAG0019), and that their state
+/// migrations run (OAG0023).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AgentsAnalyzer : DiagnosticAnalyzer
@@ -35,6 +36,7 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
         Descriptors.SubscriptionWithoutHandler,
         Descriptors.DurableStateFromServices,
         Descriptors.UnregisteredInterleave,
+        Descriptors.MigrationThatNeverRuns,
     ];
 
     /// <inheritdoc />
@@ -118,6 +120,29 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
         if (agentAttribute is not null)
         {
             AnalyzeSubscriptions(context, oagents, type, subscribe);
+            AnalyzeMigration(context, oagents, type);
+        }
+    }
+
+    // A migration that an agent class overrides, or inherits, runs only for a state version above 0, which the class or one of
+    // its bases says by overriding StateVersion.
+    private static void AnalyzeMigration(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol type)
+    {
+        IMethodSymbol? migration = null;
+        for (var current = type; current is not null && !oagents.IsAgentBase(current); current = current.BaseType)
+        {
+            if (current.GetMembers("StateVersion").OfType<IPropertySymbol>().Any(property => property.IsOverride))
+            {
+                return;
+            }
+
+            migration ??= current.GetMembers("MigrateState").OfType<IMethodSymbol>().FirstOrDefault(method => method is { IsOverride: true, Parameters.Length: 1 });
+        }
+
+        if (migration is not null)
+        {
+            var location = SymbolEqualityComparer.Default.Equals(migration.ContainingType, type) ? migration.Locations.FirstOrDefault() : type.Locations.FirstOrDefault();
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.MigrationThatNeverRuns, location, Names.Display(migration), Names.Display(type)));
         }
     }
 
