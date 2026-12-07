@@ -1,0 +1,65 @@
+#nullable enable
+Oagents.Expressions.BoundVariables
+Oagents.Expressions.BoundVariables.Variables.get -> Oagents.Expressions.ExpressionVariables!
+Oagents.Expressions.CelExpressionEvaluator
+Oagents.Expressions.CelExpressionEvaluator.Bind(Oagents.Expressions.ExpressionVariables! variables, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>! values) -> Oagents.Expressions.BoundVariables!
+Oagents.Expressions.CelExpressionEvaluator.CelExpressionEvaluator() -> void
+Oagents.Expressions.CelExpressionEvaluator.Compile(string! expression, Oagents.Expressions.ExpressionVariables! variables) -> Oagents.Expressions.CompiledExpression!
+Oagents.Expressions.CelExpressionEvaluator.Evaluate(Oagents.Expressions.CompiledExpression! expression, Oagents.Expressions.BoundVariables! variables, Oagents.Expressions.ExpressionLimits? limits = null) -> Oagents.Expressions.ExpressionResult!
+Oagents.Expressions.CompiledExpression
+Oagents.Expressions.CompiledExpression.Errors.get -> System.Collections.Generic.IReadOnlyList<Oagents.Expressions.ExpressionError!>!
+Oagents.Expressions.CompiledExpression.Expression.get -> string!
+Oagents.Expressions.CompiledExpression.ResultType.get -> string?
+Oagents.Expressions.CompiledExpression.Succeeded.get -> bool
+Oagents.Expressions.CompiledExpression.Variables.get -> Oagents.Expressions.ExpressionVariables!
+Oagents.Expressions.ExpressionError
+Oagents.Expressions.ExpressionError.<Clone>$() -> Oagents.Expressions.ExpressionError!
+Oagents.Expressions.ExpressionError.Column.get -> int?
+Oagents.Expressions.ExpressionError.Column.init -> void
+Oagents.Expressions.ExpressionError.Deconstruct(out string! Message, out int? Line, out int? Column) -> void
+Oagents.Expressions.ExpressionError.Equals(Oagents.Expressions.ExpressionError? other) -> bool
+Oagents.Expressions.ExpressionError.ExpressionError(string! Message, int? Line, int? Column) -> void
+Oagents.Expressions.ExpressionError.Line.get -> int?
+Oagents.Expressions.ExpressionError.Line.init -> void
+Oagents.Expressions.ExpressionError.Message.get -> string!
+Oagents.Expressions.ExpressionError.Message.init -> void
+Oagents.Expressions.ExpressionLimits
+Oagents.Expressions.ExpressionLimits.<Clone>$() -> Oagents.Expressions.ExpressionLimits!
+Oagents.Expressions.ExpressionLimits.Equals(Oagents.Expressions.ExpressionLimits? other) -> bool
+Oagents.Expressions.ExpressionLimits.ExpressionLimits() -> void
+Oagents.Expressions.ExpressionLimits.MaxIterations.get -> long
+Oagents.Expressions.ExpressionLimits.MaxIterations.init -> void
+Oagents.Expressions.ExpressionLimits.Timeout.get -> System.TimeSpan
+Oagents.Expressions.ExpressionLimits.Timeout.init -> void
+Oagents.Expressions.ExpressionOutcome
+Oagents.Expressions.ExpressionOutcome.DeadlineExceeded = 3 -> Oagents.Expressions.ExpressionOutcome
+Oagents.Expressions.ExpressionOutcome.Error = 1 -> Oagents.Expressions.ExpressionOutcome
+Oagents.Expressions.ExpressionOutcome.IterationBudgetExceeded = 2 -> Oagents.Expressions.ExpressionOutcome
+Oagents.Expressions.ExpressionOutcome.Value = 0 -> Oagents.Expressions.ExpressionOutcome
+Oagents.Expressions.ExpressionResult
+Oagents.Expressions.ExpressionResult.Error.get -> string?
+Oagents.Expressions.ExpressionResult.IsTrue.get -> bool
+Oagents.Expressions.ExpressionResult.Outcome.get -> Oagents.Expressions.ExpressionOutcome
+Oagents.Expressions.ExpressionResult.Succeeded.get -> bool
+Oagents.Expressions.ExpressionResult.ToJson() -> System.Text.Json.Nodes.JsonNode?
+Oagents.Expressions.ExpressionVariables
+Oagents.Expressions.ExpressionVariables.ExpressionVariables(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, System.Text.Json.JsonElement>>! schemas) -> void
+Oagents.Expressions.ExpressionVariables.Schemas.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>!
+Oagents.Expressions.IExpressionEvaluator
+Oagents.Expressions.IExpressionEvaluator.Bind(Oagents.Expressions.ExpressionVariables! variables, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>! values) -> Oagents.Expressions.BoundVariables!
+Oagents.Expressions.IExpressionEvaluator.Compile(string! expression, Oagents.Expressions.ExpressionVariables! variables) -> Oagents.Expressions.CompiledExpression!
+Oagents.Expressions.IExpressionEvaluator.Evaluate(Oagents.Expressions.CompiledExpression! expression, Oagents.Expressions.BoundVariables! variables, Oagents.Expressions.ExpressionLimits? limits = null) -> Oagents.Expressions.ExpressionResult!
+override Oagents.Expressions.CompiledExpression.ToString() -> string!
+override Oagents.Expressions.ExpressionError.Equals(object? obj) -> bool
+override Oagents.Expressions.ExpressionError.GetHashCode() -> int
+override Oagents.Expressions.ExpressionError.ToString() -> string!
+override Oagents.Expressions.ExpressionLimits.Equals(object? obj) -> bool
+override Oagents.Expressions.ExpressionLimits.GetHashCode() -> int
+override Oagents.Expressions.ExpressionLimits.ToString() -> string!
+override Oagents.Expressions.ExpressionResult.ToString() -> string!
+static Oagents.Expressions.ExpressionError.operator !=(Oagents.Expressions.ExpressionError? left, Oagents.Expressions.ExpressionError? right) -> bool
+static Oagents.Expressions.ExpressionError.operator ==(Oagents.Expressions.ExpressionError? left, Oagents.Expressions.ExpressionError? right) -> bool
+static Oagents.Expressions.ExpressionLimits.Default.get -> Oagents.Expressions.ExpressionLimits!
+static Oagents.Expressions.ExpressionLimits.operator !=(Oagents.Expressions.ExpressionLimits? left, Oagents.Expressions.ExpressionLimits? right) -> bool
+static Oagents.Expressions.ExpressionLimits.operator ==(Oagents.Expressions.ExpressionLimits? left, Oagents.Expressions.ExpressionLimits? right) -> bool
+static Oagents.Expressions.ExpressionVariables.None.get -> Oagents.Expressions.ExpressionVariables!

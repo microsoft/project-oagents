@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- Reads spike S6's corpus, which is YAML. -->
+    <PackageReference Include="YamlDotNet" />
+    <!--
+      cel-spec's conformance suite: Grpc.Tools compiles the protos of its test files and test messages, and Celly's
+      protobuf support reads its values, which are protobuf messages, in the environment that the evaluator builds.
+    -->
+    <PackageReference Include="Celly.Protobuf" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Oagents.Expressions\Oagents.Expressions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Spike S6's corpus: the expressions that Oagents needs, each with examples of its inputs and results. -->
+    <None Include="..\..\spikes\S6-Expressions\Corpus\cases.yaml" Link="Corpus\cases.yaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- cel-spec's conformance suite, which Conformance/vendor.sh vendors; cel.expr's own messages come compiled in Celly.Protobuf. -->
+    <Protobuf Include="Conformance\cel-spec\proto\cel\expr\conformance\test\simple.proto" ProtoRoot="Conformance\cel-spec\proto" GrpcServices="None" />
+    <Protobuf Include="Conformance\cel-spec\proto\cel\expr\conformance\proto2\test_all_types.proto" ProtoRoot="Conformance\cel-spec\proto" GrpcServices="None" />
+    <Protobuf Include="Conformance\cel-spec\proto\cel\expr\conformance\proto2\test_all_types_extensions.proto" ProtoRoot="Conformance\cel-spec\proto" GrpcServices="None" />
+    <Protobuf Include="Conformance\cel-spec\proto\cel\expr\conformance\proto3\test_all_types.proto" ProtoRoot="Conformance\cel-spec\proto" GrpcServices="None" />
+    <None Include="Conformance\cel-spec\testdata\*.binpb" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Conformance\cel-spec\VENDORED.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

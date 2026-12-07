@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>CEL expressions for Oagents' conditions, rules, policies, filters and mappings: compiled against variables that JSON Schemas declare, and evaluated within an iteration budget and a deadline, on Celly.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The CEL engine (ADR-0006), pinned in Directory.Packages.props; the conformance tests run cel-spec's suite against it. -->
+    <PackageReference Include="Celly" />
+    <!-- The public API is declared in PublicAPI.*.txt, so that every change to it shows up in review. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The conformance tests run cel-spec's suite in the environment that the evaluator builds, with protobuf's types. -->
+    <InternalsVisibleTo Include="Oagents.Expressions.Tests" />
+  </ItemGroup>
+
+</Project>

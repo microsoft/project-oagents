@@ -83,11 +83,20 @@
 
   <ItemGroup Label="Expressions">
     <!-- The expression languages that spike S6 compares: CEL in three .NET implementations, and Power Fx, which MAF's declarative workflows use. -->
+    <!-- Celly is Oagents.Expressions' CEL engine (ADR-0006): pinned, and run against cel-spec's conformance suite at the commit it reports (CellyInfo.SpecCommit). -->
     <PackageVersion Include="Celly" Version="1.2.1" />
     <PackageVersion Include="Cel.NET" Version="2.3.1" />
     <PackageVersion Include="Cel" Version="0.3.3" />
     <PackageVersion Include="Microsoft.PowerFx.Interpreter" Version="1.8.1" />
     <PackageVersion Include="Microsoft.PowerFx.Json" Version="1.8.1" />
+    <!--
+      cel-spec's conformance suite, which Oagents.Expressions' tests run: its files are protobuf messages, described by
+      cel-spec's protos, which Grpc.Tools compiles; and its values protobuf messages too, which Celly's protobuf support reads.
+      Pinning Google.Protobuf pins it for every project, as transitive packages are: at the version that Aspire's packages need.
+    -->
+    <PackageVersion Include="Celly.Protobuf" Version="1.2.1" />
+    <PackageVersion Include="Google.Protobuf" Version="3.36.1" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">
