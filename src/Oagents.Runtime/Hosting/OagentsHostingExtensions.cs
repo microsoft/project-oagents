@@ -66,6 +66,11 @@ public static class OagentsHostingExtensions
         builder.Services.AddStateMachine<IEphemeralOutbox, EphemeralOutbox>();
         builder.Services.TryAddSingleton<EphemeralPublisher>();
         builder.Services.AddHostedService(static services => services.GetRequiredService<EphemeralPublisher>());
+
+        // The time zones of the schedules that agent types declare, which the silo's agents work out their occurrences in: as
+        // it starts, so that a silo whose image lacks one doesn't.
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<OagentsOptions>, DeclaredScheduleZones>());
+        builder.Services.AddOptions<OagentsOptions>().ValidateOnStart();
         AddShared(builder.Services, configure);
         return builder;
     }

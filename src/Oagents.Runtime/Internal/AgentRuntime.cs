@@ -45,6 +45,7 @@ internal sealed class AgentRuntime
         Requests = new RequestTypeMap(value.RequestTypes, EventTypes, value.TopicOf);
         Upcasters = new UpcasterMap(value.Upcasters, EventTypes, Requests);
         States = new StateDeclarationMap(value.States);
+        Schedules = new ScheduleDeclarationMap(value.Schedules);
         Registry = new EventTypeRegistry(EventTypes, Requests);
         Routing = routing;
         Resolver = resolver;
@@ -73,6 +74,9 @@ internal sealed class AgentRuntime
 
     /// <summary>The registered pieces of agent types' state, whose schemas a silo's <see cref="IAgentStates"/> has.</summary>
     public StateDeclarationMap States { get; }
+
+    /// <summary>The schedules that agent types declare, which every agent of the type keeps.</summary>
+    public ScheduleDeclarationMap Schedules { get; }
 
     /// <summary>The process's routing table, which publishing reads, and calls no grain.</summary>
     public RoutingTables Routing { get; }

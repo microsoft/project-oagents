@@ -605,6 +605,94 @@ public sealed class DiagnosticTests
         Assert.Empty(generated.Errors);
     }
 
+    [Fact]
+    public void OAG0025_AScheduleOnAClassThatIsntAnAgentClass()
+    {
+        var generated = Generate("""
+            [Schedule("digest", "@daily")]
+            public sealed class NotAnAgent;
+
+            [Agent("unnamed")]
+            [Schedule("digest", "@daily")]
+            public abstract class AbstractAgent(AgentContext context) : Agent(context);
+
+            [Schedule("digest", "@daily")]
+            [Schedule("audit", "@weekly")]
+            public sealed class Unnamed(AgentContext context) : Agent(context);
+
+            [Schedule("digest", "@daily")]
+            public sealed record Digest;
+
+            // Declares its schedule: an agent class.
+            [Agent("digest")]
+            [Schedule("digest", "@daily")]
+            public sealed class DigestAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal(
+            [
+                ("OAG0025", "Schedule(\"digest\", \"@daily\")"),
+                ("OAG0025", "Schedule(\"digest\", \"@daily\")"),
+                ("OAG0025", "Schedule(\"digest\", \"@daily\")"),
+                ("OAG0025", "Schedule(\"audit\", \"@weekly\")"),
+                ("OAG0025", "Schedule(\"digest\", \"@daily\")"),
+            ],
+            generated.Diagnostics);
+        Assert.All(generated.Result.Diagnostics, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
+        Assert.Equal(
+            "[Schedule] on 'Contoso.Tests.NotAnAgent' declares nothing: put it on a class that derives from Agent, has [Agent], and isn't abstract",
+            generated.Result.Diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains("options.AddSchedule(\"digest\", \"digest\", \"@daily\");", generated.Source, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(generated.Source!, "options.AddSchedule"));
+        Assert.Empty(generated.Errors);
+    }
+
+    [Fact]
+    public void OAG0026_AScheduleNameDeclaredMoreThanOnce()
+    {
+        var generated = Generate("""
+            [Agent("digest")]
+            [Schedule("digest", "@daily")]
+            [Schedule("digest", "0 9 * * *")]
+            [Schedule("audit", "@weekly")]
+            public sealed partial class DigestAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => default;
+            }
+
+            // Twice alike, in another declaration of the class.
+            [Schedule("audit", "@weekly")]
+            public sealed partial class DigestAgent;
+
+            // Another agent type's of the name is its own.
+            [Agent("newsletter")]
+            [Schedule("digest", "@daily")]
+            public sealed class NewsletterAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal(
+            [
+                ("OAG0026", "Schedule(\"digest\", \"@daily\")"),
+                ("OAG0026", "Schedule(\"digest\", \"0 9 * * *\")"),
+                ("OAG0026", "Schedule(\"audit\", \"@weekly\")"),
+                ("OAG0026", "Schedule(\"audit\", \"@weekly\")"),
+            ],
+            generated.Diagnostics);
+        Assert.All(generated.Result.Diagnostics, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
+        Assert.Equal(
+            "Agent type 'digest' declares schedule 'digest' more than once, so none of them is registered: an agent's schedules have a name each",
+            generated.Result.Diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains("options.AddSchedule(\"newsletter\", \"digest\", \"@daily\");", generated.Source, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(generated.Source!, "options.AddSchedule"));
+        Assert.Empty(generated.Errors);
+    }
+
     private static Generated Generate(string declarations) =>
         Generation.Run(Generation.Compile("Contoso.Tests", $"""
             {Usings}

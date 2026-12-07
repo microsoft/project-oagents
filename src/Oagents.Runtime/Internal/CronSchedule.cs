@@ -22,6 +22,9 @@ namespace Oagents.Runtime;
 /// </remarks>
 internal sealed class CronSchedule
 {
+    // How many seeds Check tries for an expression with H: each of a field's values, a month's say, comes up in many of them.
+    private const int CheckedSeeds = 256;
+
     private readonly CronExpression _expression;
 
     private CronSchedule(CronExpression expression, TimeZoneInfo zone)
@@ -43,7 +46,37 @@ internal sealed class CronSchedule
     public static CronSchedule Parse(string expression, string? timeZone, AgentId agent, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
-        var zone = ZoneOf(timeZone);
+        return Parse(expression, ZoneOf(timeZone), SeedOf(agent, name));
+    }
+
+    /// <summary>
+    /// Checks a cron expression, as an agent type declares it: that it's one, and that it occurs for every agent, whatever
+    /// values <c>H</c> stands for.
+    /// </summary>
+    /// <param name="expression">The cron expression.</param>
+    /// <exception cref="ArgumentException">The expression isn't one, or never occurs, for any agent or for some.</exception>
+    public static void Check(string expression)
+    {
+        // Whether it's one, and occurs, is the same in every time zone; but H stands for values of each agent's own, so an
+        // expression such as 0 0 31 H * occurs only for the agents whose month has a 31st day. Enough seeds come across each.
+        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        var seeds = expression.Contains('H', StringComparison.Ordinal) ? CheckedSeeds : 1;
+        var never = Enumerable.Range(0, seeds).Count(seed => Parse(expression, TimeZoneInfo.Utc, seed).NextAfter(DateTimeOffset.UnixEpoch) is null);
+        if (never == seeds)
+        {
+            throw new ArgumentException($"Cron expression '{expression}' never occurs.", nameof(expression));
+        }
+
+        if (never > 0)
+        {
+            throw new ArgumentException(
+                $"Cron expression '{expression}' never occurs for some agents: H stands for values of each agent's own, with some of which it never occurs, such as a month without its day.",
+                nameof(expression));
+        }
+    }
+
+    private static CronSchedule Parse(string expression, TimeZoneInfo zone, int seed)
+    {
         var trimmed = expression.Trim();
         try
         {
@@ -61,7 +94,7 @@ internal sealed class CronSchedule
                     nameof(expression)),
             };
 
-            return new CronSchedule(CronExpression.Parse(trimmed, format, SeedOf(agent, name)), zone);
+            return new CronSchedule(CronExpression.Parse(trimmed, format, seed), zone);
         }
         catch (CronFormatException exception)
         {

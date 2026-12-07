@@ -158,14 +158,23 @@ public sealed class AgentContext
             });
 
         // What the inbox dead-lettered of the schedules' messages as it started, which a wake-up that it held among them would
-        // leave the schedules without: written at once, so that the next wake-up is durable.
+        // leave the schedules without; then the schedules that the agent's class declares: written at once, so that the next
+        // wake-up is durable.
         var diagnostics = services.GetRequiredService<IMessagingDiagnostics>();
         grain.ObservableLifecycle.Subscribe(
             nameof(ScheduleTable),
             ScheduleStage,
             async cancellationToken =>
             {
-                if (_schedules.Reconcile(diagnostics.InboxDeadLetters))
+                var declared = _runtime.Schedules.Of(Id.Type);
+                if (declared.Count > 0)
+                {
+                    CheckHandlesSchedules(declared: true);
+                }
+
+                var changed = _schedules.Reconcile(diagnostics.InboxDeadLetters);
+                changed |= _schedules.Declare(declared);
+                if (changed)
                 {
                     await state.WriteStateAsync(cancellationToken);
                 }
@@ -190,7 +199,8 @@ public sealed class AgentContext
 
     /// <summary>
     /// Gets the agent's schedules: named times, once or at each occurrence of a cron expression, at which the runtime sends the
-    /// agent a <see cref="ScheduleTriggered"/> event, and which it can change or cancel until they trigger.
+    /// agent a <see cref="ScheduleTriggered"/> event, and which it can change or cancel until they trigger; and those that its
+    /// class declares (<see cref="ScheduleAttribute"/>), which it keeps as declared.
     /// </summary>
     public AgentSchedules Schedules { get; }
 
@@ -287,8 +297,9 @@ public sealed class AgentContext
     /// Throws unless the agent class handles the event of its schedules' occurrences, <see cref="ScheduleTriggered"/>, or every
     /// event: its occurrences would otherwise be dead-lettered.
     /// </summary>
+    /// <param name="declared">Whether the schedules are those that the agent's class declares, which it sets as it activates.</param>
     /// <exception cref="InvalidOperationException">The agent class doesn't handle <see cref="ScheduleTriggered"/>.</exception>
-    internal void CheckHandlesSchedules()
+    internal void CheckHandlesSchedules(bool declared = false)
     {
         var agent = _grain.GrainInstance;
         if (agent is IHandle<AgentEvent>
@@ -297,9 +308,10 @@ public sealed class AgentContext
             return;
         }
 
+        var schedules = declared ? "the schedules that its class declares" : "schedules";
         throw new InvalidOperationException(agent is IHandle<ScheduleTriggered>
-            ? $"Agent '{Id}' can't have schedules: event type '{ScheduleTriggered.TypeName}', which its class handles, isn't registered where it runs. The Oagents source generator registers it in an assembly whose agents handle it; or register it in code, with OagentsEventsJsonContext's contract."
-            : $"Agent '{Id}' can't have schedules: its class doesn't handle their occurrences' event, '{ScheduleTriggered.TypeName}'. Implement IHandle<ScheduleTriggered>.");
+            ? $"Agent '{Id}' can't have {schedules}: event type '{ScheduleTriggered.TypeName}', which its class handles, isn't registered where it runs. The Oagents source generator registers it in an assembly whose agents handle it; or register it in code, with OagentsEventsJsonContext's contract."
+            : $"Agent '{Id}' can't have {schedules}: its class doesn't handle their occurrences' event, '{ScheduleTriggered.TypeName}'. Implement IHandle<ScheduleTriggered>.");
     }
 
     /// <summary>Throws in a request handler's flow, which only reads.</summary>

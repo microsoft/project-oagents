@@ -80,20 +80,22 @@ public sealed class JournalCompatibilityTests(ThisBuildsJournals journals) : ICl
     [Fact]
     public async Task AWakeUpThatTheInboxDeadLetteredIsSentAgainAsItsAgentActivates()
     {
-        // The clock's wake-up, dead-lettered as an inbox does a message whose attempts activations interrupted for six hours.
+        // The clock's wake-ups, dead-lettered as an inbox does messages whose attempts activations interrupted for six hours.
         var json = journals.Of("json");
-        var deadLettered = new JournalSet(json.Format, json.Time, json.Journals.Select(journal => journal.Id.Value == "oagents.agent.clock/c-1" ? WithItsWakeUpDeadLettered(journal) : journal));
+        var deadLettered = new JournalSet(json.Format, json.Time, json.Journals.Select(journal => journal.Id.Value == "oagents.agent.clock/c-1" ? WithItsWakeUpsDeadLettered(journal) : journal));
         await using var cluster = await WarehouseScenario.StartAsync("json", snapshots: false, deadLettered, CancellationToken);
 
-        // Its schedules go on as if it hadn't been.
+        // Its schedules go on as if they hadn't been.
         await WarehouseScenario.FinishAndCheckAsync(cluster, deadLettered, CancellationToken);
         Assert.Contains(
             await cluster.Test.DeadLetters.GetAsync(new AgentId("clock", "c-1"), CancellationToken),
             letter => letter.Reason == "The activation stopped without recording the outcome of an attempt.");
     }
 
-    // The journal, with a line that dead-letters the wake-up that its inbox holds, which it accepted and hasn't completed.
-    private static JournalCopy WithItsWakeUpDeadLettered(JournalCopy journal)
+    // The journal, with lines that dead-letter the wake-ups that its inbox holds, which it accepted and hasn't completed: the
+    // census's, which the clock sent as it activated, before its handler set the stocktake, and the stocktake's next. With
+    // neither, only the one that the clock sends again as it activates wakes it.
+    private static JournalCopy WithItsWakeUpsDeadLettered(JournalCopy journal)
     {
         var lines = JournalShapes.Lines(journal);
         var entries = lines.Select(line => JsonNode.Parse(line)!.AsArray()).ToList();
@@ -103,27 +105,33 @@ public sealed class JournalCompatibilityTests(ThisBuildsJournals journals) : ICl
             .GetValue<int>();
         var records = entries.Where(entry => entry[0]!.GetValue<int>() == inbox).Select(entry => entry[1]![1]!.AsObject()).ToList();
         var completed = records.Where(record => (string?)record["kind"] == "complete").Select(record => (string?)record["MessageId"]).ToHashSet();
-        var wakeUp = Assert.Single(records, record => (string?)record["kind"] == "accept" && (string?)record["Message"]!["Envelope"]!["Subject"] == "oagents-schedule" && !completed.Contains((string?)record["Message"]!["Envelope"]!["MessageId"]));
-        var message = wakeUp["Message"]!;
-        var deadLetter = new JsonArray(
-            inbox,
-            new JsonArray(
-                "set",
-                new JsonObject
-                {
-                    ["kind"] = "complete",
-                    ["MessageId"] = message["Envelope"]!["MessageId"]!.DeepClone(),
-                    ["SentAt"] = message["SentAt"]!.DeepClone(),
-                    ["DeadLetter"] = new JsonObject
+        var wakeUps = records
+            .Where(record => (string?)record["kind"] == "accept" && (string?)record["Message"]!["Envelope"]!["Subject"] == "oagents-schedule" && !completed.Contains((string?)record["Message"]!["Envelope"]!["MessageId"]))
+            .ToList();
+        Assert.Equal(2, wakeUps.Count);
+        var deadLetters = wakeUps.Select(wakeUp =>
+        {
+            var message = wakeUp["Message"]!;
+            return new JsonArray(
+                inbox,
+                new JsonArray(
+                    "set",
+                    new JsonObject
                     {
-                        ["Message"] = message.DeepClone(),
-                        ["DeadLetteredAt"] = message["SentAt"]!.DeepClone(),
-                        ["Reason"] = "The activation stopped without recording the outcome of an attempt.",
-                        ["AttemptCount"] = 12,
-                    },
-                    ["Rejection"] = null,
-                }));
-        return journal with { Content = Encoding.UTF8.GetBytes(string.Concat([.. lines.Select(line => line + "\n"), deadLetter.ToJsonString() + "\n"])) };
+                        ["kind"] = "complete",
+                        ["MessageId"] = message["Envelope"]!["MessageId"]!.DeepClone(),
+                        ["SentAt"] = message["SentAt"]!.DeepClone(),
+                        ["DeadLetter"] = new JsonObject
+                        {
+                            ["Message"] = message.DeepClone(),
+                            ["DeadLetteredAt"] = message["SentAt"]!.DeepClone(),
+                            ["Reason"] = "The activation stopped without recording the outcome of an attempt.",
+                            ["AttemptCount"] = 12,
+                        },
+                        ["Rejection"] = null,
+                    })).ToJsonString() + "\n";
+        });
+        return journal with { Content = Encoding.UTF8.GetBytes(string.Concat([.. lines.Select(line => line + "\n"), .. deadLetters])) };
     }
 
     [Fact]

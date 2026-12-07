@@ -1,14 +1,15 @@
 # Schedules, deadlines and wake-ups
 
-> **Status:** v0.1 · **Date:** 2026-12-07 · agents' schedules, one-shot and cron, in time zones and across daylight saving time, journaled with the agent's state and chained by one wake-up per agent, which trigger once due, survive restarts, and can be replaced or cancelled until the agent handles them (P1-09, part 1)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.7 (time, schedules and budgets) · [`testing.md`](testing.md) (fake time) · [`journals.md`](journals.md) (what each release recovers) · [`event-types.md`](event-types.md) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-09)
+> **Status:** v0.2 · **Date:** 2026-12-07 · agents' schedules, one-shot and cron, in time zones and across daylight saving time, journaled with the agent's state and chained by one wake-up per agent, which trigger once due, survive restarts, and can be replaced or cancelled until the agent handles them (P1-09, part 1); v0.2 adds the schedules that agent classes declare, which every agent of the class keeps from its first activation, as the release that it runs declares them (P1-09, part 2)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.7 (time, schedules and budgets) · [`testing.md`](testing.md) (fake time) · [`journals.md`](journals.md) (what each release recovers) · [`event-types.md`](event-types.md) · [`diagnostics.md`](diagnostics.md) (OAG0025–OAG0029) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-09)
 
-Agents that act on their own act at times: they follow up on a post a day later, escalate a request that no one answered, write a digest every weekday morning. Oagents gives them two ways to:
+Agents that act on their own act at times: they follow up on a post a day later, escalate a request that no one answered, write a digest every weekday morning. Oagents gives them three ways to:
 
 - `AgentContext.Schedule(event, at)`: an event that the agent sends itself, for a time, which it handles then. Once its handler commits, it's on its way, and nothing changes or cancels it.
 - `AgentContext.Schedules`: named schedules, which trigger once, at a time, or at each occurrence of a cron expression, in a time zone. The runtime sends the agent a `ScheduleTriggered` event as each triggers, and the agent can replace or cancel a schedule until it handles that event.
+- `[Schedule]` on an agent class: a cron schedule that every agent of the class keeps, from its first activation, as the class declares it ([declaring schedules](#declaring-schedules)).
 
-Both are journaled with the agent's state, so they survive restarts, deployments and crashes, and both run on the agent's clock, `AgentContext.Time`, which a test advances ([testing](#testing-schedules)).
+All are journaled with the agent's state, so they survive restarts, deployments and crashes, and all run on the agent's clock, `AgentContext.Time`, which a test advances ([testing](#testing-schedules)).
 
 ## Setting a schedule
 
@@ -56,8 +57,36 @@ public sealed class CommunityManagerAgent(AgentContext context)
 - **Replacing.** Setting a name again replaces its schedule with a new one, whose occurrences start afresh: the earlier one's that haven't been handled are discarded, and the new one's first has no `Previous`. A cron schedule set again with its expression and time zone isn't new, though: it goes on as it was, so a handler can set the schedule that it needs whenever it runs, as the one above does. `Cancel` removes a schedule, returning whether there was one.
 - **A one-shot schedule**, `Set(name, at)`, triggers once, at a time on the agent's clock; one that has passed triggers at once. It's done in the turn that handles its occurrence, which can set it again.
 - **A cron schedule**, `Set(name, cron, timeZone)`, triggers at each occurrence of the expression, from the first after now, in the time zone, or UTC without one ([cron schedules](#cron-schedules)). It recurs until it's cancelled or replaced.
-- **Reading.** `TryGet`, `Count` and enumerating, in the order of their names, give each schedule's next time, when it last triggered, and a cron schedule's expression and time zone. A handler sees what it staged; a request sees what the agent's handled events left.
+- **Reading.** `TryGet`, `Count` and enumerating, in the order of their names, give each schedule's next time, when it last triggered, a cron schedule's expression and time zone, and whether its class declares it. A handler sees what it staged; a request sees what the agent's handled events left.
 - **The class handles the occurrences.** An agent class with schedules implements `IHandle<ScheduleTriggered>`, or handles every event with `IHandle<AgentEvent>`: setting a schedule otherwise throws, rather than dead-lettering each occurrence. The Oagents source generator registers the event type in an assembly whose agents handle it ([event types](#the-event)).
+
+A schedule that every agent of the class has, such as the digest above, the class can declare instead.
+
+## Declaring schedules
+
+```csharp
+[Agent("community-manager")]
+[Schedule("digest", "H 9 * * MON-FRI", TimeZone = "Europe/Amsterdam")]
+public sealed class CommunityManagerAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+{
+    public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context)
+    {
+        if (triggered.Name == "digest")
+        {
+            context.Publish(new DigestRequested(Since: triggered.Previous ?? triggered.Occurrence.AddDays(-1)));
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+- **A cron schedule, by name**, with its expression, and its time zone unless it's UTC, as `Set(name, cron, timeZone)` takes them ([cron schedules](#cron-schedules)): `H` stands for values of each agent's own, so that the class's agents don't all wake at once. The Oagents source generator registers it with the assembly's other declarations; `OagentsOptions.AddSchedule` declares one in code, for an agent type whose class the generator doesn't build.
+- **Every agent of the class, from its first activation.** An agent has its class's schedules from the first time it activates, for whatever reason: an event, a request, a call. An agent exists once something addresses it, so one that nothing has addressed has none: a singleton agent, such as a brand's community manager, starts its schedules with its first event.
+- **As the release that it runs declares them.** Each time an agent activates, its schedules follow its class's declarations. One that the class declares as the agent has it goes on as it was. One that the agent doesn't have, or has with another expression or time zone, starts afresh, from its first occurrence after now, and the occurrences of the one before it are discarded. One that the class no longer declares is removed, as if cancelled. So a deployment changes each agent's schedules as the agent next activates; until then, it keeps those that the release before left it, which wake it. While a deployment rolls, an agent that activates in both releases' silos follows each in turn.
+- **The class's, not its handlers'.** A handler reads a declared schedule as any other, and `AgentSchedule.Declared` says which it is; setting or cancelling it throws. A schedule of the name that a handler set before the class declared it is the class's from then on: as it was, if it has the declared expression and time zone, and afresh otherwise.
+- **Caused by no event.** Its occurrences carry no correlation, tenant, session or actor, so the events that their handler publishes from payloads start a conversation of their own, in no tenant: an agent of one tenant publishes them in their envelopes, with its tenant (`AgentEvent.TenantId`).
+- **Checked as the code compiles, and as the runtime starts.** The analyzers report a `[Schedule]` on a class that isn't an agent class ([OAG0025](diagnostics.md#oag0025)), a name that a class declares twice ([OAG0026](diagnostics.md#oag0026)), a name or an expression's form that the runtime refuses ([OAG0027](diagnostics.md#oag0027), [OAG0028](diagnostics.md#oag0028)), and a class that doesn't handle the occurrences, whose agents wouldn't activate ([OAG0029](diagnostics.md#oag0029)). The runtime reads each expression as it starts, and refuses one that Cronos doesn't read, or that never occurs for some of the class's agents, as `0 0 31 H *` doesn't for those whose `H` is a month without a 31st day; a silo doesn't start in a time zone that it doesn't know, since its agents couldn't work out the occurrences. A client, which runs no agents, doesn't check.
 
 ## Occurrences
 
@@ -100,11 +129,12 @@ So a daily schedule triggers once a day, whatever the clocks do, and an interval
 ## How it works
 
 - **Journaled with the agent's state**, in `oagents.schedules`: each schedule's setting, when it's next due and when it last triggered, a cron schedule's expression and time zone, and what its occurrences carry of the event that set it; and in `oagents.schedules.wake-ups`, the wake-ups that the agent sent itself. Their schemas are recorded with Oagents' own ([journals](journals.md#the-schemas-of-agents-state)).
+- **Declared schedules** are marked as the class's in `oagents.schedules`, so that a release that no longer declares one removes it, as it does any schedule that no event caused, which only a class declares. As the agent activates, once its inbox has started and what it dead-lettered is dealt with, as below, the agent sets them as its class declares them, and writes its journal at once if that changed anything, as on its first activation, or the first after a deployment that changes them: their wake-up is durable before the agent handles anything.
 - **One wake-up for all of an agent's schedules.** The agent sends itself a message, due when its first schedule is, which its inbox keeps until then: Durable Jobs wakes the agent for it, even if it's deactivated, or its silo crashed. The wake-up triggers the schedules that are due, at most 100 in a journal write, the rest in the next, and sends the next wake-up, for the first schedule that's due after them. So an agent's schedules take one place in its inbox, however many it has. A schedule put off, such as a deadline that each event moves a day later, needs no wake-up of its own: the one for its earlier time wakes the agent, and moves on. One brought forward sends another.
 - **Discarding.** Each occurrence's event carries its schedule's name and setting in a header, which a retry's copy keeps: the agent handles it only if the schedule still has that setting. A redrive's copy drops the header, so it's handled as the operator asked.
 - **What the inbox dead-letters.** As it starts, an inbox dead-letters a message whose attempts activations cut short for six hours, stopping without recording them (`InboxRetryTimeout`): such as an occurrence whose handler never returns while silos crash under it, or the wake-up, while the agent's turns keep failing after they change its state. As the agent activates, once its inbox has started, it sends itself a wake-up that the inbox dead-lettered again, and a one-shot schedule whose occurrence the inbox dead-lettered is done, as if the agent had dead-lettered it; a cron schedule goes on.
 - **The journal tap** gets each occurrence, as it gets the events that agents send themselves.
-- **What it costs.** Each occurrence is two messages in the agent's journal, the wake-up and the event, and, with the tap, a delivery to it.
+- **What it costs.** Each occurrence is two messages in the agent's journal, the wake-up and the event, and, with the tap, a delivery to it. Declared schedules cost each agent a journal write as it first activates, and as it first activates in a release that declares them otherwise; other activations write nothing for them.
 
 ## Observability
 
@@ -115,6 +145,9 @@ So a daily schedule triggers once a day, whatever the clocks do, and an interval
 | Log 1011 (information) | A cron schedule triggered its last occurrence: its expression has none after it. |
 | Log 1012 (error) | A silo couldn't work out a schedule's occurrences, such as in a time zone that it doesn't know, and tries again a minute later. |
 | Log 1013 (debug) | An occurrence was discarded, since its schedule was cancelled or replaced. |
+| Log 1014 (debug) | An agent set a schedule that its class declares, afresh: on its first activation, or once its class declared it otherwise. |
+| Log 1015 (debug) | An agent removed a schedule that its class no longer declares. |
+| Log 1016 (warning) | A schedule that an agent's class declares has no occurrence for the agent, with the values that `H` stands for in it, so it never triggers. |
 
 The occurrences' events also count as the agent's other events do, in `oagents.events.handled`, `oagents.handler.duration` and `oagents.events.age`.
 
@@ -130,7 +163,7 @@ await cluster.AdvanceTimeAsync(TimeSpan.FromHours(23));   // the reply's deadlin
 await cluster.AdvanceTimeAsync(TimeSpan.FromHours(2));    // now it has
 ```
 
-Advancing the clock past several occurrences of a cron schedule at once triggers it once, for the latest, as an outage would: advance it to each occurrence to see each.
+Advancing the clock past several occurrences of a cron schedule at once triggers it once, for the latest, as an outage would: advance it to each occurrence to see each. A declared schedule starts from the agent's activation, by the fake clock: activate the agent, such as with its first event, before advancing the clock to its occurrences.
 
 ## The event
 
@@ -140,8 +173,10 @@ Advancing the clock past several occurrences of a cron schedule at once triggers
 
 Schedules need a release that knows them. A release without them has no handler for the wake-ups that its inbox recovers: the agent restarts each time one comes due, until the inbox dead-letters it, six hours later. And it dead-letters the occurrences, as events of a type that it doesn't handle. Rolled forward again, a release with schedules sends a wake-up that the inbox dead-lettered again as the agent next activates; but an agent that only its schedules wake waits until something else does, such as an event, a request, or an operator listing its dead letters. So once agents have schedules, roll back only to releases that have them.
 
+A release with schedules but without declared ones keeps an agent's declared schedules as if its handlers had set them: they go on, and it drops their mark as it writes them again, such as each time they trigger. Rolled forward again, a release that declares them makes them the class's again, as they are; and one that doesn't removes them all the same, since no event caused them, which a schedule that a handler set always has.
+
 ## What's next
 
-- **Declared schedules** (P1-09, part 2): `[Schedule]` on agent classes, which the source generator registers and every agent of the class keeps; and `spec.schedule`, for declarative agents (P4).
+- **Declared schedules of declarative agents** (P4): `spec.schedule`, which every agent of a definition keeps, as every agent of a class keeps its `[Schedule]`s.
 - **Deadlines in durable code** (P2-03): a durable task waits with `DelayUntil`, and races its deadline against what it waits for.
 - **Budgets** (P2-09): turns, tokens, cost and time, per agent, session and tenant.

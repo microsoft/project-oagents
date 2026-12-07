@@ -39,6 +39,10 @@ namespace Oagents;
 /// An agent's schedules share one wake-up, a message that its inbox holds until the first is due, so they take one place in the
 /// inbox however many there are. They're journaled with the agent's state, under <c>oagents.schedules</c>.
 /// </para>
+/// <para>
+/// The schedules that the agent's class declares, with <see cref="ScheduleAttribute"/>, are among them: the agent sets them as
+/// it activates, as its class declares them. A handler reads them, but can't set or cancel them.
+/// </para>
 /// </remarks>
 public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
 {
@@ -60,12 +64,14 @@ public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
     /// <param name="at">When the schedule triggers, by the agent's clock, <see cref="AgentContext.Time"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="name"/> isn't a schedule's name.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The agent isn't handling an event, or its class doesn't handle <see cref="ScheduleTriggered"/>.
+    /// The agent isn't handling an event, its class doesn't handle <see cref="ScheduleTriggered"/>, or its class declares a
+    /// schedule of the name (<see cref="ScheduleAttribute"/>).
     /// </exception>
     public void Set(string name, DateTimeOffset at)
     {
         var turn = _agent.CurrentTurn;
         CheckName(name);
+        CheckNotDeclared(name);
         _agent.CheckHandlesSchedules();
         turn.StageSchedule(name, ScheduleEntry.Once(_agent.ScheduleTable.NewGeneration(), at, turn.Event));
     }
@@ -96,13 +102,15 @@ public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
     /// process doesn't know the time zone.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The agent isn't handling an event, or its class doesn't handle <see cref="ScheduleTriggered"/>.
+    /// The agent isn't handling an event, its class doesn't handle <see cref="ScheduleTriggered"/>, or its class declares a
+    /// schedule of the name (<see cref="ScheduleAttribute"/>).
     /// </exception>
     public void Set(string name, string cron, string? timeZone = null)
     {
         var turn = _agent.CurrentTurn;
         CheckName(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(cron);
+        CheckNotDeclared(name);
         _agent.CheckHandlesSchedules();
 
         // The same expression in the same time zone is the schedule that the agent has: it goes on as it was.
@@ -123,11 +131,14 @@ public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
     /// <summary>Cancels a schedule: the agent handles none of its occurrences, even one that's due already.</summary>
     /// <param name="name">The schedule's name.</param>
     /// <returns>Whether the agent had the schedule.</returns>
-    /// <exception cref="InvalidOperationException">The agent isn't handling an event.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The agent isn't handling an event, or its class declares a schedule of the name (<see cref="ScheduleAttribute"/>).
+    /// </exception>
     public bool Cancel(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         var turn = _agent.CurrentTurn;
+        CheckNotDeclared(name);
         if (!_agent.ScheduleTable.TryGet(name, turn.Schedules, out _))
         {
             return false;
@@ -163,7 +174,7 @@ public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
 
     // A name is journaled as the schedules' key, and the events of its occurrences carry it in UTF-8, which has no surrogate
     // without its pair.
-    private static void CheckName(string name)
+    internal static void CheckName(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         if (name.Length > ScheduleTable.MaxNameLength || name.Any(char.IsControl) || !IsWellFormed(name))
@@ -171,6 +182,16 @@ public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
             throw new ArgumentException(
                 $"Schedule name '{name}' isn't one: a schedule's name has at most {ScheduleTable.MaxNameLength} characters, none of them control characters, and no surrogate without its pair.",
                 nameof(name));
+        }
+    }
+
+    // The class's own schedules, which the agent sets as it activates, as its class declares them.
+    private void CheckNotDeclared(string name)
+    {
+        if (_agent.Runtime.Schedules.Declares(_agent.Id.Type, name))
+        {
+            throw new InvalidOperationException(
+                $"Agent '{_agent.Id}' can't set or cancel its schedule '{name}', which its class declares: the agent keeps it as its class declares it, and a handler reads it.");
         }
     }
 
@@ -199,7 +220,11 @@ public sealed class AgentSchedules : IReadOnlyCollection<AgentSchedule>
 /// <param name="Previous">When it last triggered, or <see langword="null"/> if it hasn't since it was set.</param>
 /// <param name="Cron">A cron schedule's expression, or <see langword="null"/> for a one-shot schedule.</param>
 /// <param name="TimeZone">A cron schedule's time zone, by its IANA id, or <see langword="null"/> for UTC.</param>
-public sealed record AgentSchedule(string Name, DateTimeOffset? Next, DateTimeOffset? Previous, string? Cron, string? TimeZone);
+/// <param name="Declared">
+/// Whether the agent's class declares it (<see cref="ScheduleAttribute"/>), so that the agent keeps it as declared, and a
+/// handler can't set or cancel it.
+/// </param>
+public sealed record AgentSchedule(string Name, DateTimeOffset? Next, DateTimeOffset? Previous, string? Cron, string? TimeZone, bool Declared);
 
 /// <summary>
 /// The event that a schedule's occurrence sends its agent, <c>io.oagents.schedule.triggered.v1</c>: the schedule's name, when

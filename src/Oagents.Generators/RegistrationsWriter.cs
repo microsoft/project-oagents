@@ -20,7 +20,7 @@ internal static class RegistrationsWriter
             .AppendLine()
             .AppendLine("namespace Oagents.Generated")
             .AppendLine("{")
-            .AppendLine("    /// <summary>Registers the event types, request types, upcasters and subscriptions that this assembly declares with attributes, and its agents' state.</summary>")
+            .AppendLine("    /// <summary>Registers the event types, request types, upcasters, subscriptions and schedules that this assembly declares with attributes, and its agents' state.</summary>")
             .AppendLine($"    [global::System.CodeDom.Compiler.GeneratedCode(\"Oagents.Generators\", \"{Version}\")]")
             .AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]")
             .AppendLine($"    internal sealed class {name} : global::Oagents.Hosting.IOagentsRegistrations")
@@ -39,6 +39,8 @@ internal static class RegistrationsWriter
             [.. model.Interleaves.Select(interleave => $"options.InterleaveRequests({Literal(interleave.AgentType)}, {Literal(interleave.RequestType)});")],
             [.. model.Subscriptions.Select(subscription =>
                 $"options.Subscribe(new global::Oagents.Subscription(global::Oagents.SubscriptionKind.{subscription.Kind}, {Literal(subscription.EventType)}, {Literal(subscription.AgentType)}, {Literal(subscription.Key)}, {Literal(subscription.Tenant)}));")],
+            [.. model.Schedules.Select(schedule =>
+                $"options.AddSchedule({Literal(schedule.AgentType)}, {Literal(schedule.Name)}, {Literal(schedule.Cron)}{(schedule.TimeZone is null ? string.Empty : $", {Literal(schedule.TimeZone)}")});")],
             [.. model.States.Select(state =>
                 $"options.AddState({Literal(state.AgentType)}, {Literal(state.Name)}, global::Oagents.StateKind.{state.Kind}, typeof({state.ValueType}){(state.KeyType is null ? string.Empty : $", keyType: typeof({state.KeyType})")});")],
         ];

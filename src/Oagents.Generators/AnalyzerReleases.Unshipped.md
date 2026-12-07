@@ -29,3 +29,8 @@ OAG0021 | Oagents | Error | Upcast from a payload type without an event type nam
 OAG0022 | Oagents | Error | Upcasts that don't make a chain of versions
 OAG0023 | Oagents | Warning | State migration that never runs
 OAG0024 | Oagents | Warning | State that the source generator can't record
+OAG0025 | Oagents | Error | Schedule on a class that isn't an agent class
+OAG0026 | Oagents | Error | Schedule name declared more than once
+OAG0027 | Oagents | Error | Schedule name that the runtime refuses
+OAG0028 | Oagents | Error | Cron expression that isn't one
+OAG0029 | Oagents | Error | Agent class that declares schedules whose occurrences it doesn't handle
