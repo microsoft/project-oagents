@@ -1,4 +1,10 @@
 #nullable enable
+Oagents.Testing.AgentStateSchemaException
+Oagents.Testing.AgentStateSchemaException.AgentStateSchemaException() -> void
+Oagents.Testing.AgentStateSchemaException.AgentStateSchemaException(string? message) -> void
+Oagents.Testing.AgentStateSchemaException.AgentStateSchemaException(string? message, System.Exception? innerException) -> void
+Oagents.Testing.AgentStateSchemaException.Problems.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Oagents.Testing.AgentStateSchemas
 Oagents.Testing.Delivery
 Oagents.Testing.Delivery.<Clone>$() -> Oagents.Testing.Delivery!
 Oagents.Testing.Delivery.Deconstruct(out Oagents.AgentId Receiver, out Oagents.AgentEvent! Event) -> void
@@ -124,6 +130,7 @@ Oagents.Testing.RecordedMeasurement.Tags.init -> void
 Oagents.Testing.RecordedMeasurement.Value.get -> double
 Oagents.Testing.RecordedMeasurement.Value.init -> void
 Oagents.Testing.ScriptedResponse
+const Oagents.Testing.AgentStateSchemas.RecordVariable = "OAGENTS_RECORD_SCHEMAS" -> string!
 const Oagents.Testing.EventTypeSchemas.RecordVariable = "OAGENTS_RECORD_SCHEMAS" -> string!
 const Oagents.Testing.JournalSet.ListFileName = "journals.json" -> string!
 override Oagents.Testing.Delivery.Equals(object? obj) -> bool
@@ -141,6 +148,7 @@ override Oagents.Testing.RecordedChatRequest.ToString() -> string!
 override Oagents.Testing.RecordedMeasurement.Equals(object? obj) -> bool
 override Oagents.Testing.RecordedMeasurement.GetHashCode() -> int
 override Oagents.Testing.RecordedMeasurement.ToString() -> string!
+static Oagents.Testing.AgentStateSchemas.Verify(System.Collections.Generic.IEnumerable<Oagents.AgentStateInfo!>! states, string! directory, bool? record = null) -> void
 static Oagents.Testing.Delivery.operator !=(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
 static Oagents.Testing.Delivery.operator ==(Oagents.Testing.Delivery? left, Oagents.Testing.Delivery? right) -> bool
 static Oagents.Testing.EventTypeSchemas.Verify(Oagents.IEventTypes! eventTypes, string! directory, bool? record = null) -> void

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:3402345bb3b43d81",
+  "title": "warehouse orders",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "OrderId": {
+            "type": "string"
+          },
+          "Items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ReceivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "OrderId",
+          "Items",
+          "ReceivedAt"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

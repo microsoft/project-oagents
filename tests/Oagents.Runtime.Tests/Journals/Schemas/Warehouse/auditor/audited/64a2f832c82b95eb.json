@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:64a2f832c82b95eb",
+  "title": "auditor audited",
+  "x-oagents-state": "list",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

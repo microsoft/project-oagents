@@ -44,6 +44,7 @@ internal sealed class AgentRuntime
         EventTypes = new EventTypeMap(value.EventTypes);
         Requests = new RequestTypeMap(value.RequestTypes, EventTypes, value.TopicOf);
         Upcasters = new UpcasterMap(value.Upcasters, EventTypes, Requests);
+        States = new StateDeclarationMap(value.States);
         Registry = new EventTypeRegistry(EventTypes, Requests);
         Routing = routing;
         Resolver = resolver;
@@ -69,6 +70,9 @@ internal sealed class AgentRuntime
 
     /// <summary>The registered upcasters, which take events of earlier versions to agents that handle later ones.</summary>
     public UpcasterMap Upcasters { get; }
+
+    /// <summary>The registered pieces of agent types' state, whose schemas a silo's <see cref="IAgentStates"/> has.</summary>
+    public StateDeclarationMap States { get; }
 
     /// <summary>The process's routing table, which publishing reads, and calls no grain.</summary>
     public RoutingTables Routing { get; }

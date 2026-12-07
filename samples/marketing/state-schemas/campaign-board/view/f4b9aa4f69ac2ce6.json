@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:f4b9aa4f69ac2ce6",
+  "title": "campaign-board view",
+  "x-oagents-state": "value",
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "CampaignId": {
+      "type": "string"
+    },
+    "Brief": {
+      "type": "string"
+    },
+    "Status": {
+      "enum": [
+        "Drafting",
+        "Revising",
+        "NeedsReview",
+        "Finalized",
+        "Ready"
+      ]
+    },
+    "Article": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "Revision": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "Text": {
+          "type": "string"
+        },
+        "Final": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "Revision",
+        "Text",
+        "Final"
+      ]
+    },
+    "Audits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Revision": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
+          "Approved": {
+            "type": "boolean"
+          },
+          "Findings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "Revision",
+          "Approved",
+          "Findings"
+        ]
+      }
+    },
+    "Escalated": {
+      "type": "boolean"
+    },
+    "ImageUri": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "SocialPost": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "CampaignId",
+    "Brief",
+    "Status",
+    "Article",
+    "Audits",
+    "Escalated",
+    "ImageUri",
+    "SocialPost"
+  ]
+}

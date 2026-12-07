@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:7c9519082ea75065",
+  "title": "inventory counted",
+  "x-oagents-state": "list",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

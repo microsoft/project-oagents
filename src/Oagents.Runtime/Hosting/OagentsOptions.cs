@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Oagents.Runtime;
 
@@ -6,7 +7,7 @@ namespace Oagents.Hosting;
 
 /// <summary>
 /// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions, ordered, stream and ephemeral topics
-/// that code declares, and how failed handlers are retried.
+/// that code declares, the agents' state, and how failed handlers are retried.
 /// </summary>
 /// <remarks>
 /// <para>Silos and clients share the event types and subscriptions, so configure them the same way in both.</para>
@@ -30,6 +31,7 @@ public sealed class OagentsOptions
     private readonly List<RequestType> _requestTypes = [];
     private readonly List<Upcaster> _upcasters = [];
     private readonly HashSet<(string AgentType, string RequestType)> _interleaved = [];
+    private readonly List<StateDeclaration> _states = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
 
@@ -47,6 +49,8 @@ public sealed class OagentsOptions
     internal IReadOnlyList<RequestType> RequestTypes => _requestTypes;
 
     internal IReadOnlyList<Upcaster> Upcasters => _upcasters;
+
+    internal IReadOnlyList<StateDeclaration> States => _states;
 
     /// <summary>
     /// Gets or sets how the runtime retries an event whose handler throws, unless a policy is set for the agent type or the
@@ -188,6 +192,60 @@ public sealed class OagentsOptions
         CheckAgentType(agentType);
         CheckEventType(requestType);
         _interleaved.Add((agentType, requestType));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a piece of an agent type's state, as the agent class declares it with <see cref="AgentState"/>, so that the
+    /// silos' <see cref="IAgentStates"/> have its JSON Schema, which a test checks against its recorded revisions.
+    /// </summary>
+    /// <param name="agentType">The agent type.</param>
+    /// <param name="name">The state's name in the journal.</param>
+    /// <param name="kind">The kind of state: a value, or a durable collection.</param>
+    /// <param name="valueType">The type that the state holds: a value's, a collection's items', or a dictionary's values'.</param>
+    /// <param name="keyType">A dictionary's keys' type; <see langword="null"/> for any other kind of state.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="agentType"/> isn't an agent type; <paramref name="name"/> is empty or reserved; or the types don't fit the
+    /// kind of state: a dictionary takes a key type, and the others none.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// The Oagents source generator registers the state that an agent class declares, with a constant name, in its own
+    /// members, or its base classes' in its assembly: so register here only what it can't see, such as state that a helper
+    /// declares for the agent. The runtime warns, once, of an agent's state that isn't registered as the agent declares it.
+    /// </para>
+    /// <para>
+    /// A name of an agent type's has one kind of state, with one type: registered again alike, it's registered once, and
+    /// otherwise the runtime refuses it as it starts.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddState(string agentType, string name, StateKind kind, Type valueType, Type? keyType = null)
+    {
+        CheckAgentType(agentType);
+        AgentState.CheckName(name);
+        ArgumentNullException.ThrowIfNull(valueType);
+        if (!Enum.IsDefined(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "A state is a value, a dictionary, a list, a queue, a set or a log.");
+        }
+
+        if ((kind == StateKind.Dictionary) != (keyType is not null))
+        {
+            throw new ArgumentException(
+                kind == StateKind.Dictionary ? $"State '{name}' is a dictionary, which takes the type of its keys." : $"State '{name}' is a {StateKinds.Name(kind)}, which has no keys: only a dictionary takes a key type.",
+                nameof(keyType));
+        }
+
+        foreach (var (type, parameter) in (ReadOnlySpan<(Type?, string)>)[(valueType, nameof(valueType)), (keyType, nameof(keyType))])
+        {
+            if (type is { ContainsGenericParameters: true } or { IsByRef: true } or { IsPointer: true })
+            {
+                throw new ArgumentException($"State '{name}' holds {type}, which no journal holds: a state holds a closed type, such as List<string>.", parameter);
+            }
+        }
+
+        _states.Add(new StateDeclaration(agentType, name, kind, keyType, valueType));
         return this;
     }
 
@@ -403,6 +461,30 @@ public sealed class OagentsOptions
         var requestTypes = new RequestTypeMap(_requestTypes, eventTypes, TopicOf);
         _ = new UpcasterMap(_upcasters, eventTypes, requestTypes);
         return new EventTypeRegistry(eventTypes, requestTypes);
+    }
+
+    /// <summary>
+    /// Builds the registry of the agents' state that these options register so far, with JSON Schemas from the JSON
+    /// contracts that the silos' JSON journal writes it with: for tools and tests that read the schemas without a host, such
+    /// as a test that checks them against those recorded before.
+    /// </summary>
+    /// <param name="journalContracts">
+    /// The JSON contracts of the agents' state, which the silos register with <c>UseJsonJournalFormat</c>, such as a
+    /// source-generated JSON context. Oagents' own contracts follow them, as they do in a silo's journal, for the types that
+    /// they have, such as <see cref="string"/> and <see cref="int"/>.
+    /// </param>
+    /// <returns>The agents' state, with its schemas, which are generated when they're first read.</returns>
+    /// <exception cref="InvalidOperationException">A name of an agent type's is registered with two kinds or types of state.</exception>
+    /// <remarks>
+    /// A silo adds the registrations of its agents' assemblies after its configuration, and its journal's contracts, so in a
+    /// silo, take its <see cref="IAgentStates"/> from its services instead. Here, add the assemblies whose registrations to
+    /// include with <see cref="AddAssembly(Assembly)"/>.
+    /// </remarks>
+    public IAgentStates BuildAgentStates(IJsonTypeInfoResolver journalContracts)
+    {
+        ArgumentNullException.ThrowIfNull(journalContracts);
+        var contracts = new JsonSerializerOptions { TypeInfoResolver = JsonTypeInfoResolver.Combine(journalContracts, OagentsJournalJsonContext.Default) };
+        return new AgentStateRegistry(new StateDeclarationMap(_states).All, AgentStateRegistry.ContractsOf(contracts));
     }
 
     /// <summary>

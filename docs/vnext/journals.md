@@ -1,6 +1,6 @@
 # Journals that each release recovers
 
-> **Status:** v0.2 · **Date:** 2026-12-06 · journals with work pending in every piece of state that Oagents journals, recorded in both of Orleans' journal formats, snapshotted or not, which each build recovers: its own, earlier builds', and a later release's (P1-04, part 3); v0.2 adds state versions and migrations (P1-04, part 4); the JSON Schemas of agents' state come with its fifth part
+> **Status:** v0.3 · **Date:** 2026-12-07 · journals with work pending in every piece of state that Oagents journals, recorded in both of Orleans' journal formats, snapshotted or not, which each build recovers: its own, earlier builds', and a later release's (P1-04, part 3); v0.2 adds state versions and migrations (P1-04, part 4); v0.3 adds the JSON Schemas of agents' state, Oagents' and applications', which a test checks against their recorded revisions (P1-04, part 5)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.5 (state and journaling) · [`testing.md`](testing.md#journals-to-recover) (journal sets) · [`event-types.md`](event-types.md#journals-name-no-types) (journals name no types) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-04) · [Phase 0 review](04-phase-0-review.md#3-conditions-of-the-go) (deliberate upgrades)
 
 An agent's journal is its state and its pending work: events accepted and not yet handled, events sent and not yet delivered, retries, events scheduled for later, an ordered topic's held events and gaps, dead letters. A deployment stops the silos of one build and starts the next, whose agents recover from their journals: those with pending work at once, since durable messaging wakes them through Durable Jobs, whose new silos take over the stopped silos' shards. So each release must read what the one before it wrote, and finish the work it left; and, when a deployment is rolled back, what the one after it wrote. Oagents' tests check both with recorded journals, as MAF's durable extension does with its versioned state fixtures.
@@ -100,6 +100,70 @@ public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle
 
 A test of a migration recovers the journals that an earlier release recorded, with the test kit's [journal sets](testing.md#journals-to-recover), as the warehouse's tests do: its orders migrate from the recordings made before version 1. Oagents changes the state that it journals itself only compatibly, which the recordings check.
 
+## The schemas of agents' state
+
+Each piece of state that an agent class declares has a JSON Schema, from the JSON contracts that the JSON journal writes it with, as an event type has one from its payload's contract ([event types](event-types.md#schemas)). A test checks it against the revisions that the source tree records, as event types' are, so a change that would break the journals that hold the state fails the test, and tells that the change needs a [migration](#migrating-an-agents-state).
+
+**What the generator records.** The Oagents source generator records the state that each agent class declares with `AgentState`'s `GetOrAdd` methods, in its own members and its base classes' in its assembly, each by its name, which must be a constant, and with the types it holds, in the assembly's registrations, as it records event types:
+
+```csharp
+options.AddState("billing", "invoices.v1", global::Oagents.StateKind.Dictionary, typeof(global::Contoso.Billing.Invoice), keyType: typeof(string));
+```
+
+[OAG0024](diagnostics.md#oag0024) reports a declaration that it can't record: a name that isn't a constant, a type that the registrations can't name, such as a private nested type, one that depends on a type parameter, or a name declared as two kinds or types of state. It doesn't see the state that a helper declares for an agent, or that a base class in another assembly declares: register it with `OagentsOptions.AddState`. A silo warns, once, of a piece of state that an agent declares and the registrations don't have as it declares it (log 1008): of ten names of an agent type's at most, and then once that there are more (log 1009), since names that aren't constants can be as many as the agents.
+
+**The schemas.** A silo's services have `IAgentStates`, each agent type's state with its schema, which it generates from the silo's JSON journal's contracts when it's first read, so a silo that journals in another format starts all the same. `OagentsOptions.BuildAgentStates` builds it without a host, from the contracts that the silos register with `UseJsonJournalFormat`, as `BuildEventTypes` builds the event types. A schema describes the state as a JSON document holds it:
+
+| Kind | Its schema |
+|---|---|
+| A value | as its contract writes it; and null too for a reference type, which the value is until it's set, but not where a type that holds itself holds itself: its references go to a copy of its schema in `$defs` |
+| A list, a queue or a log | an array of its items, in order |
+| A set | an array of unique items |
+| A dictionary | an array of its entries, each an object with its `key` and its `value` |
+
+Its title is the agent type and the state's name, such as `billing invoices.v1`, its `x-oagents-state` the kind, and its id `urn:oagents:schema:` and the digest of its content, as an event type's. So the check compares each part with its own revisions', at a path that names it, such as `$[*].value.Amount`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:…",
+  "title": "billing invoices.v1",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": { "type": "string" },
+      "value": { "type": "object", "properties": { "Amount": { "type": "number" }, "Currency": { "type": "string" } }, "required": ["Amount", "Currency"] }
+    },
+    "required": ["key", "value"]
+  }
+}
+```
+
+**The check.** `AgentStateSchemas.Verify`, in Oagents.Testing, checks each piece of state's schema against the revisions that a directory of the source tree records, `{directory}/{agent type}/{state}/{digest}.json`, with each name escaped as a URI's component is, such as `open%20orders` for `open orders`:
+
+```csharp
+[Fact]
+public void TheAgentsStateKeepsSchemasCompatibleWithItsRecordedRevisions()
+{
+    // The contracts that the silos' JSON journal writes the agents' state with.
+    var states = new OagentsOptions().AddAssembly(typeof(BillingAgent).Assembly).BuildAgentStates(BillingJsonContext.Default);
+
+    AgentStateSchemas.Verify(states, Path.Combine(SourceDirectory, "state-schemas"));
+}
+```
+
+- The schema must be compatible both ways with every revision recorded, by the rules of [event types' check](event-types.md#the-compatibility-check): this release reads the journals that each revision's release wrote, and, after a rollback, each reads this release's.
+- A change that isn't needs a migration: the state keeps its name and its type, as they were, and the agent class migrates it to a new name, with the next `StateVersion`, whose schema is recorded anew. The check says so, with the path of each incompatibility. A state's kind never changes, which the check reports apart.
+- A compatible change is a new revision, recorded with `OAGENTS_RECORD_SCHEMAS=1`, never in CI; a recorded revision must match its digest; and names of an agent type's that differ only in case are reported, since their revisions would share a folder where file names ignore case.
+- A recorded revision of a piece of state that no agent class declares any more is reported: a release that doesn't declare it removes it from the journals that hold it, unmigrated, so keep declaring it, with the migration from it, while journals may hold it ([how long](#migrating-an-agents-state)), and then delete its folder.
+- What schemas can't show, the check can't see, as for event types; and Orleans' binary format reads members by their `[Id]`s, which schemas don't show either: its rules, above, still hold.
+
+A silo's `IAgentStates` has the same schemas as `BuildAgentStates` with the contracts that the silo registers, unless the silo changes the journal's serializer options, such as its naming policy, or a piece of state holds a type that only Orleans' own contracts have, which the silo's journal has, and `BuildAgentStates` doesn't: then check the silo's, from a test cluster's silo's services.
+
+**Oagents' own state.** Oagents records the schemas of the state that it journals for itself in `tests/Oagents.Runtime.Tests/Journals/Schemas/Oagents`: every agent's, under `oagents.agent`, its sent events and their deliveries, its ordered streams' sequences, streams, held and missed events, and its state version; and the subscription registry's, its epoch, version and subscriptions. It changes them only compatibly, which the check enforces, and the warehouse's are in `Journals/Schemas/Warehouse`. An agent's ephemeral outbox journals nothing. What Orleans journals for itself, such as inboxes, outboxes and Durable Jobs shards, evolves with Orleans, and the recorded journals cover it.
+
 ## Upgrading Orleans
 
 The pinned nightly build is upgraded in a pull request of its own ([conventions](03-implementation-plan.md)). The recordings check that the new build recovers the journals that the old one wrote, with their pending work; if the new build writes another shape, the pull request records it.
@@ -107,7 +171,6 @@ The pinned nightly build is upgraded in a pull request of its own ([conventions]
 ## Not yet
 
 - Other journal stores: the tests' store keeps journals as Orleans' volatile store does. Providers such as Redis and Azure Storage keep the same bytes, with metadata of their own.
-- The JSON Schemas of agents' state, Oagents' and applications', checked against their recorded revisions as event types' are, which tell when a change needs a migration (P1-04, part 5).
 - Migrating every agent of a type, such as before a release that drops an old state's declaration; and placement that keeps a rollout's migrated agents on the new release's silos (P5-09).
 
 An application checks that its own releases recover each other's journals the same way, with the test kit's [journal sets](testing.md#journals-to-recover).

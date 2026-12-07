@@ -42,11 +42,12 @@ internal sealed record SchemaIncompatibility(CompatibilityDirection Direction, s
 /// </remarks>
 internal static partial class SchemaCompatibility
 {
-    // Keywords that annotate, and constrain nothing.
+    // Keywords that annotate, and constrain nothing. A state's kind, which a state's document's root has, is checked apart,
+    // before the schemas are compared: it would otherwise differ where a reference to the root meets a schema written out.
     private static readonly HashSet<string> Annotations = new(StringComparer.Ordinal)
     {
         "$schema", "$id", "$anchor", "$comment", "$defs", "definitions", "title", "description", "default", "examples",
-        "deprecated", "readOnly", "writeOnly", "contentMediaType", SchemaGenerations.Keyword,
+        "deprecated", "readOnly", "writeOnly", "contentMediaType", SchemaGenerations.Keyword, StateKinds.Keyword,
     };
 
     // Keywords that the check knows.
@@ -71,20 +72,21 @@ internal static partial class SchemaCompatibility
     /// <summary>Compares a recorded revision of a schema with the current one, both ways.</summary>
     /// <param name="recorded">The recorded revision's schema document.</param>
     /// <param name="current">The current revision's schema document.</param>
+    /// <param name="data">What the schemas describe, as the reasons name it: <c>events</c>, or an agent's <c>state</c>.</param>
     /// <returns>Why readers of either can't read events of the other: none when they're compatible.</returns>
     /// <exception cref="FormatException">A schema refers to a part of a document that isn't there.</exception>
-    public static IReadOnlyList<SchemaIncompatibility> Compare(JsonElement recorded, JsonElement current)
+    public static IReadOnlyList<SchemaIncompatibility> Compare(JsonElement recorded, JsonElement current, string data = "events")
     {
         var problems = new List<SchemaIncompatibility>();
-        new Check(recorded, current, CompatibilityDirection.Backward).Run(problems);
-        new Check(current, recorded, CompatibilityDirection.Forward).Run(problems);
+        new Check(recorded, current, CompatibilityDirection.Backward, data).Run(problems);
+        new Check(current, recorded, CompatibilityDirection.Forward, data).Run(problems);
         return problems;
     }
 
     /// <summary>Whether readers of one schema read every event that another's writers write.</summary>
-    private sealed class Check(JsonElement writerRoot, JsonElement readerRoot, CompatibilityDirection direction)
+    private sealed class Check(JsonElement writerRoot, JsonElement readerRoot, CompatibilityDirection direction, string data)
     {
-        private string Events => direction == CompatibilityDirection.Backward ? "the recorded revision's events" : "this revision's events";
+        private string Events => direction == CompatibilityDirection.Backward ? $"the recorded revision's {data}" : $"this revision's {data}";
 
         private string Readers => direction == CompatibilityDirection.Backward ? "this revision's readers" : "the recorded revision's readers";
 

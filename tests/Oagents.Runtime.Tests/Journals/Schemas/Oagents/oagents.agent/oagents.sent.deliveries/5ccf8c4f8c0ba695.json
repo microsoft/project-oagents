@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:5ccf8c4f8c0ba695",
+  "title": "oagents.agent oagents.sent.deliveries",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "Event": {
+            "type": "string"
+          },
+          "Receiver": {
+            "type": "string"
+          },
+          "Payload": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64"
+          },
+          "DeliverAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "Sequence": {
+            "type": "integer",
+            "minimum": -9.223372036854776E+18,
+            "maximum": 9.223372036854776E+18
+          }
+        },
+        "required": [
+          "Event",
+          "Receiver"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

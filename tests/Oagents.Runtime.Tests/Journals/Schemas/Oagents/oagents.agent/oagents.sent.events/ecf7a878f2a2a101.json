@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:ecf7a878f2a2a101",
+  "title": "oagents.agent oagents.sent.events",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "Payload": {
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "DeliverAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "Payload"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

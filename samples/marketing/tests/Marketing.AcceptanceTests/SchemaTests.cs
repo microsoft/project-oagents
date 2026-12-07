@@ -6,7 +6,8 @@ namespace Marketing.AcceptanceTests;
 
 /// <summary>
 /// The sample's event types keep schemas compatible with their recorded revisions, in <c>samples/marketing/schemas</c>, whose
-/// files name the schemas that the events' <c>dataschema</c> carries. Record a new revision with <c>OAGENTS_RECORD_SCHEMAS=1</c>.
+/// files name the schemas that the events' <c>dataschema</c> carries; and its agents' state, in
+/// <c>samples/marketing/state-schemas</c>. Record a new revision with <c>OAGENTS_RECORD_SCHEMAS=1</c>.
 /// </summary>
 public sealed class SchemaTests
 {
@@ -17,6 +18,15 @@ public sealed class SchemaTests
         var eventTypes = new OagentsOptions().AddMarketing().AddAssembly(typeof(CampaignBoardAgent).Assembly).BuildEventTypes();
 
         EventTypeSchemas.Verify(eventTypes, Path.Combine(SampleDirectory(), "schemas"));
+    }
+
+    [Fact]
+    public void TheAgentsStateKeepsSchemasCompatibleWithItsRecordedRevisions()
+    {
+        // The state that the silo's agents journal, with the contracts that the silo's journal writes it with.
+        var states = new OagentsOptions().AddAssembly(typeof(CampaignBoardAgent).Assembly).BuildAgentStates(MarketingAgentsJsonContext.Default);
+
+        AgentStateSchemas.Verify(states, Path.Combine(SampleDirectory(), "state-schemas"));
     }
 
     // The sample's folder in the source tree, above the test's output folder, which CI's builds don't move.

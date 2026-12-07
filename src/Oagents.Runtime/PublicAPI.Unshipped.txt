@@ -25,6 +25,14 @@ Oagents.AgentState.GetOrAddQueue<T>(string! name) -> Orleans.Durable.Journaling.
 Oagents.AgentState.GetOrAddSet<T>(string! name) -> Orleans.Durable.Journaling.IDurableSet<T>!
 Oagents.AgentState.GetOrAddValue<T>(string! name) -> Orleans.Durable.Journaling.IDurableValue<T>!
 Oagents.AgentState.WatchAsync<T>(Orleans.Durable.Journaling.IDurableValue<T>! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Orleans.Durable.Journaling.ValueChange<T>>!
+Oagents.AgentStateInfo
+Oagents.AgentStateInfo.AgentType.get -> string!
+Oagents.AgentStateInfo.KeyType.get -> System.Type?
+Oagents.AgentStateInfo.Kind.get -> Oagents.StateKind
+Oagents.AgentStateInfo.Name.get -> string!
+Oagents.AgentStateInfo.Schema.get -> System.Text.Json.JsonElement
+Oagents.AgentStateInfo.SchemaId.get -> string!
+Oagents.AgentStateInfo.ValueType.get -> System.Type!
 Oagents.DeadLetter
 Oagents.DeadLetter.<Clone>$() -> Oagents.DeadLetter!
 Oagents.DeadLetter.Agent.get -> Oagents.AgentId
@@ -68,8 +76,10 @@ Oagents.Hosting.OagentsOptions.AddEphemeralTopic(string! eventType) -> Oagents.H
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddRequestType<TRequest, TResponse>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse>! responseJsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddState(string! agentType, string! name, Oagents.StateKind kind, System.Type! valueType, System.Type? keyType = null) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddStreamTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddUpcaster<TPrevious, TNext>(System.Func<TPrevious, TNext>! upcast) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.BuildAgentStates(System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver! journalContracts) -> Oagents.IAgentStates!
 Oagents.Hosting.OagentsOptions.BuildEventTypes() -> Oagents.IEventTypes!
 Oagents.Hosting.OagentsOptions.ClusterName.get -> string!
 Oagents.Hosting.OagentsOptions.ClusterName.set -> void
@@ -86,6 +96,8 @@ Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -
 Oagents.Hosting.OagentsRegistrationsAttribute
 Oagents.Hosting.OagentsRegistrationsAttribute.OagentsRegistrationsAttribute(System.Type! type) -> void
 Oagents.Hosting.OagentsRegistrationsAttribute.Type.get -> System.Type!
+Oagents.IAgentStates
+Oagents.IAgentStates.TryGet(string! agentType, string! name, out Oagents.AgentStateInfo? info) -> bool
 Oagents.IDeadLetters
 Oagents.IDeadLetters.DiscardAsync(Oagents.AgentId agent, string! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 Oagents.IDeadLetters.GetAsync(Oagents.AgentId agent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.DeadLetter!>!>
@@ -128,6 +140,13 @@ Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Ru
 Oagents.Runtime.IAgentIdResolver.TryGetAgentId(Orleans.Runtime.GrainId grainId, out Oagents.AgentId agent) -> bool
 Oagents.Runtime.IDeclarativeAgentTypes
 Oagents.Runtime.IDeclarativeAgentTypes.Contains(string! agentType) -> bool
+Oagents.StateKind
+Oagents.StateKind.Dictionary = 1 -> Oagents.StateKind
+Oagents.StateKind.List = 2 -> Oagents.StateKind
+Oagents.StateKind.Log = 5 -> Oagents.StateKind
+Oagents.StateKind.Queue = 3 -> Oagents.StateKind
+Oagents.StateKind.Set = 4 -> Oagents.StateKind
+Oagents.StateKind.Value = 0 -> Oagents.StateKind
 Oagents.SubscribeAttribute
 Oagents.SubscribeAttribute.EventType.get -> string?
 Oagents.SubscribeAttribute.Key.get -> string?
@@ -152,6 +171,7 @@ Oagents.SubscriptionKind.Fixed = 2 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Prefix = 1 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Type = 0 -> Oagents.SubscriptionKind
 const Oagents.Subscription.MaxPrefixLength = 255 -> int
+override Oagents.AgentStateInfo.ToString() -> string!
 override Oagents.DeadLetter.Equals(object? obj) -> bool
 override Oagents.DeadLetter.GetHashCode() -> int
 override Oagents.DeadLetter.ToString() -> string!

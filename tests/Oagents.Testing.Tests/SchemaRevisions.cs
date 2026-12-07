@@ -135,6 +135,15 @@ public sealed record Square3(double Side) : ShapeWithNamedCircles;
 
 public sealed record Folder(string Name, IReadOnlyList<Folder> Children);
 
+/// <summary>A folder's JSON, written out by a type that doesn't hold itself.</summary>
+public sealed record FolderTree(string Name, IReadOnlyList<Folder> Children);
+
+/// <summary>A tree's node: a value that holds others of its type.</summary>
+public readonly record struct TreeNode(string Name, TreeNode[] Children);
+
+/// <summary>A tree's node's JSON, written out by a value type that doesn't hold itself.</summary>
+public readonly record struct TreeRoot(string Name, TreeNode[] Children);
+
 public sealed record FolderWithSize(string Name, IReadOnlyList<FolderWithSize> Children, long Size);
 
 public sealed record Tagged(IReadOnlyList<string> Tags, Dictionary<string, int> Counts);
@@ -180,6 +189,9 @@ public sealed record StrictOrderWithNote(string Id, int Quantity, string? Note =
 [JsonSerializable(typeof(ShapeWithTriangle))]
 [JsonSerializable(typeof(ShapeWithNamedCircles))]
 [JsonSerializable(typeof(Folder))]
+[JsonSerializable(typeof(FolderTree))]
+[JsonSerializable(typeof(TreeNode))]
+[JsonSerializable(typeof(TreeRoot))]
 [JsonSerializable(typeof(FolderWithSize))]
 [JsonSerializable(typeof(Tagged))]
 [JsonSerializable(typeof(TaggedWithNumbers))]

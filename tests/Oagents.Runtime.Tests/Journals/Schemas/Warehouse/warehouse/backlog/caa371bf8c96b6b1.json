@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:caa371bf8c96b6b1",
+  "title": "warehouse backlog",
+  "x-oagents-state": "queue",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:bed04d7293e9b4b9",
+  "title": "oagents.subscription-registry subscriptions",
+  "x-oagents-state": "set",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "Kind": {
+        "type": "integer",
+        "minimum": -2147483648,
+        "maximum": 2147483647
+      },
+      "EventType": {
+        "type": "string"
+      },
+      "AgentType": {
+        "type": "string"
+      },
+      "AgentKey": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "Tenant": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "Kind",
+      "EventType",
+      "AgentType"
+    ]
+  },
+  "uniqueItems": true
+}

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:5ac0e51e810d356a",
+  "title": "warehouse received",
+  "x-oagents-state": "list",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

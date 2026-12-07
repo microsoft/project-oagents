@@ -101,7 +101,7 @@ public sealed class AgentContext
         _stopping = services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None;
         _failures = services.GetRequiredService<ContainedFailures>();
         Source = id.ToSource(_runtime.ClusterName);
-        State = new AgentState(services.GetRequiredService<IDurableStateManager>(), services.GetRequiredService<JournalValues>());
+        State = new AgentState(services.GetRequiredService<IDurableStateManager>(), services.GetRequiredService<JournalValues>(), Declared);
         Logger = services.GetRequiredService<ILoggerFactory>().CreateLogger($"Oagents.Agents.{id.Type}");
         _outbox = services.GetRequiredService<IOutbox>();
         var state = services.GetRequiredService<IDurableStateManager>();
@@ -250,6 +250,22 @@ public sealed class AgentContext
         if (State.Changes.Answering)
         {
             throw new InvalidOperationException($"Agent '{Id}' is answering a request, which only reads: the agent's event handlers stage events.");
+        }
+    }
+
+    // A piece of state that the agent declares, as it's constructed: one that the registrations don't have, as the agent declares
+    // it, isn't in the agent states' registry, whose schemas a test checks, so the silo warns of it, once, and of a few at most.
+    private void Declared(StateKind kind, string name, Type? keyType, Type valueType)
+    {
+        var declared = new StateDeclaration(Id.Type, name, kind, keyType, valueType);
+        switch (_runtime.States.Report(declared, out var registered))
+        {
+            case UnregisteredState.New:
+                DispatchLog.UnregisteredState(Logger, Id.Type, name, declared.Describe(), registered is null ? "isn't registered" : $"is registered as {registered.Describe()}");
+                break;
+            case UnregisteredState.More:
+                DispatchLog.MoreUnregisteredState(Logger, Id.Type, name);
+                break;
         }
     }
 

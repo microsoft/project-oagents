@@ -19,6 +19,7 @@
     <Compile Include="..\Oagents.Runtime\Internal\JsonCanonicalizer.cs" Link="Shared\JsonCanonicalizer.cs" />
     <Compile Include="..\Oagents.Runtime\Internal\SchemaIds.cs" Link="Shared\SchemaIds.cs" />
     <Compile Include="..\Oagents.Runtime\Internal\SchemaGenerations.cs" Link="Shared\SchemaGenerations.cs" />
+    <Compile Include="..\Oagents.Runtime\Internal\StateKinds.cs" Link="Shared\StateKinds.cs" />
     <!-- The kit's tests compare schemas with its compatibility check directly. -->
     <InternalsVisibleTo Include="Oagents.Testing.Tests" />
   </ItemGroup>

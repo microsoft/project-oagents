@@ -1,6 +1,6 @@
 # Event types and their schemas
 
-> **Status:** v0.4 · **Date:** 2026-12-06 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); v0.3 points to the journals that each release recovers (P1-04, part 3); v0.4 points to state migrations (P1-04, part 4)
+> **Status:** v0.5 · **Date:** 2026-12-07 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); v0.3 points to the journals that each release recovers (P1-04, part 3); v0.4 points to state migrations (P1-04, part 4); v0.5 points to the schemas of agents' state, which the same check checks (P1-04, part 5)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.2 (the event envelope) and §4.5 (state and journaling) · [ADR-0005](adr/0005-json-schema-first.md) (JSON Schema-first payloads) · [ADR-0020](adr/0020-event-type-names.md) (event type names) · [`testing.md`](testing.md) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-04)
 
 Every event has a type, such as `com.contoso.orders.placed.v1`, which names what happened and, through the event-type registry, the JSON Schema of its data. Agents in other languages, declarative agents and models read events by those schemas, and each event says which schema its data follows, in its `dataschema`. A change to a payload is either compatible, so the type stays, or a new type, the next major version: a test checks which, against every revision of the schema recorded before.
@@ -196,6 +196,8 @@ Tests run in their output folder, and CI's builds name source files by paths of 
 
 The check reads each schema both as what its writers write and as what its readers take, which the schemas say: a required property is one that writers always write and readers need; and an object holds only the properties it declares, unless its `additionalProperties` says otherwise, and readers ignore others unless they refuse unknown properties. A number that the contract reads from a string too may be written as one too, as `JsonNumberHandling.WriteAsString` does, since a schema can't tell; but an integer's strings are a decimal's and any number's, so with web defaults, `int` to `double` breaks only old readers. The check knows the keywords that the exporter writes, the bounds of lengths, sizes and ranges, and local `$ref`s; any other keyword that differs between two revisions counts as breaking, since it can't tell, and annotations, such as `description` and `default`, don't count.
 
+The same check checks the schemas of agents' state against theirs, with `AgentStateSchemas.Verify`: a change that breaks it needs a migration, rather than a new event type ([the schemas of agents' state](journals.md#the-schemas-of-agents-state)).
+
 **Generator versions.** What Oagents generates for a contract is part of its schemas' history, since the revisions were recorded with it, so each revision follows the rules of the generator version that wrote it. The first version's documents carry no mark; a later version's carry `x-oagents-generator` with its version, which their ids digest. A release that changes what the generator writes takes the next version, and keeps writing each earlier version's documents of the current contract, to compare each recorded revision with its own version's: what the later generator adds, such as a constraint that it newly describes, doesn't count as a change of the payloads. A revision that a later generator wrote than the test's `Oagents.Testing` has fails the check, which can't compare it, and blocks recording.
 
 ## Journals name no types
@@ -204,6 +206,5 @@ A journal is an agent's state, which it recovers from, so a type's name in it wo
 
 ## Not yet
 
-- The JSON Schemas of agents' state, checked against their recorded revisions as event types' are (P1-04, part 5).
 - Event types defined by a JSON Schema alone, for declarative agents (P4-01), and descriptions in schemas.
 - Publishing the schemas, such as in AsyncAPI documents (P6-07).

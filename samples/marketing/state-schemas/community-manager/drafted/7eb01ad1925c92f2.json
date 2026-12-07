@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:7eb01ad1925c92f2",
+  "title": "community-manager drafted",
+  "x-oagents-state": "value",
+  "type": "boolean"
+}

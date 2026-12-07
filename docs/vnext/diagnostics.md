@@ -1,18 +1,19 @@
 # Oagents diagnostics
 
-> **Status:** v0.5 · **Date:** 2026-12-06 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2); v0.5 adds a state migration that never runs (P1-04, part 4)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`journals.md`](journals.md#migrating-an-agents-state) (state migrations) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04)
+> **Status:** v0.6 · **Date:** 2026-12-07 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2); v0.5 adds a state migration that never runs (P1-04, part 4); v0.6 adds state that the generator can't record (P1-04, part 5)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`journals.md`](journals.md#migrating-an-agents-state) (state migrations, and [the schemas of agents' state](journals.md#the-schemas-of-agents-state)) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04)
 
-Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types, upcasters and subscriptions that an assembly declares with attributes:
+Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types, upcasters and subscriptions that an assembly declares with attributes, and its agents' state:
 
 - the payload types with `[EventType]` that the assembly declares, and those its agents handle or answer from other assemblies, each with its JSON contract;
 - the request types that its agents answer, `IHandleRequest<TRequest, TResponse>`, each with its response's JSON contract, and those they answer while they handle an event, whose handlers have `[Interleave]`;
 - the upcasters that lead to the payloads its agents handle, which implement `IUpcastFrom<TPrevious, TSelf>`, down the chain to the first version, with each earlier version's event type;
-- its agents' `[Subscribe]`s.
+- its agents' `[Subscribe]`s;
+- the state that its agent classes declare with `AgentState`, in their own members and their base classes' in the assembly, by constant names, whose JSON Schemas a test checks ([the schemas of agents' state](journals.md#the-schemas-of-agents-state)).
 
 Every assembly that references the runtime has registrations, even with nothing to register. Silos and clients add them for every assembly whose agents Orleans finds, and `OagentsOptions.AddAssembly` adds another assembly's. An assembly with agents but no registrations was built without the generator, so the runtime refuses it when it starts: its attributes would otherwise be lost.
 
-When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020–OAG0022). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
+When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020–OAG0022, OAG0024). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
 
 - names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), and event types defined with a name that doesn't say what happened (OAG0011);
 - agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); with `[Interleave]`s that interleave nothing (OAG0019); and with a state migration that never runs (OAG0023).
@@ -46,6 +47,7 @@ They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig
 | [OAG0021](#oag0021) | Upcast from a payload type without an event type name | Error |
 | [OAG0022](#oag0022) | Upcasts that don't make a chain of versions | Error |
 | [OAG0023](#oag0023) | State migration that never runs | Warning |
+| [OAG0024](#oag0024) | State that the source generator can't record | Warning |
 
 ## OAG0001
 
@@ -478,3 +480,30 @@ public sealed class BillingAgent(AgentContext context) : Agent(context), IHandle
 ```
 
 **Fix:** override `StateVersion` with the version that the migration migrates to, such as `protected override int StateVersion => 1;`.
+
+## OAG0024
+
+**State that the source generator can't record** (warning)
+
+The generator records the state that an agent class declares with `AgentState`'s `GetOrAdd` methods, so that a test can check each piece's JSON Schema against its recorded revisions ([the schemas of agents' state](journals.md#the-schemas-of-agents-state)). It reports a declaration, in an agent class or one of its base classes in the assembly, that it can't record, whose schema the check then doesn't cover:
+
+- a name that isn't a constant, which can differ from one agent to the next;
+- a type that the registrations, a class of their own in a file of their own, can't name: a private nested type, which the JSON journal's source-generated contracts can't name either, a file's own type, or one that's obsolete as an error (the registrations name other obsolete types, such as an old state's kept to migrate it, and experimental ones without their warnings, which they suppress, as an agent class does where it names them);
+- a type that depends on a type parameter, such as a generic helper method's;
+- a name declared as two kinds or types of state, which a journal can't hold: neither is recorded.
+
+```csharp
+[Agent("orders")]
+public sealed class OrdersAgent : Agent
+{
+    public OrdersAgent(AgentContext context, IOptions<ShardOptions> shard)
+        : base(context)
+    {
+        _lines = context.State.GetOrAddList<Line>($"lines-{shard.Value.Name}"); // OAG0024: its name isn't a constant
+    }
+
+    private readonly IDurableList<Line> _lines;
+}
+```
+
+**Fix:** name the state with a constant, such as a literal, a `const` or `nameof`, since a name identifies the state in the journal for as long as the agent exists; make its type one that the assembly's other files can name, such as an `internal` one, and not obsolete as an error; and declare each name as one kind and type. The generator doesn't see state that a helper class declares for an agent, nor that a base class in another assembly declares, and reports nothing there: register such state with `OagentsOptions.AddState`, and the silos warn of what isn't registered as an agent declares it.

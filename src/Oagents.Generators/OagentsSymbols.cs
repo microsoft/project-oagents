@@ -13,6 +13,7 @@ internal sealed class OagentsSymbols
     private readonly INamedTypeSymbol _interleaveAttribute;
     private readonly INamedTypeSymbol _agentEvent;
     private readonly INamedTypeSymbol _upcastFrom;
+    private readonly INamedTypeSymbol _agentState;
 
     private OagentsSymbols(
         INamedTypeSymbol agent,
@@ -22,7 +23,8 @@ internal sealed class OagentsSymbols
         INamedTypeSymbol handleRequest,
         INamedTypeSymbol interleaveAttribute,
         INamedTypeSymbol agentEvent,
-        INamedTypeSymbol upcastFrom)
+        INamedTypeSymbol upcastFrom,
+        INamedTypeSymbol agentState)
     {
         _agent = agent;
         _agentAttribute = agentAttribute;
@@ -32,6 +34,7 @@ internal sealed class OagentsSymbols
         _interleaveAttribute = interleaveAttribute;
         _agentEvent = agentEvent;
         _upcastFrom = upcastFrom;
+        _agentState = agentState;
     }
 
     /// <summary>Gets the compilation's Oagents types, or <see langword="null"/> if it doesn't reference the runtime.</summary>
@@ -44,11 +47,30 @@ internal sealed class OagentsSymbols
         && compilation.GetTypeByMetadataName("Oagents.InterleaveAttribute") is { } interleaveAttribute
         && compilation.GetTypeByMetadataName("Oagents.AgentEvent") is { } agentEvent
         && compilation.GetTypeByMetadataName("Oagents.IUpcastFrom`2") is { } upcastFrom
-            ? new OagentsSymbols(agent, agentAttribute, eventTypeAttribute, handle, handleRequest, interleaveAttribute, agentEvent, upcastFrom)
+        && compilation.GetTypeByMetadataName("Oagents.AgentState") is { } agentState
+            ? new OagentsSymbols(agent, agentAttribute, eventTypeAttribute, handle, handleRequest, interleaveAttribute, agentEvent, upcastFrom, agentState)
             : null;
 
     /// <summary>Whether a type is an agent class that Orleans can activate: a concrete class that derives from <c>Agent</c>.</summary>
     public bool IsAgentClass(INamedTypeSymbol type) => type is { TypeKind: TypeKind.Class, IsAbstract: false } && DerivesFromAgent(type);
+
+    /// <summary>
+    /// Gets the kind of state that a method declares, if it's one of <c>AgentState</c>'s: <c>Value</c>, <c>Dictionary</c>,
+    /// <c>List</c>, <c>Queue</c>, <c>Set</c> or <c>Log</c>, as <c>Oagents.StateKind</c> names them.
+    /// </summary>
+    public string? StateKindOf(IMethodSymbol method) =>
+        SymbolEqualityComparer.Default.Equals(method.ContainingType, _agentState)
+            ? method.Name switch
+            {
+                "GetOrAddValue" => "Value",
+                "GetOrAddDictionary" => "Dictionary",
+                "GetOrAddList" => "List",
+                "GetOrAddQueue" => "Queue",
+                "GetOrAddSet" => "Set",
+                "GetOrAddLog" => "Log",
+                _ => null,
+            }
+            : null;
 
     /// <summary>Whether a class is <c>Agent</c> itself.</summary>
     public bool IsAgentBase(INamedTypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, _agent);
