@@ -687,6 +687,178 @@ public sealed class AnalyzerTests
     }
 
     [Fact]
+    public async Task OAG0027_AScheduleNameThatTheRuntimeRefuses()
+    {
+        var reported = await Analyze($$"""
+            [Agent("digest")]
+            [Schedule("", "@daily")]
+            [Schedule("bad\nname", "@daily")]
+            [Schedule("{{new string('x', 257)}}", "@daily")]
+            [Schedule("half \ud83d", "@daily")]
+            [Schedule(cron: "@daily", name: "named\tout of order")]
+            [Schedule("{{new string('x', 256)}}", "@hourly")]
+            [Schedule("jos\u00e9 \ud83d\ude00", "@monthly")]
+            public sealed class DigestAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context)
+                {
+                    Context.Schedules.Set("reply\t1", DateTimeOffset.UtcNow);
+                    Context.Schedules.Set(cron: "@daily", name: "");
+
+                    // Not reported: names, those that aren't constants, and a cancel's, which refuses none.
+                    Context.Schedules.Set("reply/1", DateTimeOffset.UtcNow);
+                    Context.Schedules.Set(triggered.Name, DateTimeOffset.UtcNow);
+                    _ = Context.Schedules.Cancel("");
+                    return default;
+                }
+            }
+
+            public static class Setup
+            {
+                public static void Configure(OagentsOptions options)
+                {
+                    options.AddSchedule("digest", "bad\u0007name", "@daily");
+
+                    // Not reported: another API's name, such as a piece of state's.
+                    options.AddState("digest", "bad\tstate", StateKind.List, typeof(string));
+                }
+            }
+            """);
+
+        Assert.Equal(
+            [
+                ("OAG0027", "\"\""),
+                ("OAG0027", "\"bad\\nname\""),
+                ("OAG0027", $"\"{new string('x', 257)}\""),
+                ("OAG0027", "\"half \\ud83d\""),
+                ("OAG0027", "\"named\\tout of order\""),
+                ("OAG0027", "\"reply\\t1\""),
+                ("OAG0027", "\"\""),
+                ("OAG0027", "\"bad\\u0007name\""),
+            ],
+            Generation.At(reported));
+        Assert.All(reported, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
+        Assert.Equal(
+            "'' isn't a schedule's name: use one of 1 to 256 characters, none of them control characters, and no surrogate without its pair",
+            reported[0].GetMessage());
+    }
+
+    [Fact]
+    public async Task OAG0028_ACronExpressionThatIsntOne()
+    {
+        var reported = await Analyze("""
+            [Agent("digest")]
+            [Schedule("quartz", "0 0 9 * * ? 2030")]
+            [Schedule("short", "9 * *")]
+            [Schedule("boot", "@reboot")]
+            [Schedule("listed", "0 9 * * MON;FRI")]
+            [Schedule("blank", " ")]
+            [Schedule(cron: "*/10 * * *", name: "named")]
+            [Schedule("daily", "@DAILY")]
+            [Schedule("weekdays", "H 9 * * MON-FRI")]
+            [Schedule("seconds", "*/30 * * * * *")]
+            [Schedule("last", "0 9 LW * 5L,FRI#3")]
+            public sealed class DigestAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context)
+                {
+                    Context.Schedules.Set("tick", "*/5 * * * * * *");
+
+                    // Not reported: expressions, with any white space between their fields, and those that aren't constants.
+                    Context.Schedules.Set("tock", "0\t9  * * *", "Europe/Amsterdam");
+                    Context.Schedules.Set("tuck", triggered.Name);
+                    return default;
+                }
+            }
+
+            public static class Setup
+            {
+                public static void Configure(OagentsOptions options) => options.AddSchedule("digest", "nightly", "0 2 * * * ;");
+            }
+            """);
+
+        Assert.Equal(
+            [
+                ("OAG0028", "\"0 0 9 * * ? 2030\""),
+                ("OAG0028", "\"9 * *\""),
+                ("OAG0028", "\"@reboot\""),
+                ("OAG0028", "\"0 9 * * MON;FRI\""),
+                ("OAG0028", "\" \""),
+                ("OAG0028", "\"*/10 * * *\""),
+                ("OAG0028", "\"*/5 * * * * * *\""),
+                ("OAG0028", "\"0 2 * * * ;\""),
+            ],
+            Generation.At(reported));
+        Assert.All(reported, diagnostic => Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity));
+        Assert.Equal(
+            [
+                "'0 0 9 * * ? 2030' isn't a cron expression, since it has 7 fields: a cron expression has five, from the minute to the day of the week, or six, with the second first, or is a macro, such as @daily",
+                "'9 * *' isn't a cron expression, since it has 3 fields: a cron expression has five, from the minute to the day of the week, or six, with the second first, or is a macro, such as @daily",
+                "'@reboot' isn't a cron expression, since '@reboot' isn't a macro: use @yearly, @annually, @monthly, @weekly, @daily, @midnight, @hourly, @every_minute or @every_second",
+                "'0 9 * * MON;FRI' isn't a cron expression, since its field 'MON;FRI' has ';', which no field takes: a field has numbers, names such as MON and JAN, and *, ?, ',', '-', '/', '#', L, W or H",
+                "' ' isn't a cron expression, since it has no fields: a cron expression has five, from the minute to the day of the week, or six, with the second first, or is a macro, such as @daily",
+            ],
+            reported.Take(5).Select(diagnostic => diagnostic.GetMessage()));
+    }
+
+    [Fact]
+    public async Task OAG0029_AnAgentClassThatDeclaresSchedulesWhoseOccurrencesItDoesntHandle()
+    {
+        var reported = await Analyze("""
+            [Agent("digest")]
+            [Schedule("digest", "@daily")]
+            public sealed class DigestAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+
+            // Not reported: classes that handle the occurrences, every event, or a type that both convert to, as their own
+            // handlers or a base's; and a class without schedules.
+            [Agent("handled")]
+            [Schedule("digest", "@daily")]
+            public sealed class HandledAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => default;
+            }
+
+            [Agent("everything")]
+            [Schedule("digest", "@daily")]
+            public sealed class EverythingAgent(AgentContext context) : Agent(context), IHandle<AgentEvent>
+            {
+                public ValueTask HandleAsync(AgentEvent @event, EventContext context) => default;
+            }
+
+            [Agent("anything")]
+            [Schedule("digest", "@daily")]
+            public sealed class AnythingAgent(AgentContext context) : Agent(context), IHandle<object>
+            {
+                public ValueTask HandleAsync(object @event, EventContext context) => default;
+            }
+
+            public abstract class HandlingBase(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => default;
+            }
+
+            [Agent("derived")]
+            [Schedule("digest", "@daily")]
+            public sealed class DerivedAgent(AgentContext context) : HandlingBase(context);
+
+            [Agent("plain")]
+            public sealed class PlainAgent(AgentContext context) : Agent(context), IHandle<OrderPlaced>
+            {
+                public ValueTask HandleAsync(OrderPlaced order, EventContext context) => default;
+            }
+            """);
+
+        Assert.Equal([("OAG0029", "DigestAgent")], Generation.At(reported));
+        Assert.Equal(DiagnosticSeverity.Error, reported[0].Severity);
+        Assert.Equal(
+            "Agent 'Contoso.Tests.DigestAgent' declares schedules, but handles neither ScheduleTriggered nor AgentEvent, so its agents can't activate: implement IHandle<ScheduleTriggered>",
+            reported[0].GetMessage());
+    }
+
+    [Fact]
     public async Task AttributesThatTakeArraysDontStopTheAnalyzers()
     {
         var compilation = Compile("""

@@ -225,3 +225,90 @@ public sealed class UnplannedAgent(AgentContext context) : Agent(context), IHand
 
     public Task<string[]> GetNotesAsync() => Task.FromResult(_notes.ToArray());
 }
+
+public interface IScheduleKeeperProbe : IGrainWithStringKey
+{
+    /// <summary>Each occurrence the agent handled: <c>{name} {occurrence} after {previous}</c>.</summary>
+    Task<string[]> GetTriggeredAsync();
+
+    /// <summary>Each occurrence's envelope: its source, and what it carries of a cause.</summary>
+    Task<string[]> GetEnvelopesAsync();
+
+    /// <summary>What the agent noted as it planned: why it couldn't set or cancel a schedule.</summary>
+    Task<string[]> GetNotesAsync();
+
+    /// <summary>The agent's schedules: <c>{name} next {next} previous {previous} cron {cron} zone {zone}</c>, and whether declared.</summary>
+    Task<string[]> GetSchedulesAsync();
+
+    /// <summary>How many wake-ups the agent sent itself that haven't woken it yet.</summary>
+    Task<int> GetPendingWakeUpsAsync();
+}
+
+/// <summary>
+/// Keeps the schedules that its class or its agent type declares, records their occurrences, and sets or cancels schedules as
+/// its plans say, noting why it can't.
+/// </summary>
+public abstract class ScheduleKeeper(AgentContext context) : Agent(context), IHandle<Plan>, IHandle<ScheduleTriggered>, IScheduleKeeperProbe
+{
+    private readonly IDurableList<string> _triggered = context.State.GetOrAddList<string>("triggered");
+    private readonly IDurableList<string> _envelopes = context.State.GetOrAddList<string>("envelopes");
+    private readonly IDurableList<string> _notes = context.State.GetOrAddList<string>("notes");
+
+    public ValueTask HandleAsync(Plan plan, EventContext context)
+    {
+        try
+        {
+            switch (plan.Action)
+            {
+                case "once":
+                    Context.Schedules.Set(plan.Name, plan.At!.Value);
+                    break;
+                case "cron":
+                    Context.Schedules.Set(plan.Name, plan.Cron!, plan.TimeZone);
+                    break;
+                case "cancel":
+                    _notes.Add($"cancelled {plan.Name}: {Context.Schedules.Cancel(plan.Name)}");
+                    break;
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            _notes.Add(exception.Message);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context)
+    {
+        _triggered.Add($"{triggered.Name} {PlannerAgent.Format(triggered.Occurrence)} after {PlannerAgent.Format(triggered.Previous)}");
+        var @event = context.Event;
+        _envelopes.Add($"{triggered.Name} from {@event.Source} cause {@event.CausationId ?? "-"} correlation {@event.CorrelationId ?? "-"} tenant {@event.TenantId ?? "-"} session {@event.SessionId ?? "-"} actor {@event.Actor ?? "-"}");
+        return ValueTask.CompletedTask;
+    }
+
+    public Task<string[]> GetTriggeredAsync() => Task.FromResult(_triggered.ToArray());
+
+    public Task<string[]> GetEnvelopesAsync() => Task.FromResult(_envelopes.ToArray());
+
+    public Task<string[]> GetNotesAsync() => Task.FromResult(_notes.ToArray());
+
+    public Task<string[]> GetSchedulesAsync() => Task.FromResult(Context.Schedules
+        .Select(schedule => $"{schedule.Name} next {PlannerAgent.Format(schedule.Next)} previous {PlannerAgent.Format(schedule.Previous)} cron {schedule.Cron ?? "-"} zone {schedule.TimeZone ?? "-"}{(schedule.Declared ? " declared" : string.Empty)}")
+        .ToArray());
+
+    public Task<int> GetPendingWakeUpsAsync() => Task.FromResult(Context.ScheduleTable.PendingWakeUps);
+}
+
+/// <summary>
+/// Declares its schedules with attributes, which the source generator registers: a digest every morning in Amsterdam, at a
+/// minute of the hour after 9:00 of each agent's own, and a check every ten minutes.
+/// </summary>
+[Agent("newsletter")]
+[Schedule("digest", "H 9 * * *", TimeZone = "Europe/Amsterdam")]
+[Schedule("check", "*/10 * * * *")]
+public sealed class NewsletterAgent(AgentContext context) : ScheduleKeeper(context);
+
+/// <summary>Keeps the schedules that each test declares for its agent type in code, as one release or another declares them.</summary>
+[Agent("almanac")]
+public sealed class AlmanacAgent(AgentContext context) : ScheduleKeeper(context);

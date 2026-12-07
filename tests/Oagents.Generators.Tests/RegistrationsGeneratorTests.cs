@@ -735,6 +735,40 @@ public sealed class RegistrationsGeneratorTests
     }
 
     [Fact]
+    public void RegistersTheSchedulesThatAgentClassesDeclare()
+    {
+        var generated = Generation.Run(Generation.Compile("Contoso.Community", """
+            using System.Threading.Tasks;
+            using Oagents;
+
+            namespace Contoso.Community;
+
+            [Agent("community-manager")]
+            [Schedule("digest", "H 9 * * MON-FRI", TimeZone = "Europe/Amsterdam")]
+            [Schedule("cleanup \"old\" posts", "@daily")]
+            public sealed class CommunityManagerAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+            {
+                public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => default;
+            }
+
+            // Every agent of a class that handles every event can have schedules too.
+            [Agent("auditor")]
+            [Schedule("tick", "*/30 * * * * *")]
+            public sealed partial class AuditorAgent(AgentContext context) : Agent(context), IHandle<AgentEvent>
+            {
+                public ValueTask HandleAsync(AgentEvent @event, EventContext context) => default;
+            }
+
+            [Schedule("audit", "0 3 1 * *", TimeZone = "America/New_York")]
+            public sealed partial class AuditorAgent;
+            """));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
     public void TheRegistrationsNameObsoleteAndExperimentalTypesWithoutTheirDiagnostics()
     {
         var drafts = Generation.Reference(Generation.Compile("Contoso.Drafts", """

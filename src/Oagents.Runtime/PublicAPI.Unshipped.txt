@@ -20,10 +20,12 @@ Oagents.AgentContext.State.get -> Oagents.AgentState!
 Oagents.AgentContext.Time.get -> System.TimeProvider!
 Oagents.AgentSchedule
 Oagents.AgentSchedule.<Clone>$() -> Oagents.AgentSchedule!
-Oagents.AgentSchedule.AgentSchedule(string! Name, System.DateTimeOffset? Next, System.DateTimeOffset? Previous, string? Cron, string? TimeZone) -> void
+Oagents.AgentSchedule.AgentSchedule(string! Name, System.DateTimeOffset? Next, System.DateTimeOffset? Previous, string? Cron, string? TimeZone, bool Declared) -> void
 Oagents.AgentSchedule.Cron.get -> string?
 Oagents.AgentSchedule.Cron.init -> void
-Oagents.AgentSchedule.Deconstruct(out string! Name, out System.DateTimeOffset? Next, out System.DateTimeOffset? Previous, out string? Cron, out string? TimeZone) -> void
+Oagents.AgentSchedule.Declared.get -> bool
+Oagents.AgentSchedule.Declared.init -> void
+Oagents.AgentSchedule.Deconstruct(out string! Name, out System.DateTimeOffset? Next, out System.DateTimeOffset? Previous, out string? Cron, out string? TimeZone, out bool Declared) -> void
 Oagents.AgentSchedule.Equals(Oagents.AgentSchedule? other) -> bool
 Oagents.AgentSchedule.Name.get -> string!
 Oagents.AgentSchedule.Name.init -> void
@@ -99,6 +101,7 @@ Oagents.Hosting.OagentsOptions.AddEphemeralTopic(string! eventType) -> Oagents.H
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddRequestType<TRequest, TResponse>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse>! responseJsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddSchedule(string! agentType, string! name, string! cron, string? timeZone = null) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddState(string! agentType, string! name, Oagents.StateKind kind, System.Type! valueType, System.Type? keyType = null) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddStreamTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddUpcaster<TPrevious, TNext>(System.Func<TPrevious, TNext>! upcast) -> Oagents.Hosting.OagentsOptions!
@@ -166,6 +169,12 @@ Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Ru
 Oagents.Runtime.IAgentIdResolver.TryGetAgentId(Orleans.Runtime.GrainId grainId, out Oagents.AgentId agent) -> bool
 Oagents.Runtime.IDeclarativeAgentTypes
 Oagents.Runtime.IDeclarativeAgentTypes.Contains(string! agentType) -> bool
+Oagents.ScheduleAttribute
+Oagents.ScheduleAttribute.Cron.get -> string!
+Oagents.ScheduleAttribute.Name.get -> string!
+Oagents.ScheduleAttribute.ScheduleAttribute(string! name, string! cron) -> void
+Oagents.ScheduleAttribute.TimeZone.get -> string?
+Oagents.ScheduleAttribute.TimeZone.set -> void
 Oagents.ScheduleTriggered
 Oagents.ScheduleTriggered.<Clone>$() -> Oagents.ScheduleTriggered!
 Oagents.ScheduleTriggered.Deconstruct(out string! Name, out System.DateTimeOffset Occurrence, out System.DateTimeOffset? Previous) -> void

@@ -60,6 +60,11 @@ internal static class WarehouseScenario
     /// <returns>What to dispose once the cluster has stopped: the deliveries withheld until then.</returns>
     public static async Task<IDisposable> LeaveWorkPendingAsync(AgentCluster cluster, CancellationToken cancellationToken)
     {
+        // Just after the top of an hour, before any agent activates: the clock's census, every hour, doesn't trigger before the
+        // journals are copied, so that they hold the same of it in every run.
+        var now = cluster.Test.Time.GetUtcNow();
+        await cluster.Test.AdvanceTimeAsync(Hour(now).AddHours(1).AddSeconds(1) - now, cancellationToken);
+
         // Deliveries that stay in their senders' outboxes: an order picked, for one packer; the reminder for an hour later, for
         // one dispatcher, and the picker's task for then; and two counts, one of which the inventory gives up on.
         var withheld = cluster.Deliveries.Withhold(delivery =>
@@ -69,9 +74,9 @@ internal static class WarehouseScenario
             || (delivery.Event.Type == WarehouseTypes.ShelfCounted && $"{Stocktaker(delivery.Event.Source)} {Count(delivery.Event)}" is "s-1 2" or "s-2 1"));
 
         // Schedules: a stocktake every half minute, which triggers once, for its latest occurrence, as the clock moves on for the
-        // gap below; and a restock and an audit later, for which it sent itself a wake-up.
+        // gap below; a restock and an audit later, for which it sent itself a wake-up; and the census that its class declares.
         await cluster.Agents.SendAsync(Clock, new ClockStarted(Clock.Key), cancellationToken);
-        await StateOfAsync(cluster, Clock, state => state.Count(line => line.StartsWith("schedule ", StringComparison.Ordinal)) == 3, cancellationToken);
+        await StateOfAsync(cluster, Clock, state => state.Count(line => line.StartsWith("schedule ", StringComparison.Ordinal)) == 4, cancellationToken);
 
         // A gap that times out: the inventory gives up on s-2's first count, and records it as missed. It starts the gap's
         // timer as it takes the second count, which the clock waits for.
@@ -186,13 +191,19 @@ internal static class WarehouseScenario
 
     // The clock's schedules: the stocktake triggered before the journals were copied, for its latest occurrence as the clock
     // moved on for the gap, and again each time the clock moved since, at most once a move, each after the one before; the
-    // restock once, at its time, in no particular order with the stocktake that came due with it; and the audit waits.
+    // restock once, at its time, in no particular order with the stocktake that came due with it; and the audit waits. The
+    // census, which the clock's class declares, the clock has from its activation, which a build without declared schedules
+    // left for the recovered cluster: it triggered for each hour that came due since, coalesced, at most once a move, or not
+    // at all if the clock activated after the last hour that came due.
     private static async Task CheckClockAsync(AgentCluster cluster, CancellationToken cancellationToken)
     {
         var latest = HalfMinute(cluster.Test.Time.GetUtcNow());
         var stocktake = $"schedule stocktake next {ClockAgent.Format(latest.AddSeconds(30))} previous {ClockAgent.Format(latest)}";
         var state = await StateOfAsync(
-            cluster, Clock, state => state.Contains(stocktake) && state.Any(line => line.StartsWith("restock ", StringComparison.Ordinal)), cancellationToken);
+            cluster,
+            Clock,
+            state => state.Contains(stocktake) && state.Any(line => line.StartsWith("restock ", StringComparison.Ordinal)) && CensusHandled(state),
+            cancellationToken);
         var started = DateTimeOffset.Parse(state[0]["started ".Length..], System.Globalization.CultureInfo.InvariantCulture);
 
         var stocktakes = state.Where(line => line.StartsWith("stocktake ", StringComparison.Ordinal)).Select(line => line.Split(' ')).ToList();
@@ -205,14 +216,32 @@ internal static class WarehouseScenario
 
         Assert.Equal(ClockAgent.Format(latest), stocktakes[^1][1]);
         Assert.Equal([$"restock {ClockAgent.Format(started.AddMinutes(30))} after -"], state.Where(line => line.StartsWith("restock ", StringComparison.Ordinal)));
+
+        var hour = Hour(cluster.Test.Time.GetUtcNow());
+        var censuses = state.Where(line => line.StartsWith("census ", StringComparison.Ordinal)).Select(line => line.Split(' ')).ToList();
+        Assert.InRange(censuses.Count, 0, 2);
+        for (var tick = 0; tick < censuses.Count; tick++)
+        {
+            Assert.Equal(tick == 0 ? "-" : censuses[tick - 1][1], censuses[tick][3]);
+        }
+
+        var census = $"schedule census next {ClockAgent.Format(hour.AddHours(1))} previous {(censuses.Count == 0 ? "-" : ClockAgent.Format(hour))}";
         Assert.Equal(
-            [$"schedule audit next {ClockAgent.Format(started.AddHours(3))} previous -", stocktake],
+            [$"schedule audit next {ClockAgent.Format(started.AddHours(3))} previous -", census, stocktake],
             state.Where(line => line.StartsWith("schedule ", StringComparison.Ordinal)));
+
+        // Handled once it has triggered: its schedule's previous occurrence is the latest that the clock handled.
+        static bool CensusHandled(string[] state) =>
+            state.SingleOrDefault(line => line.StartsWith("schedule census ", StringComparison.Ordinal))?.Split(' ')[5] is { } previous
+            && (previous == "-" || state.Any(line => line.StartsWith($"census {previous} ", StringComparison.Ordinal)));
     }
 
     // The latest half minute at or before a time: the stocktake's latest occurrence then.
     private static DateTimeOffset HalfMinute(DateTimeOffset time) =>
         new(time.Year, time.Month, time.Day, time.Hour, time.Minute, time.Second / 30 * 30, TimeSpan.Zero);
+
+    // The latest hour at or before a time: the census's latest occurrence then.
+    private static DateTimeOffset Hour(DateTimeOffset time) => new(time.Year, time.Month, time.Day, time.Hour, 0, 0, TimeSpan.Zero);
 
     private static Task<string[]> StateOfAsync(AgentCluster cluster, AgentId agent, CancellationToken cancellationToken) =>
         cluster.Client.GetGrain<IWarehouseProbe>(cluster.Resolver.GetGrainId(agent)).GetStateAsync().WaitAsync(cancellationToken);

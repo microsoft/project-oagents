@@ -7,7 +7,7 @@ namespace Oagents.Hosting;
 
 /// <summary>
 /// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions, ordered, stream and ephemeral topics
-/// that code declares, the agents' state, and how failed handlers are retried.
+/// that code declares, the agents' state and schedules, and how failed handlers are retried.
 /// </summary>
 /// <remarks>
 /// <para>Silos and clients share the event types and subscriptions, so configure them the same way in both.</para>
@@ -32,6 +32,7 @@ public sealed class OagentsOptions
     private readonly List<Upcaster> _upcasters = [];
     private readonly HashSet<(string AgentType, string RequestType)> _interleaved = [];
     private readonly List<StateDeclaration> _states = [];
+    private readonly List<ScheduleDeclaration> _schedules = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
 
@@ -51,6 +52,8 @@ public sealed class OagentsOptions
     internal IReadOnlyList<Upcaster> Upcasters => _upcasters;
 
     internal IReadOnlyList<StateDeclaration> States => _states;
+
+    internal IReadOnlyList<ScheduleDeclaration> Schedules => _schedules;
 
     /// <summary>
     /// Gets or sets how the runtime retries an event whose handler throws, unless a policy is set for the agent type or the
@@ -246,6 +249,55 @@ public sealed class OagentsOptions
         }
 
         _states.Add(new StateDeclaration(agentType, name, kind, keyType, valueType));
+        return this;
+    }
+
+    /// <summary>
+    /// Declares a schedule that every agent of a type keeps, as <see cref="ScheduleAttribute"/> on its class does: a cron
+    /// schedule, which each agent of the type sets as it activates.
+    /// </summary>
+    /// <param name="agentType">The agent type.</param>
+    /// <param name="name">
+    /// The schedule's name, unique in each agent: at most 256 characters, none of them control characters, and no surrogate
+    /// without its pair.
+    /// </param>
+    /// <param name="cron">
+    /// The cron expression: five fields, from the minute to the day of the week, such as <c>0 9 * * MON-FRI</c>; six, with the
+    /// second first; or a macro, such as <c>@daily</c>. <c>H</c> in a field stands for a value of the field's own for each
+    /// agent, the same every time.
+    /// </param>
+    /// <param name="timeZone">
+    /// The time zone of the expression's local times, by its IANA id, such as <c>Europe/Amsterdam</c>, or
+    /// <see langword="null"/> for UTC.
+    /// </param>
+    /// <returns>These options.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="agentType"/> isn't an agent type, <paramref name="name"/> isn't a schedule's name, or
+    /// <paramref name="cron"/> isn't a cron expression, or never occurs.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// The Oagents source generator registers the schedules that agent classes declare with <see cref="ScheduleAttribute"/>:
+    /// so declare here only those of an agent type whose class the generator doesn't build. The agent type's class handles
+    /// their occurrences, <see cref="ScheduleTriggered"/>, or its agents don't activate.
+    /// </para>
+    /// <para>
+    /// A name of an agent type's has one schedule: declared again alike, it's declared once, and otherwise the runtime refuses
+    /// it as it starts. A silo that doesn't know the time zone doesn't start, since its agents couldn't work out the schedule's
+    /// occurrences; a client doesn't check.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddSchedule(string agentType, string name, string cron, string? timeZone = null)
+    {
+        CheckAgentType(agentType);
+        AgentSchedules.CheckName(name);
+        CronSchedule.Check(cron);
+        if (timeZone is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(timeZone);
+        }
+
+        _schedules.Add(new ScheduleDeclaration(agentType, name, cron, timeZone));
         return this;
     }
 

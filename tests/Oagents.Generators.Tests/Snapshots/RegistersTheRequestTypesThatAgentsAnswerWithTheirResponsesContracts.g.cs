@@ -6,7 +6,7 @@
 
 namespace Oagents.Generated
 {
-    /// <summary>Registers the event types, request types, upcasters and subscriptions that this assembly declares with attributes, and its agents' state.</summary>
+    /// <summary>Registers the event types, request types, upcasters, subscriptions and schedules that this assembly declares with attributes, and its agents' state.</summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Oagents.Generators", "0.1.0.0")]
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     internal sealed class OagentsRegistrations_Contoso_Board : global::Oagents.Hosting.IOagentsRegistrations

@@ -223,4 +223,49 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         helpLinkUri: HelpLinks + "oag0024");
+
+    public static readonly DiagnosticDescriptor MisplacedSchedule = new(
+        "OAG0025",
+        "Schedule on a class that isn't an agent class",
+        "[Schedule] on '{0}' declares nothing: put it on a class that derives from Agent, has [Agent], and isn't abstract",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0025");
+
+    public static readonly DiagnosticDescriptor SharedScheduleName = new(
+        "OAG0026",
+        "Schedule name declared more than once",
+        "Agent type '{0}' declares schedule '{1}' more than once, so none of them is registered: an agent's schedules have a name each",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0026");
+
+    public static readonly DiagnosticDescriptor InvalidScheduleName = new(
+        "OAG0027",
+        "Schedule name that the runtime refuses",
+        "'{0}' isn't a schedule's name: use one of 1 to 256 characters, none of them control characters, and no surrogate without its pair",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0027");
+
+    public static readonly DiagnosticDescriptor InvalidCron = new(
+        "OAG0028",
+        "Cron expression that isn't one",
+        "'{0}' isn't a cron expression, since {1}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0028");
+
+    public static readonly DiagnosticDescriptor SchedulesWithoutHandler = new(
+        "OAG0029",
+        "Agent class that declares schedules whose occurrences it doesn't handle",
+        "Agent '{0}' declares schedules, but handles neither ScheduleTriggered nor AgentEvent, so its agents can't activate: implement IHandle<ScheduleTriggered>",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0029");
 }

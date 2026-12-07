@@ -82,6 +82,15 @@ internal sealed record SubscriptionDeclarations(EquatableArray<SubscriptionModel
 /// <summary>A subscription, as <c>Oagents.Subscription</c>'s constructor takes it.</summary>
 internal sealed record SubscriptionModel(string Kind, string EventType, string AgentType, string? Key, string? Tenant);
 
+/// <summary>The schedules that one declaration's <c>[Schedule]</c>s declare, and their problems.</summary>
+internal sealed record ScheduleDeclarations(EquatableArray<ScheduleModel> Schedules, EquatableArray<DiagnosticInfo> Diagnostics);
+
+/// <summary>A schedule that an agent class declares, as <c>OagentsOptions.AddSchedule</c> takes it, and where.</summary>
+internal sealed record ScheduleModel(string AgentType, string Name, string Cron, string? TimeZone, LocationInfo? Location);
+
+/// <summary>A schedule to register: its agent type, its name, its cron expression and its time zone.</summary>
+internal sealed record ScheduleRegistration(string AgentType, string Name, string Cron, string? TimeZone);
+
 /// <summary>An event type to register: its name, its payload type, and the JSON context with its contract.</summary>
 internal sealed record EventTypeRegistration(string EventType, string Type, string Context);
 
@@ -105,6 +114,7 @@ internal sealed record RegistrationsModel(
     EquatableArray<UpcasterRegistration> Upcasters,
     EquatableArray<InterleaveRegistration> Interleaves,
     EquatableArray<SubscriptionModel> Subscriptions,
+    EquatableArray<ScheduleRegistration> Schedules,
     EquatableArray<StateRegistration> States,
     EquatableArray<string> Suppressed,
     EquatableArray<DiagnosticInfo> Diagnostics);

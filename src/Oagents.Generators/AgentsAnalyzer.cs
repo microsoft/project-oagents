@@ -7,8 +7,8 @@ namespace Oagents.Generators;
 /// <summary>
 /// Checks agent classes: that they name their agent type (OAG0012, OAG0013), that their handlers are handlers (OAG0014),
 /// that they can handle the events they subscribe to (OAG0015), that they keep their durable state where the runtime
-/// sees its changes (OAG0016), that their <c>[Interleave]</c>s interleave requests (OAG0019), and that their state
-/// migrations run (OAG0023).
+/// sees its changes (OAG0016), that their <c>[Interleave]</c>s interleave requests (OAG0019), that their state
+/// migrations run (OAG0023), and that they handle the occurrences of the schedules they declare (OAG0029).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AgentsAnalyzer : DiagnosticAnalyzer
@@ -37,6 +37,7 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
         Descriptors.DurableStateFromServices,
         Descriptors.UnregisteredInterleave,
         Descriptors.MigrationThatNeverRuns,
+        Descriptors.SchedulesWithoutHandler,
     ];
 
     /// <inheritdoc />
@@ -57,11 +58,18 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
                 .Select(start.Compilation.GetTypeByMetadataName)
                 .OfType<INamedTypeSymbol>()
                 .ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-            start.RegisterSymbolAction(context => Analyze(context, oagents, eventContext, subscribe, durable), SymbolKind.NamedType);
+            var schedules = Schedules.From(start.Compilation);
+            start.RegisterSymbolAction(context => Analyze(context, oagents, eventContext, subscribe, durable, schedules), SymbolKind.NamedType);
         });
     }
 
-    private static void Analyze(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol eventContext, INamedTypeSymbol subscribe, ImmutableHashSet<INamedTypeSymbol> durable)
+    private static void Analyze(
+        SymbolAnalysisContext context,
+        OagentsSymbols oagents,
+        INamedTypeSymbol eventContext,
+        INamedTypeSymbol subscribe,
+        ImmutableHashSet<INamedTypeSymbol> durable,
+        Schedules? schedules)
     {
         if (context.Symbol is not INamedTypeSymbol { TypeKind: TypeKind.Class } type)
         {
@@ -121,7 +129,27 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
         {
             AnalyzeSubscriptions(context, oagents, type, subscribe);
             AnalyzeMigration(context, oagents, type);
+            if (schedules is not null)
+            {
+                AnalyzeSchedules(context, oagents, type, schedules);
+            }
         }
+    }
+
+    // A class that declares schedules handles their occurrences, or every event, since its agents otherwise fail to activate.
+    // IHandle<in TEvent> is contravariant: a handler of a type that the occurrence's payload or envelope converts to handles it.
+    private static void AnalyzeSchedules(SymbolAnalysisContext context, OagentsSymbols oagents, INamedTypeSymbol type, Schedules schedules)
+    {
+        if (!type.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, schedules.Attribute))
+            || oagents.HandlerPayloads(type).Any(payload => Converts(schedules.Triggered, payload) || Converts(schedules.Envelope, payload)))
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(Descriptors.SchedulesWithoutHandler, type.Locations.FirstOrDefault(), Names.Display(type)));
+
+        bool Converts(ITypeSymbol source, ITypeSymbol payload) =>
+            context.Compilation.ClassifyCommonConversion(source, payload) is { IsImplicit: true } conversion && (conversion.IsIdentity || conversion.IsReference);
     }
 
     // A migration that an agent class overrides, or inherits, runs only for a state version above 0, which the class or one of
@@ -216,4 +244,15 @@ public sealed class AgentsAnalyzer : DiagnosticAnalyzer
 
     private static Location AttributeLocation(AttributeData attribute, CancellationToken cancellationToken) =>
         attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? Location.None;
+
+    // The types of agents' declared schedules, if the compilation's runtime has them.
+    private sealed record Schedules(INamedTypeSymbol Attribute, INamedTypeSymbol Triggered, INamedTypeSymbol Envelope)
+    {
+        public static Schedules? From(Compilation compilation) =>
+            compilation.GetTypeByMetadataName("Oagents.ScheduleAttribute") is { } attribute
+            && compilation.GetTypeByMetadataName("Oagents.ScheduleTriggered") is { } triggered
+            && compilation.GetTypeByMetadataName("Oagents.AgentEvent") is { } envelope
+                ? new Schedules(attribute, triggered, envelope)
+                : null;
+    }
 }

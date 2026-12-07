@@ -1,24 +1,25 @@
 # Oagents diagnostics
 
-> **Status:** v0.6 · **Date:** 2026-12-07 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2); v0.5 adds a state migration that never runs (P1-04, part 4); v0.6 adds state that the generator can't record (P1-04, part 5)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`journals.md`](journals.md#migrating-an-agents-state) (state migrations, and [the schemas of agents' state](journals.md#the-schemas-of-agents-state)) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04)
+> **Status:** v0.7 · **Date:** 2026-12-07 · v0.1 documented the source generator's diagnostics (P1-03, part 1); v0.2 adds the analyzers' (P1-03, part 2); v0.3 adds those of request types and `[Interleave]` (P1-08, part 1); v0.4 adds those of upcasters (P1-04, part 2); v0.5 adds a state migration that never runs (P1-04, part 4); v0.6 adds state that the generator can't record (P1-04, part 5); v0.7 adds those of the schedules that agent classes declare (P1-09, part 2)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.4 (registrations from attributes), §4.6 (asks), §4.7 (schedules) · [`event-types.md`](event-types.md#upcasters) (upcasters) · [`journals.md`](journals.md#migrating-an-agents-state) (state migrations, and [the schemas of agents' state](journals.md#the-schemas-of-agents-state)) · [`schedules.md`](schedules.md#declaring-schedules) (declared schedules) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-03, P1-08, P1-04, P1-09)
 
-Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types, upcasters and subscriptions that an assembly declares with attributes, and its agents' state:
+Oagents' source generator and analyzers ship in the `Oagents.Runtime` package. The generator registers the event types, request types, upcasters, subscriptions and schedules that an assembly declares with attributes, and its agents' state:
 
 - the payload types with `[EventType]` that the assembly declares, and those its agents handle or answer from other assemblies, each with its JSON contract;
 - the request types that its agents answer, `IHandleRequest<TRequest, TResponse>`, each with its response's JSON contract, and those they answer while they handle an event, whose handlers have `[Interleave]`;
 - the upcasters that lead to the payloads its agents handle, which implement `IUpcastFrom<TPrevious, TSelf>`, down the chain to the first version, with each earlier version's event type;
 - its agents' `[Subscribe]`s;
+- its agent classes' `[Schedule]`s, the schedules that every agent of the class keeps ([declaring schedules](schedules.md#declaring-schedules));
 - the state that its agent classes declare with `AgentState`, in their own members and their base classes' in the assembly, by constant names, whose JSON Schemas a test checks ([the schemas of agents' state](journals.md#the-schemas-of-agents-state)).
 
 Every assembly that references the runtime has registrations, even with nothing to register. Silos and clients add them for every assembly whose agents Orleans finds, and `OagentsOptions.AddAssembly` adds another assembly's. An assembly with agents but no registrations was built without the generator, so the runtime refuses it when it starts: its attributes would otherwise be lost.
 
-When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020–OAG0022, OAG0024). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
+When the generator can't register something, it reports where that thing is declared (OAG0001–OAG0007, OAG0017, OAG0018, OAG0020–OAG0022, OAG0024–OAG0026). The analyzers report, where code writes them, what the runtime would refuse when it runs, or wouldn't see:
 
-- names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), and event types defined with a name that doesn't say what happened (OAG0011);
-- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); with `[Interleave]`s that interleave nothing (OAG0019); and with a state migration that never runs (OAG0023).
+- names that code writes as constants, in Oagents' attributes and as the arguments of its APIs: event type names, prefixes and agent types that break their conventions (OAG0008–OAG0010), event types defined with a name that doesn't say what happened (OAG0011), and schedules' names and cron expressions that the runtime refuses (OAG0027, OAG0028);
+- agent classes: without their agent type, or with one where no agent can be (OAG0012, OAG0013); with methods that look like handlers, but handle nothing (OAG0014); with subscriptions to events that they can't handle (OAG0015); with durable state that the runtime doesn't see (OAG0016); with `[Interleave]`s that interleave nothing (OAG0019); with a state migration that never runs (OAG0023); and with schedules whose occurrences they don't handle (OAG0029).
 
-Oagents' APIs name the parameters that take names `eventType`, `prefix` and `agentType`, which is how the analyzers find them. They don't check the candidates of predicates, which return a `bool` for any string, such as `EventTypeName.IsValid` and `IDeclarativeAgentTypes.Contains`.
+Oagents' APIs name the parameters that take names `eventType`, `prefix`, `agentType` and `cron`, and a schedule's `name` where `AgentSchedules.Set` and `OagentsOptions.AddSchedule` take it, which is how the analyzers find them. They don't check the candidates of predicates, which return a `bool` for any string, such as `EventTypeName.IsValid` and `IDeclarativeAgentTypes.Contains`.
 
 They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig` and `NoWarn` configure them. Each section is its diagnostic's help link.
 
@@ -48,6 +49,11 @@ They're ordinary compiler diagnostics: `#pragma warning disable`, `.editorconfig
 | [OAG0022](#oag0022) | Upcasts that don't make a chain of versions | Error |
 | [OAG0023](#oag0023) | State migration that never runs | Warning |
 | [OAG0024](#oag0024) | State that the source generator can't record | Warning |
+| [OAG0025](#oag0025) | Schedule on a class that isn't an agent class | Error |
+| [OAG0026](#oag0026) | Schedule name declared more than once | Error |
+| [OAG0027](#oag0027) | Schedule name that the runtime refuses | Error |
+| [OAG0028](#oag0028) | Cron expression that isn't one | Error |
+| [OAG0029](#oag0029) | Agent class that declares schedules whose occurrences it doesn't handle | Error |
 
 ## OAG0001
 
@@ -507,3 +513,96 @@ public sealed class OrdersAgent : Agent
 ```
 
 **Fix:** name the state with a constant, such as a literal, a `const` or `nameof`, since a name identifies the state in the journal for as long as the agent exists; make its type one that the assembly's other files can name, such as an `internal` one, and not obsolete as an error; and declare each name as one kind and type. The generator doesn't see state that a helper class declares for an agent, nor that a base class in another assembly declares, and reports nothing there: register such state with `OagentsOptions.AddState`, and the silos warn of what isn't registered as an agent declares it.
+
+## OAG0025
+
+**Schedule on a class that isn't an agent class** (error)
+
+`[Schedule]` declares a schedule that every agent of a class keeps ([declaring schedules](schedules.md#declaring-schedules)), so it goes on an agent class: a class that derives from `Agent`, isn't abstract, and has `[Agent]`. Anywhere else, it declares nothing, since no agent type has it: a base class's isn't inherited either.
+
+```csharp
+public abstract class NewsletterBase(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+{
+    // …
+}
+
+[Schedule("digest", "@daily")] // OAG0025: an abstract class names no agent type
+public abstract class DailyNewsletterBase(AgentContext context) : NewsletterBase(context);
+```
+
+**Fix:** put it on the agent class itself, with `[Agent]`.
+
+## OAG0026
+
+**Schedule name declared more than once** (error)
+
+A name names one schedule in each agent, so an agent type declares each of its schedules' names once. The generator reports every `[Schedule]` of a name that the agent type declares more than once, in one declaration of its class or across several of a partial class, even alike, and registers none of them.
+
+```csharp
+[Agent("newsletter")]
+[Schedule("digest", "0 9 * * *")]
+[Schedule("digest", "0 17 * * *")] // OAG0026: twice a day is two schedules
+public sealed class NewsletterAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+{
+    // …
+}
+```
+
+**Fix:** give each schedule a name of its own, such as `morning-digest` and `evening-digest`, or one expression that occurs at both times, such as `0 9,17 * * *`.
+
+## OAG0027
+
+**Schedule name that the runtime refuses** (error)
+
+A schedule's name is its key in the agent's journal, and its occurrences carry it in UTF-8. So it has 1 to 256 characters, none of them control characters, and no surrogate without its pair, as a name cut short in an emoji has; `AgentSchedules.Set` and `OagentsOptions.AddSchedule` throw for any other. The analyzer reports such a name where code writes it as a constant: in `[Schedule]`, and as the `name` of `AgentSchedules.Set` and `OagentsOptions.AddSchedule`. It doesn't check `AgentSchedules.Cancel`'s, which only returns that the agent has no such schedule.
+
+```csharp
+[Agent("newsletter")]
+[Schedule("digest\n", "@daily")] // OAG0027: a control character
+public sealed class NewsletterAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+{
+    // …
+}
+```
+
+**Fix:** name the schedule with printable characters, at most 256 of them.
+
+## OAG0028
+
+**Cron expression that isn't one** (error)
+
+The runtime reads a schedule's cron expression with Cronos: five fields, from the minute to the day of the week, or six, with the second first, or a macro ([cron schedules](schedules.md#cron-schedules)). The analyzer reports an expression whose form isn't one's, where code writes it as a constant, in `[Schedule]` and as the `cron` of Oagents' APIs:
+
+- one with another number of fields, such as Quartz's seven, with the year;
+- a macro other than `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`, `@every_minute` and `@every_second`, in any case;
+- a field with a character that no field takes: fields have numbers, names such as `MON` and `JAN`, and `*`, `?`, `,`, `-`, `/`, `#`, `L`, `W` and `H`.
+
+It checks the form only, so it never refuses what the runtime takes; the runtime reads the whole expression as it starts, for a declared schedule, and as a handler sets one, and refuses more, such as a value outside its field's range, an expression that never occurs, such as February 30th, or a declared one that never occurs for some agents, such as `0 0 31 H *`, whose `H` is a month without a 31st day for some.
+
+```csharp
+[Agent("newsletter")]
+[Schedule("digest", "0 0 9 * * ? 2030")] // OAG0028: seven fields
+public sealed class NewsletterAgent(AgentContext context) : Agent(context), IHandle<ScheduleTriggered>
+{
+    // …
+}
+```
+
+**Fix:** write the expression with five fields, or six, such as `0 9 * * *`, or a macro.
+
+## OAG0029
+
+**Agent class that declares schedules whose occurrences it doesn't handle** (error)
+
+Each occurrence of a schedule is a `ScheduleTriggered` event that the runtime sends the agent, so an agent class with `[Schedule]`s handles it, with `IHandle<ScheduleTriggered>`, or every event, with `IHandle<AgentEvent>`, itself or through a base class. One that doesn't would dead-letter every occurrence, so the runtime refuses its agents' activation instead, and the analyzer reports the class.
+
+```csharp
+[Agent("newsletter")]
+[Schedule("digest", "@daily")]
+public sealed class NewsletterAgent(AgentContext context) : Agent(context), IHandle<IssuePublished> // OAG0029
+{
+    public ValueTask HandleAsync(IssuePublished issue, EventContext context) => default;
+}
+```
+
+**Fix:** implement `IHandle<ScheduleTriggered>`, and handle each schedule by its name.

@@ -8,15 +8,16 @@ namespace Oagents.Generators;
 
 /// <summary>
 /// Checks the names that code writes as constants, which the runtime would reject when it runs: event type names (D20,
-/// OAG0008), their prefixes (OAG0009) and agent types (OAG0010), and whether an event type that code defines ends in a
-/// past-tense verb (OAG0011).
+/// OAG0008), their prefixes (OAG0009), agent types (OAG0010), schedules' names (OAG0027) and cron expressions (OAG0028); and
+/// whether an event type that code defines ends in a past-tense verb (OAG0011).
 /// </summary>
 /// <remarks>
-/// It reads Oagents' attributes, <c>[EventType]</c>, <c>[Subscribe]</c> and <c>[Agent]</c>, and the arguments of Oagents'
-/// APIs, which name their parameters by convention: <c>eventType</c>, <c>prefix</c> and <c>agentType</c>, and the
-/// <c>type</c> of <c>AgentId</c> and of <c>TopicId</c>. It doesn't read the arguments of predicates, which return a bool for
-/// any string, such as <c>EventTypeName.IsValid</c> and <c>IDeclarativeAgentTypes.Contains</c>, nor the type of an
-/// <c>AgentEvent</c>, which can be any CloudEvents type.
+/// It reads Oagents' attributes, <c>[EventType]</c>, <c>[Subscribe]</c>, <c>[Agent]</c> and <c>[Schedule]</c>, and the
+/// arguments of Oagents' APIs, which name their parameters by convention: <c>eventType</c>, <c>prefix</c>, <c>agentType</c>
+/// and <c>cron</c>, the <c>type</c> of <c>AgentId</c> and of <c>TopicId</c>, and the <c>name</c> of the schedule that
+/// <c>AgentSchedules.Set</c> and <c>OagentsOptions.AddSchedule</c> set. It doesn't read the arguments of predicates, which
+/// return a bool for any string, such as <c>EventTypeName.IsValid</c> and <c>IDeclarativeAgentTypes.Contains</c>, nor the
+/// type of an <c>AgentEvent</c>, which can be any CloudEvents type.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NamesAnalyzer : DiagnosticAnalyzer
@@ -26,7 +27,7 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        [Descriptors.InvalidEventType, Descriptors.InvalidPrefix, Descriptors.InvalidAgentType, Descriptors.NotPastTense];
+        [Descriptors.InvalidEventType, Descriptors.InvalidPrefix, Descriptors.InvalidAgentType, Descriptors.NotPastTense, Descriptors.InvalidScheduleName, Descriptors.InvalidCron];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -46,6 +47,19 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
     {
         foreach (var attribute in context.Symbol.GetAttributes())
         {
+            // A schedule's two arguments are its name and its cron expression.
+            if (Same(attribute.AttributeClass, symbols.ScheduleAttribute))
+            {
+                var arguments = attribute.ConstructorArguments;
+                if (arguments.Length == 2 && arguments.All(argument => argument.Kind == TypedConstantKind.Primitive))
+                {
+                    Check(context.ReportDiagnostic, NameKind.ScheduleName, arguments[0].Value as string ?? string.Empty, ArgumentLocation(attribute, 0, "name", context.CancellationToken));
+                    Check(context.ReportDiagnostic, NameKind.Cron, arguments[1].Value as string ?? string.Empty, ArgumentLocation(attribute, 1, "cron", context.CancellationToken));
+                }
+
+                continue;
+            }
+
             // Only Oagents' attributes, whose one argument is the name, rather than every attribute of every type.
             var kind = attribute.AttributeClass switch
             {
@@ -56,9 +70,9 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
                 _ => NameKind.None,
             };
 
-            if (kind != NameKind.None && Names.Argument(attribute) is string name)
+            if (kind != NameKind.None && Names.Argument(attribute) is string named)
             {
-                Check(context.ReportDiagnostic, kind, name, ArgumentLocation(attribute, context.CancellationToken));
+                Check(context.ReportDiagnostic, kind, named, ArgumentLocation(attribute, 0, parameter: null, context.CancellationToken));
             }
         }
     }
@@ -113,6 +127,9 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
             "eventType" => NameKind.EventType,
             "prefix" => NameKind.Prefix,
             "agentType" => NameKind.AgentType,
+            "cron" => NameKind.Cron,
+            "name" when (method.Name == "Set" && Same(method.ContainingType, symbols.AgentSchedules))
+                || (method.Name == "AddSchedule" && Same(method.ContainingType, symbols.OagentsOptions)) => NameKind.ScheduleName,
             "type" when method.MethodKind == MethodKind.Constructor && Same(method.ContainingType, symbols.AgentId) => NameKind.AgentType,
             "type" when method.MethodKind == MethodKind.Constructor && Same(method.ContainingType, symbols.TopicId) => NameKind.EventType,
             _ => NameKind.None,
@@ -138,14 +155,24 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
             case NameKind.AgentType when !OagentsNames.IsAgentType(name):
                 report(Diagnostic.Create(Descriptors.InvalidAgentType, location, name));
                 break;
+            case NameKind.ScheduleName when !OagentsNames.IsScheduleName(name):
+                report(Diagnostic.Create(Descriptors.InvalidScheduleName, location, name));
+                break;
+            case NameKind.Cron when OagentsNames.CronProblem(name) is { } problem:
+                report(Diagnostic.Create(Descriptors.InvalidCron, location, name, problem));
+                break;
         }
     }
 
-    // The attribute's first argument, where it's written, or the attribute.
-    private static Location ArgumentLocation(AttributeData attribute, CancellationToken cancellationToken) =>
+    // An attribute's argument, where it's written: the one that names its parameter, as constructor arguments can, out of
+    // their order, or else the one at its position; or the attribute.
+    private static Location ArgumentLocation(AttributeData attribute, int index, string? parameter, CancellationToken cancellationToken) =>
         attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) switch
         {
-            AttributeSyntax { ArgumentList.Arguments: { Count: > 0 } arguments } => arguments[0].Expression.GetLocation(),
+            AttributeSyntax { ArgumentList.Arguments: { } arguments } syntax =>
+                (arguments.FirstOrDefault(argument => parameter is not null && argument.NameColon?.Name.Identifier.ValueText == parameter)
+                    ?? (arguments.Count > index ? arguments[index] : null))?.Expression.GetLocation()
+                ?? syntax.GetLocation(),
             { } syntax => syntax.GetLocation(),
             null => Location.None,
         };
@@ -160,6 +187,8 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
         Prefix,
         EventTypeOrPrefix,
         AgentType,
+        ScheduleName,
+        Cron,
     }
 
     // The Oagents types whose names the analyzer reads, those the compilation has.
@@ -170,6 +199,10 @@ public sealed class NamesAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? AgentAttribute { get; } = compilation.GetTypeByMetadataName("Oagents.AgentAttribute");
 
         public INamedTypeSymbol? SubscribeAttribute { get; } = compilation.GetTypeByMetadataName("Oagents.SubscribeAttribute");
+
+        public INamedTypeSymbol? ScheduleAttribute { get; } = compilation.GetTypeByMetadataName("Oagents.ScheduleAttribute");
+
+        public INamedTypeSymbol? AgentSchedules { get; } = compilation.GetTypeByMetadataName("Oagents.AgentSchedules");
 
         public INamedTypeSymbol? Subscription { get; } = compilation.GetTypeByMetadataName("Oagents.Subscription");
 

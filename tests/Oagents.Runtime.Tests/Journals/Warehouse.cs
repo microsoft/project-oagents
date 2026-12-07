@@ -258,9 +258,11 @@ public sealed class AuditorAgent(AgentContext context) : Agent(context), IHandle
 
 /// <summary>
 /// Keeps the warehouse's schedules, which earlier releases' journals don't have: a stocktake every half minute, a restock half
-/// an hour after it started, and an audit three hours after it. It records each occurrence as it triggers.
+/// an hour after it started, and an audit three hours after it, which its handler sets; and a census every hour, which its
+/// class declares, so that it has it from its first activation. It records each occurrence as it triggers.
 /// </summary>
 [Agent("clock")]
+[Schedule("census", "0 * * * *")]
 public sealed class ClockAgent(AgentContext context) : Agent(context), IHandle<ClockStarted>, IHandle<ScheduleTriggered>, IWarehouseProbe
 {
     private readonly IDurableValue<string> _started = context.State.GetOrAddValue<string>("started");

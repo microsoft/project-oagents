@@ -10,7 +10,8 @@ internal static class Registrations
         ImmutableArray<DeclaredEventType> declared,
         ImmutableArray<JsonContextDeclaration> contexts,
         ImmutableArray<AgentDeclaration> agents,
-        ImmutableArray<SubscriptionDeclarations> subscriptions)
+        ImmutableArray<SubscriptionDeclarations> subscriptions,
+        ImmutableArray<ScheduleDeclarations> schedules)
     {
         var diagnostics = new List<DiagnosticInfo>();
 
@@ -210,6 +211,23 @@ internal static class Registrations
 
         diagnostics.AddRange(subscriptions.SelectMany(declaration => declaration.Diagnostics));
 
+        // The schedules that agent classes declare: a name of an agent type's names one, so one declared more than once is
+        // none of them.
+        var declaredSchedules = new List<ScheduleRegistration>();
+        foreach (var named in schedules.SelectMany(declaration => declaration.Schedules).GroupBy(schedule => (schedule.AgentType, schedule.Name)))
+        {
+            var all = named.ToList();
+            if (all.Count > 1)
+            {
+                diagnostics.AddRange(all.Select(schedule => DiagnosticInfo.Create(Descriptors.SharedScheduleName, schedule.Location, schedule.AgentType, schedule.Name)));
+                continue;
+            }
+
+            declaredSchedules.Add(new ScheduleRegistration(all[0].AgentType, all[0].Name, all[0].Cron, all[0].TimeZone));
+        }
+
+        diagnostics.AddRange(schedules.SelectMany(declaration => declaration.Diagnostics));
+
         // The state that the agents declare, by agent type and name, and what of it the generator can't record.
         var states = agents
             .SelectMany(agent => agent.States.Select(state => new StateRegistration(agent.AgentType, state.Name, state.Kind, state.ValueType, state.KeyType)))
@@ -233,6 +251,10 @@ internal static class Registrations
                 .ThenBy(subscription => subscription.Kind, StringComparer.Ordinal)
                 .ThenBy(subscription => subscription.Key, StringComparer.Ordinal)
                 .ThenBy(subscription => subscription.Tenant, StringComparer.Ordinal)
+                .ToEquatableArray(),
+            declaredSchedules
+                .OrderBy(schedule => schedule.AgentType, StringComparer.Ordinal)
+                .ThenBy(schedule => schedule.Name, StringComparer.Ordinal)
                 .ToEquatableArray(),
             states,
             agents.SelectMany(agent => agent.States.SelectMany(state => state.Suppressed)).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToEquatableArray(),

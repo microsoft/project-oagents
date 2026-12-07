@@ -195,6 +195,37 @@ internal static class Declarations
         return new SubscriptionDeclarations(subscriptions.ToEquatableArray(), diagnostics.ToEquatableArray());
     }
 
+    /// <summary>Reads the <c>[Schedule]</c>s of an agent class: its schedules, or why they declare none.</summary>
+    /// <remarks>The analyzer reports a name or an expression that the runtime refuses (OAG0027, OAG0028).</remarks>
+    public static ScheduleDeclarations Schedules(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
+    {
+        var oagents = OagentsSymbols.From(context.SemanticModel.Compilation);
+        var agentType = oagents is not null && context.TargetSymbol is INamedTypeSymbol type && oagents.IsAgentClass(type) ? oagents.AgentType(type) : null;
+
+        var schedules = new List<ScheduleModel>();
+        var diagnostics = new List<DiagnosticInfo>();
+        foreach (var attribute in context.Attributes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var location = LocationInfo.From(attribute, context.TargetNode, cancellationToken);
+            if (agentType is null)
+            {
+                diagnostics.Add(DiagnosticInfo.Create(Descriptors.MisplacedSchedule, location, Names.Display(context.TargetSymbol)));
+                continue;
+            }
+
+            var arguments = attribute.ConstructorArguments;
+            if (arguments.Length == 2
+                && arguments[0] is { Kind: TypedConstantKind.Primitive, Value: string name }
+                && arguments[1] is { Kind: TypedConstantKind.Primitive, Value: string cron })
+            {
+                schedules.Add(new ScheduleModel(agentType, name, cron, Names.Named(attribute, "TimeZone") as string, location));
+            }
+        }
+
+        return new ScheduleDeclarations(schedules.ToEquatableArray(), diagnostics.ToEquatableArray());
+    }
+
     /// <summary>
     /// Reads the state that an agent class declares with <c>AgentState</c>'s <c>GetOrAdd</c> methods, in its own members and
     /// its base classes' in the compilation, with the type arguments that it gives them: each piece of state by its constant

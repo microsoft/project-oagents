@@ -6,9 +6,15 @@ namespace Oagents.Generators;
 /// <summary>Checks Oagents' names as the runtime does, with the same patterns.</summary>
 internal static class OagentsNames
 {
+    /// <summary>The longest a schedule's name can be, as the runtime's <c>ScheduleTable.MaxNameLength</c> says.</summary>
+    public const int ScheduleNameMaxLength = 256;
+
     private static readonly Regex EventType = new(NamePatterns.EventType, RegexOptions.CultureInvariant);
     private static readonly Regex Prefix = new(NamePatterns.EventTypePrefix, RegexOptions.CultureInvariant);
     private static readonly Regex AgentType = new(NamePatterns.DnsSubdomain, RegexOptions.CultureInvariant);
+
+    // The macros that Cronos reads, whatever their case.
+    private static readonly string[] CronMacros = ["@yearly", "@annually", "@monthly", "@weekly", "@daily", "@midnight", "@hourly", "@every_minute", "@every_second"];
 
     // Past forms that end in neither -ed nor -en; a word that ends in one of four letters or more counts too, such as
     // "rebuilt" or "withheld".
@@ -36,6 +42,75 @@ internal static class OagentsNames
 
     /// <summary>Whether a string is an agent type, as <c>AgentId.IsValidType</c> checks.</summary>
     public static bool IsAgentType(string type) => type.Length <= NamePatterns.AgentTypeMaxLength && AgentType.IsMatch(type);
+
+    /// <summary>
+    /// Whether a string is a schedule's name, as <c>AgentSchedules</c> checks it: 1 to 256 characters, none of them control
+    /// characters, and no surrogate without its pair.
+    /// </summary>
+    public static bool IsScheduleName(string name)
+    {
+        if (name.Length is 0 or > ScheduleNameMaxLength)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < name.Length; index++)
+        {
+            if (char.IsControl(name[index]) || char.IsLowSurrogate(name[index]))
+            {
+                return false;
+            }
+
+            if (char.IsHighSurrogate(name[index]) && !(++index < name.Length && char.IsLowSurrogate(name[index])))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Gets why a cron expression's form isn't one's, as the runtime would refuse it, or <see langword="null"/> if it is: five
+    /// fields or six, apart by white space, of the characters that cron's fields take; or one of the macros, whatever their
+    /// case. The runtime reads the expression with Cronos as it starts, which refuses more, such as a value outside its
+    /// field's range, so this check never refuses what the runtime takes.
+    /// </summary>
+    public static string? CronProblem(string expression)
+    {
+        const string Forms = "a cron expression has five, from the minute to the day of the week, or six, with the second first, or is a macro, such as @daily";
+        var trimmed = expression.Trim();
+        if (trimmed.Length == 0)
+        {
+            return $"it has no fields: {Forms}";
+        }
+
+        if (trimmed[0] == '@')
+        {
+            return CronMacros.Any(macro => string.Equals(macro, trimmed, StringComparison.OrdinalIgnoreCase))
+                ? null
+                : $"'{trimmed}' isn't a macro: use {string.Join(", ", CronMacros.Take(CronMacros.Length - 1))} or {CronMacros[CronMacros.Length - 1]}";
+        }
+
+        var fields = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (fields.Length is not (5 or 6))
+        {
+            return $"it has {fields.Length} field{(fields.Length == 1 ? string.Empty : "s")}: {Forms}";
+        }
+
+        foreach (var field in fields)
+        {
+            foreach (var character in field)
+            {
+                if (character is not ((>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '*' or '?' or ',' or '-' or '/' or '#'))
+                {
+                    return $"its field '{field}' has '{character}', which no field takes: a field has numbers, names such as MON and JAN, and *, ?, ',', '-', '/', '#', L, W or H";
+                }
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Gets the last word of an event type name, before its version, if it doesn't look like a past-tense verb: a word that

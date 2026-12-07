@@ -4,12 +4,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Oagents.Generators;
 
 /// <summary>
-/// Registers the event types and subscriptions that an assembly declares with attributes, in a class that
+/// Registers the event types, subscriptions and schedules that an assembly declares with attributes, in a class that
 /// <c>[assembly: OagentsRegistrations]</c> names, for the Oagents runtime to add to its options.
 /// </summary>
 /// <remarks>
 /// It registers the payload types with <c>[EventType]</c> that the assembly declares, and those its agents handle from
-/// other assemblies, each with the JSON context that lists it; and the subscriptions of its agents' <c>[Subscribe]</c>s.
+/// other assemblies, each with the JSON context that lists it; the subscriptions of its agents' <c>[Subscribe]</c>s; and
+/// the schedules of their <c>[Schedule]</c>s.
 /// </remarks>
 [Generator(LanguageNames.CSharp)]
 public sealed class RegistrationsGenerator : IIncrementalGenerator
@@ -21,6 +22,7 @@ public sealed class RegistrationsGenerator : IIncrementalGenerator
         public const string JsonContexts = nameof(JsonContexts);
         public const string Agents = nameof(Agents);
         public const string Subscriptions = nameof(Subscriptions);
+        public const string Schedules = nameof(Schedules);
         public const string Registrations = nameof(Registrations);
     }
 
@@ -53,12 +55,18 @@ public sealed class RegistrationsGenerator : IIncrementalGenerator
             .ForAttributeWithMetadataName("Oagents.SubscribeAttribute", static (_, _) => true, Declarations.Subscriptions)
             .WithTrackingName(Steps.Subscriptions);
 
+        var schedules = context.SyntaxProvider
+            .ForAttributeWithMetadataName("Oagents.ScheduleAttribute", static (_, _) => true, Declarations.Schedules)
+            .WithTrackingName(Steps.Schedules);
+
         var registrations = target
             .Combine(eventTypes.Collect())
             .Combine(jsonContexts.Collect())
             .Combine(agents.Collect())
             .Combine(subscriptions.Collect())
-            .Select(static (input, _) => Registrations.Build(input.Left.Left.Left.Left, input.Left.Left.Left.Right, input.Left.Left.Right, input.Left.Right, input.Right))
+            .Combine(schedules.Collect())
+            .Select(static (input, _) => Registrations.Build(
+                input.Left.Left.Left.Left.Left, input.Left.Left.Left.Left.Right, input.Left.Left.Left.Right, input.Left.Left.Right, input.Left.Right, input.Right))
             .WithTrackingName(Steps.Registrations);
 
         // Every compilation with the runtime has registrations, even with nothing to register: the runtime can then tell an

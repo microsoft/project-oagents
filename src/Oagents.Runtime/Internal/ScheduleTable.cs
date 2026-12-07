@@ -9,7 +9,8 @@ namespace Oagents.Runtime;
 
 /// <summary>
 /// A schedule as the agent's journal holds it: its setting, which a new one replaces; when it's next due, and when it last
-/// triggered; a cron schedule's expression and time zone; and what its occurrences carry of the event that set it.
+/// triggered; a cron schedule's expression and time zone; what its occurrences carry of the event that set it; and whether
+/// the agent's class declares it.
 /// </summary>
 /// <param name="Generation">The setting's identity, which its occurrences carry: an occurrence of another isn't handled.</param>
 /// <param name="Due">When it's next due, or <see langword="null"/> once a one-shot schedule triggered, or a cron schedule ended.</param>
@@ -21,6 +22,12 @@ namespace Oagents.Runtime;
 /// <param name="Tenant">That event's tenant.</param>
 /// <param name="Session">That event's session.</param>
 /// <param name="Actor">That event's actor.</param>
+/// <param name="Declared">
+/// Whether the agent's class declares it (<see cref="ScheduleAttribute"/>): set as the agent activates, with no event that
+/// caused it, and removed once the class no longer declares it. A release without declared schedules ignores this, and keeps
+/// the schedule as if a handler had set it, rewriting it without the mark as it triggers: a schedule without a
+/// <paramref name="Cause"/>, which only a class declares, is the class's all the same.
+/// </param>
 [GenerateSerializer, Immutable, Alias("oagents.schedule.v1")]
 internal sealed record ScheduleEntry(
     [property: Id(0)] string Generation,
@@ -32,7 +39,8 @@ internal sealed record ScheduleEntry(
     [property: Id(6), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Correlation,
     [property: Id(7), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Tenant,
     [property: Id(8), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Session,
-    [property: Id(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Actor)
+    [property: Id(9), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Actor,
+    [property: Id(10), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Declared = false)
 {
     /// <summary>Gets whether the schedule recurs: a cron schedule.</summary>
     [JsonIgnore]
@@ -46,8 +54,12 @@ internal sealed record ScheduleEntry(
     public static ScheduleEntry Recurring(string generation, DateTimeOffset first, string cron, string? timeZone, AgentEvent cause) =>
         new(generation, first, Previous: null, cron, timeZone, cause.Id, cause.CorrelationId ?? cause.Id, cause.TenantId, cause.SessionId, cause.Actor);
 
+    /// <summary>A cron schedule that the agent's class declares, with its first occurrence, which no event caused.</summary>
+    public static ScheduleEntry OfClass(string generation, DateTimeOffset? first, string cron, string? timeZone) =>
+        new(generation, first, Previous: null, cron, timeZone, Cause: null, Correlation: null, Tenant: null, Session: null, Actor: null, Declared: true);
+
     /// <summary>The schedule, as <see cref="AgentSchedules"/> shows it.</summary>
-    public AgentSchedule ToSchedule(string name) => new(name, Due, Previous, Cron, TimeZone);
+    public AgentSchedule ToSchedule(string name) => new(name, Due, Previous, Cron, TimeZone, Declared);
 }
 
 /// <summary>
@@ -74,6 +86,11 @@ internal sealed record ScheduleEntry(
 /// as it starts: a wake-up among them would leave the schedules without one, and a one-shot schedule's occurrence among them
 /// would never reach the agent's own dead-lettering. So as the agent activates, once its inbox has started, the wake-up is
 /// sent again, and the one-shot schedule is done (<see cref="Reconcile"/>).
+/// </para>
+/// <para>
+/// Then the agent's schedules follow the ones that its class declares (<see cref="Declare"/>), which no handler sets or
+/// cancels: each is a cron schedule that the journal marks as the class's, and that no event caused, so that a release that
+/// no longer declares it removes it.
 /// </para>
 /// </remarks>
 internal sealed partial class ScheduleTable : IInboxHandler
@@ -256,6 +273,72 @@ internal sealed partial class ScheduleTable : IInboxHandler
                 Remove(name);
                 changed = true;
             }
+        }
+
+        if (changed)
+        {
+            EnsureWakeUp();
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// As the agent activates, once the inbox's dead letters are reconciled: gives the agent the schedules that its class
+    /// declares, as declared. A schedule that it has with the expression and the time zone goes on as it was, the class's now,
+    /// with no event that caused it, if a handler set it; one that it doesn't have, or has otherwise, starts afresh, from its
+    /// first occurrence after now, and the earlier one's occurrences are discarded; and one that the class declared, and
+    /// doesn't any more, is removed, as if cancelled.
+    /// </summary>
+    /// <param name="declarations">The schedules that the agent's class declares.</param>
+    /// <returns>Whether anything changed, which the agent writes at once, as for <see cref="Reconcile"/>.</returns>
+    public bool Declare(IReadOnlyList<ScheduleDeclaration> declarations)
+    {
+        // A schedule that a handler set has the event that set it as its cause, so one without is the class's, even if a release
+        // without declared schedules rewrote it without its mark, as it does each time it triggers.
+        var changed = false;
+        foreach (var name in _schedules
+            .Where(schedule => (schedule.Value.Declared || schedule.Value.Cause is null)
+                && !declarations.Any(declaration => string.Equals(declaration.Name, schedule.Key, StringComparison.Ordinal)))
+            .Select(schedule => schedule.Key)
+            .ToList())
+        {
+            Remove(name);
+            LogDeclaredScheduleRemoved(_logger, _agent, name);
+            changed = true;
+        }
+
+        var now = _runtime.Time.GetUtcNow();
+        foreach (var declaration in declarations)
+        {
+            if (_schedules.TryGetValue(declaration.Name, out var existing)
+                && string.Equals(existing.Cron, declaration.Cron, StringComparison.Ordinal)
+                && string.Equals(existing.TimeZone, declaration.TimeZone, StringComparison.Ordinal))
+            {
+                // One that a handler set, or that a release without declared schedules kept as if a handler had, is the class's.
+                var declared = existing with { Cause = null, Correlation = null, Tenant = null, Session = null, Actor = null, Declared = true };
+                if (declared != existing)
+                {
+                    Put(declaration.Name, declared);
+                    changed = true;
+                }
+
+                continue;
+            }
+
+            // The silo checked the time zone as it started, and the runtime the expression, for every agent.
+            var first = CronSchedule.Parse(declaration.Cron, declaration.TimeZone, _agent, declaration.Name).NextAfter(now);
+            Put(declaration.Name, ScheduleEntry.OfClass(NewGeneration(), first, declaration.Cron, declaration.TimeZone));
+            if (first is null)
+            {
+                LogDeclaredScheduleNeverOccurs(_logger, _agent, declaration.Name, declaration.Cron, declaration.TimeZone ?? "UTC", now);
+            }
+            else
+            {
+                LogDeclaredScheduleSet(_logger, _agent, declaration.Name, declaration.Cron, declaration.TimeZone ?? "UTC", first.Value);
+            }
+
+            changed = true;
         }
 
         if (changed)
@@ -484,4 +567,13 @@ internal sealed partial class ScheduleTable : IInboxHandler
 
     [LoggerMessage(1013, LogLevel.Debug, "Agent '{Agent}' discards an occurrence of its schedule '{Name}', which it cancelled or set again since the occurrence triggered.")]
     private static partial void LogOccurrenceDiscarded(ILogger logger, AgentId agent, string name);
+
+    [LoggerMessage(1014, LogLevel.Debug, "Agent '{Agent}' sets its schedule '{Name}' as its class declares it, '{Cron}' in {TimeZone}: next at {Next}.")]
+    private static partial void LogDeclaredScheduleSet(ILogger logger, AgentId agent, string name, string cron, string timeZone, DateTimeOffset next);
+
+    [LoggerMessage(1015, LogLevel.Debug, "Agent '{Agent}' removes its schedule '{Name}', which its class no longer declares.")]
+    private static partial void LogDeclaredScheduleRemoved(ILogger logger, AgentId agent, string name);
+
+    [LoggerMessage(1016, LogLevel.Warning, "Agent '{Agent}''s schedule '{Name}', which its class declares, never triggers: '{Cron}' in {TimeZone} has no occurrence after {Now} with the values that H stands for in this agent.")]
+    private static partial void LogDeclaredScheduleNeverOccurs(ILogger logger, AgentId agent, string name, string cron, string timeZone, DateTimeOffset now);
 }
