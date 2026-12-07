@@ -13,6 +13,13 @@ namespace Oagents;
 /// start with <c>orleans.</c> or <c>oagents.</c> are reserved for the runtime.
 /// </para>
 /// <para>
+/// The Oagents source generator records the state that an agent class declares here, in its own members or its base
+/// classes' in its assembly, by constant names, so that a test can check each piece's JSON Schema against the revisions that
+/// the source tree records (<see cref="IAgentStates"/>): name each piece with a constant. The runtime warns, once, of a piece
+/// of state that an agent declares and the registrations don't have, such as one that a helper declares for it, which
+/// <c>OagentsOptions.AddState</c> registers.
+/// </para>
+/// <para>
 /// Change state only in an event handler, after its asynchronous work and anything else that can throw: the runtime commits
 /// the change with the event's delivery. A handler that throws before it changes state is retried in place, while the agent
 /// goes on with its other events; one that throws after it is rolled back by restarting the agent, which costs a recovery
@@ -36,11 +43,16 @@ public sealed class AgentState
 {
     private readonly IDurableStateManager _manager;
     private readonly JournalValues? _values;
+    private readonly Action<StateKind, string, Type?, Type>? _declared;
 
-    internal AgentState(IDurableStateManager manager, JournalValues? values = null)
+    /// <param name="manager">The agent's state manager.</param>
+    /// <param name="values">Checks values as the journal writes them, as they're set.</param>
+    /// <param name="declared">Told of each piece of state that the agent declares: its kind, name, key type and value type.</param>
+    internal AgentState(IDurableStateManager manager, JournalValues? values = null, Action<StateKind, string, Type?, Type>? declared = null)
     {
         _manager = manager;
         _values = values;
+        _declared = declared;
     }
 
     /// <summary>Gets the changes made to the agent's state, which tell whether a handler that failed changed any.</summary>
@@ -53,7 +65,7 @@ public sealed class AgentState
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
     /// <remarks>Watch the value through <see cref="WatchAsync{T}(IDurableValue{T}, CancellationToken)"/>: Orleans' own <c>WatchAsync</c> throws <see cref="NotSupportedException"/> for it.</remarks>
     public IDurableValue<T> GetOrAddValue<T>(string name) =>
-        new TrackedValue<T>(_manager.GetOrAddValue<T>(Check(name)), Changes, _values?.CheckOf<T>());
+        new TrackedValue<T>(_manager.GetOrAddValue<T>(Declare(StateKind.Value, name, null, typeof(T))), Changes, _values?.CheckOf<T>());
 
     /// <summary>Watches a value's committed changes.</summary>
     /// <typeparam name="T">The value's type.</typeparam>
@@ -79,37 +91,39 @@ public sealed class AgentState
     /// <returns>The dictionary.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
     public IDurableDictionary<TKey, TValue> GetOrAddDictionary<TKey, TValue>(string name)
-        where TKey : notnull => new TrackedDictionary<TKey, TValue>(_manager.GetOrAddDictionary<TKey, TValue>(Check(name)), Changes);
+        where TKey : notnull => new TrackedDictionary<TKey, TValue>(_manager.GetOrAddDictionary<TKey, TValue>(Declare(StateKind.Dictionary, name, typeof(TKey), typeof(TValue))), Changes);
 
     /// <summary>Gets, or adds, a journaled list.</summary>
     /// <typeparam name="T">The items' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The list.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableList<T> GetOrAddList<T>(string name) => new TrackedList<T>(_manager.GetOrAddList<T>(Check(name)), Changes);
+    public IDurableList<T> GetOrAddList<T>(string name) => new TrackedList<T>(_manager.GetOrAddList<T>(Declare(StateKind.List, name, null, typeof(T))), Changes);
 
     /// <summary>Gets, or adds, a journaled queue.</summary>
     /// <typeparam name="T">The items' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The queue.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableQueue<T> GetOrAddQueue<T>(string name) => new TrackedQueue<T>(_manager.GetOrAddQueue<T>(Check(name)), Changes);
+    public IDurableQueue<T> GetOrAddQueue<T>(string name) => new TrackedQueue<T>(_manager.GetOrAddQueue<T>(Declare(StateKind.Queue, name, null, typeof(T))), Changes);
 
     /// <summary>Gets, or adds, a journaled set.</summary>
     /// <typeparam name="T">The items' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The set.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableSet<T> GetOrAddSet<T>(string name) => new TrackedSet<T>(_manager.GetOrAddSet<T>(Check(name)), Changes);
+    public IDurableSet<T> GetOrAddSet<T>(string name) => new TrackedSet<T>(_manager.GetOrAddSet<T>(Declare(StateKind.Set, name, null, typeof(T))), Changes);
 
     /// <summary>Gets, or adds, a journaled log, which only grows: an append-only history, such as a conversation.</summary>
     /// <typeparam name="T">The entries' type.</typeparam>
     /// <param name="name">The state's name in the journal.</param>
     /// <returns>The log.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
-    public IDurableLog<T> GetOrAddLog<T>(string name) => new TrackedLog<T>(_manager.GetOrAddLog<T>(Check(name)), Changes);
+    public IDurableLog<T> GetOrAddLog<T>(string name) => new TrackedLog<T>(_manager.GetOrAddLog<T>(Declare(StateKind.Log, name, null, typeof(T))), Changes);
 
-    private static string Check(string name)
+    /// <summary>Checks a state's name: not empty, and not reserved for the runtime.</summary>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is empty or reserved.</exception>
+    internal static string CheckName(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name.StartsWith("orleans.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("oagents.", StringComparison.OrdinalIgnoreCase))
@@ -117,6 +131,15 @@ public sealed class AgentState
             throw new ArgumentException($"'{name}' is reserved: state names that start with 'orleans.' or 'oagents.' belong to the runtime.", nameof(name));
         }
 
+        return name;
+    }
+
+    // Checks the name, and tells of the declaration: before the manager declares the state, whose refusal fails the agent's
+    // construction anyway.
+    private string Declare(StateKind kind, string name, Type? keyType, Type valueType)
+    {
+        CheckName(name);
+        _declared?.Invoke(kind, name, keyType, valueType);
         return name;
     }
 }

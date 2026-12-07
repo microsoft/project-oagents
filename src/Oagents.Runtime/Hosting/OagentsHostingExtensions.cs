@@ -57,6 +57,11 @@ public static class OagentsHostingExtensions
         builder.Services.Configure<JsonJournalOptions>(options => options.AddTypeInfoResolver(OagentsJournalJsonContext.Default));
         builder.Services.TryAddScoped(static services => new AgentContext(services));
 
+        // The agents' state, whose schemas come from the JSON contracts that the JSON journal writes it with.
+        builder.Services.TryAddSingleton<IAgentStates>(static services => new AgentStateRegistry(
+            services.GetRequiredService<AgentRuntime>().States.All,
+            AgentStateRegistry.ContractsOf(services.GetRequiredService<IOptions<JsonJournalOptions>>().Value.SerializerOptions)));
+
         // Agents' events of ephemeral topics, which their journal writes release to the silo's publisher.
         builder.Services.AddStateMachine<IEphemeralOutbox, EphemeralOutbox>();
         builder.Services.TryAddSingleton<EphemeralPublisher>();

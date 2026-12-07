@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:4ac169eeff25a11b",
+  "title": "oagents.agent oagents.ordered.streams",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "Next": {
+            "type": "integer",
+            "minimum": -9.223372036854776E+18,
+            "maximum": 9.223372036854776E+18
+          },
+          "Arrived": {
+            "type": "boolean"
+          },
+          "Waiting": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "Next",
+          "Arrived",
+          "Waiting"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

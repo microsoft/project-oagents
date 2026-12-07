@@ -1,6 +1,6 @@
 # Testing Oagents applications
 
-> **Status:** v0.8 · **Date:** 2026-12-06 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3); v0.8 tests state migrations with them (P1-04, part 4)
+> **Status:** v0.9 · **Date:** 2026-12-07 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3); v0.8 tests state migrations with them (P1-04, part 4); v0.9 adds the check of agents' state's schemas (P1-04, part 5)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`journals.md`](journals.md) (journals that each release recovers) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
@@ -208,6 +208,20 @@ public void TheEventTypesSchemasAreCompatibleWithTheirRecordedRevisions() =>
 ```
 
 A new event type, or a compatible change, fails the test until its revision is recorded: run the test with `OAGENTS_RECORD_SCHEMAS=1`, and commit the file. A breaking change fails it, with each incompatibility, and is never recorded: it's the next major version. [Event types and their schemas](event-types.md#the-compatibility-check) says what the check compares, and how to evolve an event type.
+
+## The schemas of agents' state
+
+`AgentStateSchemas.Verify` checks the JSON Schema of each piece of the agents' state, which the source generator records from agent classes, against the revisions that a directory of the source tree records, alike: a change that breaks one needs a migration. It needs no cluster either: `OagentsOptions.BuildAgentStates` builds the agents' state, with schemas from the JSON contracts that the silos' journal writes it with, which the silos register with `UseJsonJournalFormat`. A silo's own, `IAgentStates`, is in its services.
+
+```csharp
+[Fact]
+public void TheAgentsStateKeepsSchemasCompatibleWithItsRecordedRevisions() =>
+    AgentStateSchemas.Verify(
+        new OagentsOptions().AddAssembly(typeof(BillingAgent).Assembly).BuildAgentStates(BillingJsonContext.Default),
+        Path.Combine(SourceFolder(), "state-schemas"));
+```
+
+New pieces of state, and compatible changes, are recorded with `OAGENTS_RECORD_SCHEMAS=1` too. [The schemas of agents' state](journals.md#the-schemas-of-agents-state) says what the schemas describe, and how a change that breaks one migrates.
 
 ## With xUnit
 

@@ -20,7 +20,8 @@ internal sealed record JsonContextDeclaration(string Context, EquatableArray<str
 
 /// <summary>
 /// An agent class: its agent type, the payloads with <c>[EventType]</c> that it handles or answers from other assemblies, or
-/// that what it handles upcasts from, the requests it answers, and the upcasts that lead to what it handles.
+/// that what it handles upcasts from, the requests it answers, the upcasts that lead to what it handles, and the state it
+/// declares, with the problems of the state that it declares and the generator can't record.
 /// </summary>
 internal sealed record AgentDeclaration(
     string AgentType,
@@ -29,7 +30,16 @@ internal sealed record AgentDeclaration(
     LocationInfo? Location,
     EquatableArray<HandledPayload> Handled,
     EquatableArray<AnsweredRequest> Requests,
-    EquatableArray<UpcastDeclaration> Upcasts);
+    EquatableArray<UpcastDeclaration> Upcasts,
+    EquatableArray<StateDeclaration> States,
+    EquatableArray<DiagnosticInfo> Diagnostics);
+
+/// <summary>
+/// A piece of state that an agent class declares with <c>AgentState</c>: its name, its kind as <c>Oagents.StateKind</c> names
+/// it, the type it holds, and a dictionary's key type, as the registrations name them; and the diagnostics that naming its
+/// types raises, of obsolete and experimental types, which the registrations suppress.
+/// </summary>
+internal sealed record StateDeclaration(string Name, string Kind, string ValueType, string? KeyType, EquatableArray<string> Suppressed);
 
 /// <summary>
 /// A payload from another assembly that an agent handles, or that one it handles upcasts from, with the JSON contexts of its
@@ -84,6 +94,9 @@ internal sealed record UpcasterRegistration(string Previous, string Next);
 /// <summary>A request type that an agent type answers while it handles an event.</summary>
 internal sealed record InterleaveRegistration(string AgentType, string RequestType);
 
+/// <summary>A piece of an agent type's state to register: its name, its kind, the type it holds, and a dictionary's key type.</summary>
+internal sealed record StateRegistration(string AgentType, string Name, string Kind, string ValueType, string? KeyType);
+
 /// <summary>What the compilation registers, and the problems the generator found.</summary>
 internal sealed record RegistrationsModel(
     Target Target,
@@ -92,6 +105,8 @@ internal sealed record RegistrationsModel(
     EquatableArray<UpcasterRegistration> Upcasters,
     EquatableArray<InterleaveRegistration> Interleaves,
     EquatableArray<SubscriptionModel> Subscriptions,
+    EquatableArray<StateRegistration> States,
+    EquatableArray<string> Suppressed,
     EquatableArray<DiagnosticInfo> Diagnostics);
 
 /// <summary>Where a diagnostic goes, without the syntax tree it was found in.</summary>

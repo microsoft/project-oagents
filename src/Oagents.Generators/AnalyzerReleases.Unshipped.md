@@ -28,3 +28,4 @@ OAG0020 | Oagents | Error | Request type answered with more than one response ty
 OAG0021 | Oagents | Error | Upcast from a payload type without an event type name
 OAG0022 | Oagents | Error | Upcasts that don't make a chain of versions
 OAG0023 | Oagents | Warning | State migration that never runs
+OAG0024 | Oagents | Warning | State that the source generator can't record

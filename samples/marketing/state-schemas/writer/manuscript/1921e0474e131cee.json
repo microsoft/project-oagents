@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:1921e0474e131cee",
+  "title": "writer manuscript",
+  "x-oagents-state": "value",
+  "type": [
+    "object",
+    "null"
+  ],
+  "properties": {
+    "Brief": {
+      "type": "string"
+    },
+    "Revisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "Text": {
+            "type": "string"
+          },
+          "Findings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
+          }
+        },
+        "required": [
+          "Text"
+        ]
+      }
+    },
+    "Settled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "Brief",
+    "Revisions",
+    "Settled"
+  ]
+}

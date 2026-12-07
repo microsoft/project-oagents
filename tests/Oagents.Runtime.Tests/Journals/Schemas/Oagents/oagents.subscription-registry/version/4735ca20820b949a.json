@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:4735ca20820b949a",
+  "title": "oagents.subscription-registry version",
+  "x-oagents-state": "value",
+  "type": "integer",
+  "minimum": -9.223372036854776E+18,
+  "maximum": 9.223372036854776E+18
+}

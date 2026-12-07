@@ -37,13 +37,22 @@ internal sealed class SubscriptionRegistryGrain(IDurableStateManager state) : Gr
 {
     public const string Key = "default";
 
+    /// <summary>The name of the state of the epoch of the registry's versions, which a new registry starts: <c>epoch</c>.</summary>
+    internal const string EpochName = "epoch";
+
+    /// <summary>The name of the state of the registry's version, which each change takes: <c>version</c>.</summary>
+    internal const string VersionName = "version";
+
+    /// <summary>The name of the state of the subscriptions: <c>subscriptions</c>.</summary>
+    internal const string SubscriptionsName = "subscriptions";
+
     // Short, because Orleans deactivates a grain only once its requests end, and every process's wait is one: when the
     // registry's silo stops, or the grain moves, the waits hold the deactivation, and the calls queued behind it, this long.
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(5);
 
-    private readonly IDurableValue<Guid> _epoch = state.GetOrAddValue<Guid>("epoch");
-    private readonly IDurableValue<long> _version = state.GetOrAddValue<long>("version");
-    private readonly IDurableSet<Subscription> _subscriptions = state.GetOrAddSet<Subscription>("subscriptions");
+    private readonly IDurableValue<Guid> _epoch = state.GetOrAddValue<Guid>(EpochName);
+    private readonly IDurableValue<long> _version = state.GetOrAddValue<long>(VersionName);
+    private readonly IDurableSet<Subscription> _subscriptions = state.GetOrAddSet<Subscription>(SubscriptionsName);
 
     // What callers read: replaced once a change is journaled, so the interleaving reads never see an uncommitted change.
     private SubscriptionSnapshot _published = new(Guid.Empty, 0, []);

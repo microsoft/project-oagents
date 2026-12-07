@@ -7,12 +7,13 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Oagents.Runtime;
 
-/// <summary>An event type's JSON Schema, as a document, and its id.</summary>
+/// <summary>An event type's JSON Schema, or a response's or a piece of state's, as a document, and its id.</summary>
 internal sealed record SchemaDocument(JsonElement Document, string Id);
 
 /// <summary>
 /// Generates the JSON Schemas of event types from their payloads' JSON contracts, with <see cref="JsonSchemaExporter"/>: so a
 /// schema follows the contract's naming policy, number handling, nullability and converters, which only the contract knows.
+/// Request types' responses, and agents' state, get theirs alike.
 /// </summary>
 /// <remarks>
 /// A schema says what its writers write as well as what its readers take, which the schema compatibility check relies on, so
@@ -24,6 +25,7 @@ internal static class SchemaDocuments
 {
     /// <summary>The dialect of every schema: JSON Schema 2020-12, which the exporter writes.</summary>
     public const string Dialect = "https://json-schema.org/draft/2020-12/schema";
+
 
     private static readonly JsonSchemaExporterOptions ExporterOptions = new()
     {
@@ -77,7 +79,94 @@ internal static class SchemaDocuments
     /// <summary>Gets the title of the schema of a request type's response.</summary>
     public static string ResponseTitle(string requestType) => $"{requestType} response";
 
+    /// <summary>Gets the title of the schema of an agent type's piece of state: the agent type and the state's name, a space apart.</summary>
+    /// <remarks>An agent type is a DNS subdomain, without spaces, so the title names both.</remarks>
+    public static string StateTitle(string agentType, string name) => $"{agentType} {name}";
+
+    /// <summary>
+    /// Generates the schema document of an agent type's piece of state: <c>$schema</c>, <c>$id</c>, the agent type and the
+    /// state's name as its <c>title</c>, its kind in <see cref="StateKinds.Keyword"/>, and the state as a JSON document holds it.
+    /// </summary>
+    /// <remarks>
+    /// A value is as its contract writes it, and takes null too where it's a reference type, which the value is until it's
+    /// set; a list, a queue and a log are arrays of their items, in order, and a set one of unique items; and a dictionary is
+    /// an array of its entries, each an object with its <c>key</c> and its <c>value</c>, as the JSON journal writes each
+    /// with its contract. So the compatibility check compares each part with its own revisions', at a path that names it. A
+    /// value of a reference type that holds itself keeps a copy of its schema in <c>$defs</c>, which its references point to,
+    /// so that only the root takes null.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The exporter can't describe a contract, as one that preserves references.</exception>
+    public static SchemaDocument CreateState(string agentType, string name, StateKind kind, JsonTypeInfo value, JsonTypeInfo? key)
+    {
+        var values = Export(value, Failure(value));
+        JsonObject body;
+        switch (kind)
+        {
+            case StateKind.Value when value.Type.IsValueType:
+                body = values;
+                break;
+            case StateKind.Value when !Schemas(values).Any(schema => schema["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var target) && target == "#"):
+                body = values;
+                AddNull(body);
+                break;
+            case StateKind.Value:
+                // A type that holds itself refers to the root, which takes null, as the value does until it's set, where the
+                // type holding itself doesn't: so its references go to a copy of it in $defs, which doesn't.
+                body = Nested(values, "/$defs/value");
+                AddNull(body);
+                body["$defs"] = new JsonObject { ["value"] = Nested(values, "/$defs/value") };
+                break;
+            case StateKind.Dictionary:
+                ArgumentNullException.ThrowIfNull(key);
+                var keys = Export(key, Failure(key));
+                body = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["key"] = Nested(keys, "/items/properties/key"),
+                            ["value"] = Nested(values, "/items/properties/value"),
+                        },
+                        ["required"] = new JsonArray("key", "value"),
+                    },
+                };
+                break;
+            default:
+                body = new JsonObject { ["type"] = "array", ["items"] = Nested(values, "/items") };
+                if (kind == StateKind.Set)
+                {
+                    body["uniqueItems"] = true;
+                }
+
+                break;
+        }
+
+        return Document(StateTitle(agentType, name), body, StateKinds.Name(kind));
+
+        Func<Exception, string> Failure(JsonTypeInfo contract) => exception =>
+            $"Agent type '{agentType}' has state '{name}' without a JSON Schema: the JSON contract of {contract.Type} can't be described by one ({exception.Message}). Every piece of an agent's state has a schema, which tells whether a change needs a migration: give {contract.Type} a contract that a schema describes, such as one that doesn't preserve references.";
+    }
+
     private static SchemaDocument Create(string title, JsonTypeInfo contract, bool nullable, Func<Exception, string> failure)
+    {
+        var body = Export(contract, failure);
+
+        // The root takes null too, where it's typed. A type that refers to itself from within takes null there too, since a
+        // reference to the root is one to this schema: a little more than the contract writes, never less.
+        if (nullable)
+        {
+            AddNull(body);
+        }
+
+        return Document(title, body, kind: null);
+    }
+
+    // What the exporter writes for a contract, completed (see the class's remarks), as an object. A schema that takes any
+    // value, or none, is a boolean, which can't hold a document's keywords.
+    private static JsonObject Export(JsonTypeInfo contract, Func<Exception, string> failure)
     {
         JsonNode exported;
         try
@@ -89,30 +178,80 @@ internal static class SchemaDocuments
             throw new InvalidOperationException(failure(exception), exception);
         }
 
-        // A schema that takes any value, or none, is a boolean, which can't hold the document's keywords.
-        var body = exported switch
+        return exported switch
         {
             JsonObject schema => schema,
             JsonValue value when value.GetValueKind() == JsonValueKind.False => new JsonObject { ["not"] = new JsonObject() },
             _ => new JsonObject(),
         };
+    }
 
-        // The root takes null too, where it's typed. A type that refers to itself from within takes null there too, since a
-        // reference to the root is one to this schema: a little more than the contract writes, never less.
-        if (nullable)
+    private static void AddNull(JsonObject schema)
+    {
+        switch (schema["type"])
         {
-            switch (body["type"])
+            case JsonValue type when type.GetValue<string>() != "null":
+                schema["type"] = new JsonArray(type.GetValue<string>(), "null");
+                break;
+            case JsonArray types when !types.Any(type => type?.GetValue<string>() == "null"):
+                types.Add(JsonValue.Create("null"));
+                break;
+        }
+    }
+
+    // A schema placed in a document at a JSON pointer: its references to its own parts, which the exporter writes as pointers
+    // from its root, point there: such as "#" for a type that holds itself, and "#/properties/Current" for a property of a type
+    // that another property has too.
+    private static JsonObject Nested(JsonObject schema, string pointer)
+    {
+        var nested = (JsonObject)schema.DeepClone();
+        foreach (var part in Schemas(nested).ToList())
+        {
+            if (part["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var target) && target.StartsWith('#'))
             {
-                case JsonValue type when type.GetValue<string>() != "null":
-                    body["type"] = new JsonArray(type.GetValue<string>(), "null");
-                    break;
-                case JsonArray types when !types.Any(type => type?.GetValue<string>() == "null"):
-                    types.Add(JsonValue.Create("null"));
-                    break;
+                part["$ref"] = "#" + pointer + target[1..];
             }
         }
 
+        return nested;
+    }
+
+    // A schema and every schema in it: the subschemas of the keywords that take one, a list of them or an object of them,
+    // whatever names the properties have; not the data of keywords such as const, enum, default and examples.
+    private static IEnumerable<JsonObject> Schemas(JsonNode? node)
+    {
+        if (node is not JsonObject schema)
+        {
+            yield break;
+        }
+
+        yield return schema;
+        foreach (var (keyword, value) in schema)
+        {
+            IEnumerable<JsonNode?> parts = keyword switch
+            {
+                "const" or "enum" or "default" or "examples" => [],
+                "properties" or "patternProperties" or "dependentSchemas" or "$defs" or "definitions" => value is JsonObject members ? members.Select(member => member.Value) : [],
+                "anyOf" or "allOf" or "oneOf" or "prefixItems" => value is JsonArray list ? list : [],
+                _ => [value],
+            };
+
+            foreach (var part in parts.SelectMany(Schemas))
+            {
+                yield return part;
+            }
+        }
+    }
+
+    // A document: its dialect, its id, its title and, for a piece of state, its kind, then the schema's keywords.
+    private static SchemaDocument Document(string title, JsonObject body, string? kind)
+    {
         var document = new JsonObject { ["$schema"] = Dialect, ["title"] = title };
+        if (kind is not null)
+        {
+            document[StateKinds.Keyword] = kind;
+        }
+
         foreach (var (name, value) in body.ToList())
         {
             body.Remove(name);

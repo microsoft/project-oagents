@@ -541,6 +541,70 @@ public sealed class DiagnosticTests
         Assert.DoesNotContain("AddUpcaster", generated.Source, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void OAG0024_StateThatTheGeneratorCantRecord()
+    {
+        var generated = Generate("""
+            [Agent("orders")]
+            public sealed class OrdersAgent : Agent
+            {
+                public OrdersAgent(AgentContext context, string shard)
+                    : base(context)
+                {
+                    // A name that isn't a constant, and a type that the registrations can't name.
+                    _ = context.State.GetOrAddList<string>($"shard-{shard}");
+                    _ = context.State.GetOrAddDictionary<string, Line>("lines");
+
+                    // A name declared as two kinds of state: neither is registered.
+                    _ = context.State.GetOrAddSet<string>("tags");
+                    _ = context.State.GetOrAddList<string>("tags");
+                    _ = Declare<int>(context.State);
+
+                    // A file's own type, which the registrations' file can't name.
+                    _ = context.State.GetOrAddList<Secret>("secrets");
+                }
+
+                // A type that depends on a type parameter.
+                private static Orleans.Durable.Journaling.IDurableList<T> Declare<T>(AgentState state) => state.GetOrAddList<T>("generic");
+
+                // A type that's obsolete as an error, which an obsolete member can still use.
+                [System.Obsolete("Kept to migrate the journals that hold it.")]
+                private void Migrate(AgentState state) => _ = state.GetOrAddList<OldLine>("old-lines");
+
+                private sealed record Line(string Item);
+            }
+
+            file sealed record Secret(string Value);
+
+            [System.Obsolete("Kept to migrate the journals that hold it.", true)]
+            public sealed record OldLine(string Item);
+            """);
+
+        Assert.Equal(
+            [
+                ("OAG0024", "context.State.GetOrAddList<string>($\"shard-{shard}\")"),
+                ("OAG0024", "context.State.GetOrAddDictionary<string, Line>(\"lines\")"),
+                ("OAG0024", "context.State.GetOrAddList<string>(\"tags\")"),
+                ("OAG0024", "context.State.GetOrAddList<Secret>(\"secrets\")"),
+                ("OAG0024", "state.GetOrAddList<T>(\"generic\")"),
+                ("OAG0024", "state.GetOrAddList<OldLine>(\"old-lines\")"),
+            ],
+            generated.Diagnostics);
+        Assert.All(generated.Result.Diagnostics, diagnostic => Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity));
+        Assert.Equal(
+            [
+                "'Contoso.Tests.OrdersAgent' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: its name isn't a constant",
+                "'Contoso.Tests.OrdersAgent' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: 'lines' holds 'Contoso.Tests.OrdersAgent.Line', which the registrations, a class of their own, can't name",
+                "'Contoso.Tests.OrdersAgent' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: 'tags' is declared as a set of 'string', and as a list of 'string', while a piece of state has one kind and one type",
+                "'Contoso.Tests.OrdersAgent' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: 'secrets' holds 'Contoso.Tests.Secret', which the registrations, a class of their own, can't name",
+                "'Contoso.Tests.OrdersAgent' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: 'generic' holds 'T', which depends on a type parameter",
+                "'Contoso.Tests.OrdersAgent' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: 'old-lines' holds 'Contoso.Tests.OldLine', which the registrations, a class of their own, can't name",
+            ],
+            generated.Result.Diagnostics.Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.DoesNotContain("options.AddState", generated.Source, StringComparison.Ordinal);
+        Assert.Empty(generated.Errors);
+    }
+
     private static Generated Generate(string declarations) =>
         Generation.Run(Generation.Compile("Contoso.Tests", $"""
             {Usings}

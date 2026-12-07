@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:a6c9da9213f7e09e",
+  "title": "warehouse history",
+  "x-oagents-state": "log",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

@@ -210,6 +210,15 @@ internal static class Registrations
 
         diagnostics.AddRange(subscriptions.SelectMany(declaration => declaration.Diagnostics));
 
+        // The state that the agents declare, by agent type and name, and what of it the generator can't record.
+        var states = agents
+            .SelectMany(agent => agent.States.Select(state => new StateRegistration(agent.AgentType, state.Name, state.Kind, state.ValueType, state.KeyType)))
+            .Distinct()
+            .OrderBy(state => state.AgentType, StringComparer.Ordinal)
+            .ThenBy(state => state.Name, StringComparer.Ordinal)
+            .ToEquatableArray();
+        diagnostics.AddRange(agents.SelectMany(agent => agent.Diagnostics));
+
         return new RegistrationsModel(
             target,
             eventTypes.OrderBy(eventType => eventType.EventType, StringComparer.Ordinal).ToEquatableArray(),
@@ -225,6 +234,8 @@ internal static class Registrations
                 .ThenBy(subscription => subscription.Key, StringComparer.Ordinal)
                 .ThenBy(subscription => subscription.Tenant, StringComparer.Ordinal)
                 .ToEquatableArray(),
+            states,
+            agents.SelectMany(agent => agent.States.SelectMany(state => state.Suppressed)).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToEquatableArray(),
             diagnostics
                 .OrderBy(diagnostic => diagnostic.Location?.FilePath, StringComparer.Ordinal)
                 .ThenBy(diagnostic => diagnostic.Location?.TextSpan.Start)

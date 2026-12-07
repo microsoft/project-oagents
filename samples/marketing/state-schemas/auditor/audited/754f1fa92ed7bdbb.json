@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:754f1fa92ed7bdbb",
+  "title": "auditor audited",
+  "x-oagents-state": "value",
+  "type": "integer",
+  "minimum": -2147483648,
+  "maximum": 2147483647
+}

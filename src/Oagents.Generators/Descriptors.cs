@@ -214,4 +214,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         helpLinkUri: HelpLinks + "oag0023");
+
+    public static readonly DiagnosticDescriptor UnrecordedState = new(
+        "OAG0024",
+        "State that the source generator can't record",
+        "'{0}' declares state that the Oagents source generator can't record, so the check of its JSON Schema doesn't cover it: {1}",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: HelpLinks + "oag0024");
 }

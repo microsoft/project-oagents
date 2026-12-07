@@ -72,6 +72,15 @@ internal sealed partial class OrderedStreams : IInboxMessageSink, IInboxHandler
     /// <summary>The subject of the message that checks a gap when it times out.</summary>
     public const string GapCheckSubject = "oagents-gap-check";
 
+    /// <summary>The name of the state of the ordered streams that the agent receives: <c>oagents.ordered.streams</c>.</summary>
+    internal const string StreamsName = "oagents.ordered.streams";
+
+    /// <summary>The name of the state of the events that it holds until the ones before them arrive: <c>oagents.ordered.held</c>.</summary>
+    internal const string HeldName = "oagents.ordered.held";
+
+    /// <summary>The name of the state of the events that it gave up waiting for: <c>oagents.ordered.missed</c>.</summary>
+    internal const string MissedName = "oagents.ordered.missed";
+
     private readonly AgentId _agent;
     private readonly GrainId _grain;
     private readonly AgentRuntime _runtime;
@@ -117,10 +126,11 @@ internal sealed partial class OrderedStreams : IInboxMessageSink, IInboxHandler
         _outbox = outbox;
         _messaging = messaging;
         _logger = logger;
-        _streams = state.GetOrAddDictionary<string, OrderedStream>("oagents.ordered.streams");
-        _held = state.GetOrAddDictionary<string, HeldEvent>("oagents.ordered.held");
-        _missed = state.GetOrAddDictionary<string, MissedEvents>("oagents.ordered.missed");
+        _streams = state.GetOrAddDictionary<string, OrderedStream>(StreamsName);
+        _held = state.GetOrAddDictionary<string, HeldEvent>(HeldName);
+        _missed = state.GetOrAddDictionary<string, MissedEvents>(MissedName);
     }
+
 
     /// <summary>Gets the agent's type, which the metrics carry.</summary>
     public string AgentType => _agent.Type;

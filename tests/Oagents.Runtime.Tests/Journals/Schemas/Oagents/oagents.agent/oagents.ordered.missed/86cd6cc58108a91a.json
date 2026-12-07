@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:86cd6cc58108a91a",
+  "title": "oagents.agent oagents.ordered.missed",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "Sender": {
+            "type": "string"
+          },
+          "First": {
+            "type": "integer",
+            "minimum": -9.223372036854776E+18,
+            "maximum": 9.223372036854776E+18
+          },
+          "Last": {
+            "type": "integer",
+            "minimum": -9.223372036854776E+18,
+            "maximum": 9.223372036854776E+18
+          },
+          "MissedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "Sender",
+          "First",
+          "Last",
+          "MissedAt"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

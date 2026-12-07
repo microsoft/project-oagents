@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:4e21bdebfc9d8b75",
+  "title": "dispatcher dispatched",
+  "x-oagents-state": "list",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

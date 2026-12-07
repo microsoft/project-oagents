@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:91de766768979973",
+  "title": "warehouse last",
+  "x-oagents-state": "value",
+  "type": [
+    "string",
+    "null"
+  ]
+}

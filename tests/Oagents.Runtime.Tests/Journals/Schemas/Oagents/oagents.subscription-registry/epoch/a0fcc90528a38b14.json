@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:a0fcc90528a38b14",
+  "title": "oagents.subscription-registry epoch",
+  "x-oagents-state": "value",
+  "type": "string",
+  "format": "uuid"
+}

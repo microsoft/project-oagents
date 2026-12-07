@@ -48,4 +48,16 @@ internal static partial class DispatchLog
         Level = LogLevel.Debug,
         Message = "Agent {Agent} migrated its state from version {From} to {To}, as it activated: the migration commits with its next journal write.")]
     public static partial void StateMigrated(ILogger logger, AgentId agent, int from, int to);
+
+    [LoggerMessage(
+        EventId = 1008,
+        Level = LogLevel.Warning,
+        Message = "Agent type {AgentType} declares state {Name}, {Declared}, which {Registration}: so the check of its JSON Schema against the revisions that the source tree records doesn't cover it. Declare it in the agent class, with a constant name, where the Oagents source generator registers it, or register it with OagentsOptions.AddState.")]
+    public static partial void UnregisteredState(ILogger logger, string agentType, string name, string declared, string registration);
+
+    [LoggerMessage(
+        EventId = 1009,
+        Level = LogLevel.Warning,
+        Message = "Agent type {AgentType} declares more state that isn't registered, such as {Name}, than this silo reports, and the check of the schemas of agents' state doesn't cover it. Declare it in the agent class, with a constant name, where the Oagents source generator registers it, or register it with OagentsOptions.AddState: a name that isn't a constant, which can differ from one agent to the next, can't be registered.")]
+    public static partial void MoreUnregisteredState(ILogger logger, string agentType, string name);
 }

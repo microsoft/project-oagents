@@ -649,6 +649,195 @@ public sealed class RegistrationsGeneratorTests
     }
 
     [Fact]
+    public void RegistersTheStateThatAgentClassesDeclare()
+    {
+        var generated = Generation.Run(Generation.Compile("Contoso.Billing", """
+            using System.Collections.Generic;
+            using Oagents;
+            using Orleans.Durable.Journaling;
+
+            namespace Contoso.Billing;
+
+            public sealed record Invoice(string Id, decimal Amount);
+
+            [System.Obsolete("Kept to migrate the journals that hold it.")]
+            public sealed record LegacyInvoice(string Id);
+
+            public static class StateNames
+            {
+                public const string Invoices = "invoices";
+            }
+
+            [Agent("billing")]
+            public sealed partial class BillingAgent(AgentContext context) : Agent(context)
+            {
+                // Every kind of state, named by a literal, a constant and nameof, with the types the registrations name.
+                private readonly IDurableValue<string?> _last = context.State.GetOrAddValue<string?>("last");
+                private readonly IDurableValue<int?> _count = context.State.GetOrAddValue<int?>(nameof(_count));
+                private readonly IDurableDictionary<string, Invoice> _invoices = context.State.GetOrAddDictionary<string, Invoice>(StateNames.Invoices);
+                private readonly IDurableQueue<Invoice[]> _batches = context.State.GetOrAddQueue<Invoice[]>("batches");
+                private readonly IDurableSet<string> _customers = context.State.GetOrAddSet<string>("customers");
+                private readonly IDurableLog<List<string>> _history = context.State.GetOrAddLog<List<string>>("history");
+
+                // Declared again alike, it's one piece of state, tuple element names aside; and a reserved name fails as the agent
+                // is constructed.
+                private IDurableValue<string?> Last => context.State.GetOrAddValue<string?>("last");
+
+                private IDurableValue<(string Customer, int Count)> Top => context.State.GetOrAddValue<(string Customer, int Count)>("top");
+
+                private IDurableValue<(string, int)> TopAgain => context.State.GetOrAddValue<(string, int)>("top");
+
+                // An obsolete type, kept to migrate the state that holds it, which the registrations name without a warning.
+            #pragma warning disable CS0618
+                private IDurableDictionary<string, LegacyInvoice> Legacy => context.State.GetOrAddDictionary<string, LegacyInvoice>("legacy-invoices");
+            #pragma warning restore CS0618
+
+                private IDurableValue<string> Reserved => context.State.GetOrAddValue<string>("oagents.reserved");
+
+                // A nested type's members aren't the agent's.
+                private sealed class Notebook(AgentState state)
+                {
+                    public IDurableList<string> Notes { get; } = state.GetOrAddList<string>("notes");
+                }
+            }
+
+            // A base class's state, with the type arguments that each agent class gives it, its own types' too.
+            public abstract class LedgerAgent<TEntry>(AgentContext context) : Agent(context)
+            {
+                protected IDurableList<TEntry> Entries { get; } = context.State.GetOrAddList<TEntry>("entries");
+
+                protected IDurableList<Line> Lines { get; } = context.State.GetOrAddList<Line>("lines");
+
+                public sealed record Line(TEntry Entry, decimal Amount);
+
+                protected IDurableDictionary<string, List<TEntry[]>> ByAccount { get; } = context.State.GetOrAddDictionary<string, List<TEntry[]>>("by-account");
+            }
+
+            [Agent("ledger")]
+            public sealed class InvoiceLedgerAgent(AgentContext context) : LedgerAgent<Invoice>(context);
+            """).AddSyntaxTrees(Generation.Parse("""
+            using Oagents;
+            using Orleans.Durable.Journaling;
+
+            namespace Contoso.Billing;
+
+            // Another part of the agent class, in a file of its own.
+            public sealed partial class BillingAgent
+            {
+                private IDurableList<Invoice> Overdue() => Context.State.GetOrAddList<Invoice>("overdue");
+            }
+            """, "Contoso.Billing/BillingAgent.Overdue.cs")));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Assert.DoesNotContain(generated.Output.GetDiagnostics(TestContext.Current.CancellationToken), diagnostic => diagnostic.Id is "CS0612" or "CS0618");
+        Snapshot.Match(generated.Source);
+    }
+
+    [Fact]
+    public void TheRegistrationsNameObsoleteAndExperimentalTypesWithoutTheirDiagnostics()
+    {
+        var drafts = Generation.Reference(Generation.Compile("Contoso.Drafts", """
+            namespace Contoso.Drafts;
+
+            [System.Diagnostics.CodeAnalysis.Experimental("CONTOSO0001")]
+            public sealed record Draft(string Text);
+
+            [System.Obsolete("Kept to migrate the journals that hold it.", DiagnosticId = "CONTOSO0002")]
+            public sealed record OldOrder(string Id);
+
+            [System.Diagnostics.CodeAnalysis.Experimental("CONTOSO0003")]
+            public sealed record Stamp(string Text);
+
+            public static class Archive<T>
+            {
+                public sealed record Entry(string Id);
+            }
+
+            [System.Diagnostics.CodeAnalysis.Experimental("CONTOSO0004")]
+            public static class Shelf
+            {
+                public sealed record Item(string Id);
+            }
+
+            [System.Obsolete("Kept to migrate the journals that hold it.", DiagnosticId = "CONTOSO-0006")]
+            public sealed record Sketch(string Text);
+            """));
+        var labs = Generation.Reference(Generation.Compile("Contoso.Labs", """
+            [assembly: System.Diagnostics.CodeAnalysis.Experimental("CONTOSO0005")]
+
+            namespace Contoso.Labs;
+
+            public sealed record Sample(string Id);
+            """));
+        var billing = Generation.Compile("Contoso.Billing", """
+            using Contoso.Drafts;
+            using Contoso.Labs;
+            using Oagents;
+            using Orleans.Durable.Journaling;
+
+            namespace Contoso.Billing;
+
+            // The agent suppresses what naming the types raises where it names them, and the registrations do where they do.
+            #pragma warning disable CONTOSO0001, CONTOSO0002, CONTOSO0003, CONTOSO0004, CONTOSO0005
+            [Agent("billing")]
+            public sealed class BillingAgent(AgentContext context) : Agent(context)
+            {
+                private readonly IDurableList<Draft> _drafts = context.State.GetOrAddList<Draft>("drafts");
+
+                private readonly IDurableDictionary<string, OldOrder[]> _orders = context.State.GetOrAddDictionary<string, OldOrder[]>("old-orders");
+
+                private readonly IDurableValue<Archive<Stamp>.Entry> _stamped = context.State.GetOrAddValue<Archive<Stamp>.Entry>("stamped");
+
+                private readonly IDurableSet<Shelf.Item> _shelved = context.State.GetOrAddSet<Shelf.Item>("shelved");
+
+                private readonly IDurableQueue<Sample> _samples = context.State.GetOrAddQueue<Sample>("samples");
+
+                private readonly IDurableLog<Sketch> _sketches = context.State.GetOrAddLog<Sketch>("sketches");
+            }
+            """, drafts, labs);
+
+        // An id that a pragma can't name, the project suppresses, as with NoWarn, for the registrations too, which don't name it.
+        var generated = Generation.Run(billing.WithOptions(billing.Options.WithSpecificDiagnosticOptions([new("CONTOSO-0006", ReportDiagnostic.Suppress)])));
+
+        Assert.Empty(generated.Diagnostics);
+        Assert.Empty(generated.Errors);
+        Assert.DoesNotContain(generated.Output.GetDiagnostics(TestContext.Current.CancellationToken), diagnostic => diagnostic.Id.StartsWith("CONTOSO", StringComparison.Ordinal));
+        Assert.Contains("#pragma warning disable CS0612, CS0618, CONTOSO0001, CONTOSO0002, CONTOSO0003, CONTOSO0004, CONTOSO0005 //", generated.Source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AChangeToABaseClassInAnotherFileChangesTheAgentsState()
+    {
+        const string Base = """
+            using Oagents;
+            using Orleans.Durable.Journaling;
+
+            namespace Contoso.Ledger;
+
+            public abstract class LedgerBase(AgentContext context) : Agent(context)
+            {
+                protected IDurableList<ENTRY> Entries { get; } = context.State.GetOrAddList<ENTRY>("entries");
+            }
+            """;
+        var before = Generation.Parse(Base.Replace("ENTRY", "string", StringComparison.Ordinal), "Contoso.Ledger/LedgerBase.cs");
+        var compilation = Generation.Compile("Contoso.Ledger", """
+            using Oagents;
+
+            namespace Contoso.Ledger;
+
+            [Agent("ledger")]
+            public sealed class LedgerAgent(AgentContext context) : LedgerBase(context);
+            """).AddSyntaxTrees(before);
+        var first = Generation.Run(compilation);
+        Assert.Contains("options.AddState(\"ledger\", \"entries\", global::Oagents.StateKind.List, typeof(string));", first.Source, StringComparison.Ordinal);
+
+        var after = Generation.Parse(Base.Replace("ENTRY", "long", StringComparison.Ordinal), "Contoso.Ledger/LedgerBase.cs");
+        var second = first.Driver.RunGenerators(compilation.ReplaceSyntaxTree(before, after), TestContext.Current.CancellationToken).GetRunResult().Results.Single();
+        Assert.Contains("options.AddState(\"ledger\", \"entries\", global::Oagents.StateKind.List, typeof(long));", second.GeneratedSources.Single().SourceText.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AChangeElsewhereLeavesTheGeneratedSourceAsItWas()
     {
         var compilation = Generation.Compile("Contoso.Orders", $$"""

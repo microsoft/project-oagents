@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:317057ef22b1d1ea",
+  "title": "graphic-designer created",
+  "x-oagents-state": "value",
+  "type": "boolean"
+}

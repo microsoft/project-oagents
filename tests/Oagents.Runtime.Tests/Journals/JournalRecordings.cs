@@ -22,6 +22,9 @@ internal static class JournalRecordings
     /// <summary>Gets the folder of the recordings, in the source tree.</summary>
     public static string Directory => Path.Combine(ProjectDirectory(), "Journals", "Recorded");
 
+    /// <summary>Gets the folder of the recorded schemas of the state that the journals hold, in the source tree.</summary>
+    public static string Schemas => Path.Combine(ProjectDirectory(), "Journals", "Schemas");
+
     /// <summary>Gets the recordings' names, oldest first: <c>{date}-{shape}</c>.</summary>
     public static IReadOnlyList<string> Recordings =>
         System.IO.Directory.Exists(Directory)

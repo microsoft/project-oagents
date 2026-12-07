@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:9ecbcd848661055f",
+  "title": "warehouse stock-orders",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "OrderId": {
+            "type": "string"
+          },
+          "Lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "Item": {
+                  "type": "string"
+                },
+                "Quantity": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "Item",
+                "Quantity"
+              ]
+            }
+          },
+          "ReceivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "OrderId",
+          "Lines",
+          "ReceivedAt"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

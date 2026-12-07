@@ -52,6 +52,15 @@ internal readonly record struct OutgoingDelivery(
 /// </remarks>
 internal sealed class SentEvents : IOutboxMessageSource
 {
+    /// <summary>The name of the state of the events that the agent sent and published: <c>oagents.sent.events</c>.</summary>
+    internal const string EventsName = "oagents.sent.events";
+
+    /// <summary>The name of the state of those events' deliveries: <c>oagents.sent.deliveries</c>.</summary>
+    internal const string DeliveriesName = "oagents.sent.deliveries";
+
+    /// <summary>The name of the state of the agent's next sequence number on each ordered stream: <c>oagents.ordered.sequences</c>.</summary>
+    internal const string SequencesName = "oagents.ordered.sequences";
+
     private readonly AgentId _agent;
     private readonly IAgentIdResolver _resolver;
     private readonly byte[] _sender;
@@ -68,10 +77,11 @@ internal sealed class SentEvents : IOutboxMessageSource
         _agent = agent;
         _resolver = resolver;
         _sender = Encoding.UTF8.GetBytes(agent.ToString());
-        _events = state.GetOrAddDictionary<string, SentEvent>("oagents.sent.events");
-        _deliveries = state.GetOrAddDictionary<string, SentDelivery>("oagents.sent.deliveries");
-        _sequences = state.GetOrAddDictionary<string, long>("oagents.ordered.sequences");
+        _events = state.GetOrAddDictionary<string, SentEvent>(EventsName);
+        _deliveries = state.GetOrAddDictionary<string, SentDelivery>(DeliveriesName);
+        _sequences = state.GetOrAddDictionary<string, long>(SequencesName);
     }
+
 
     private Dictionary<string, (byte[] Payload, int Deliveries)> PendingEvents => _pending ??= Index();
 
