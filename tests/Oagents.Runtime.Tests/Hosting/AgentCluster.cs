@@ -219,6 +219,15 @@ public sealed class TestHooks
 
     public TaskCompletionSource HoldingOf(string hold) => Holdings.GetOrAdd(hold, static _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 
+    /// <summary>The schedules whose occurrences the planner fails, by name: how many attempts fail, or -1 for every one, permanently.</summary>
+    public ConcurrentDictionary<string, int> FailingSchedules { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The schedules whose occurrence's first attempt the planner fails after it changed its state.</summary>
+    public ConcurrentDictionary<string, bool> FailingSchedulesAfterChanges { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The schedules whose occurrences the planner's handler never returns from, by name: how many times it started on one.</summary>
+    public ConcurrentDictionary<string, int> HangingSchedules { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Counts an attempt to handle an event, and returns its number.</summary>
     public int Attempt(string agent, string eventId) => _attempts.AddOrUpdate($"{agent} {eventId}", 1, static (_, count) => count + 1);
 

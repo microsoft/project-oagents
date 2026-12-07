@@ -50,6 +50,7 @@ internal sealed class OagentsInstruments
     private readonly Histogram<double> _requestDuration;
     private readonly Histogram<double> _requestWait;
     private readonly UpDownCounter<long> _overdueRequests;
+    private readonly Counter<long> _scheduleOccurrences;
 
     // The agents that hold events of ordered topics, or wait for one, which the gauges read; and every agent type that has,
     // which they report as 0 when none does.
@@ -124,6 +125,10 @@ internal sealed class OagentsInstruments
             "oagents.requests.overdue",
             "{request}",
             "Request handlers that run on after their requests gave up on them, as they didn't stop when cancelled: one keeps its agent's turn until it returns, and one that doesn't return within another deadline restarts its agent.");
+        _scheduleOccurrences = Meter.CreateCounter<long>(
+            "oagents.schedule.occurrences",
+            "{occurrence}",
+            "Occurrences of agents' schedules: triggered, when the runtime sent the agent the occurrence's event, or discarded, when the agent cancelled the schedule or set it again before it handled the event.");
         Meter.CreateObservableGauge(
             "oagents.ordered.held",
             ObserveHeld,
@@ -171,6 +176,8 @@ internal sealed class OagentsInstruments
 
     // The outcome is filled or timed_out.
     public void Gap(string agentType, string outcome) => _gaps.Add(1, new(AgentTypeTag, agentType), new(OutcomeTag, outcome));
+
+    public void ScheduleOccurrence(string agentType, string outcome) => _scheduleOccurrences.Add(1, new(AgentTypeTag, agentType), new(OutcomeTag, outcome));
 
     public void EphemeralPublished(string eventType) => _ephemeralPublished.Add(1, new KeyValuePair<string, object?>(EventTypeTag, eventType));
 

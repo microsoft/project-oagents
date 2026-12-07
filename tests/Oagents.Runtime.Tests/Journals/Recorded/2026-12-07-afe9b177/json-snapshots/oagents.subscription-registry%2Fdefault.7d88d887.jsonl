@@ -1,0 +1,5 @@
+[0,["snapshot",[["epoch",8],["version",9],["subscriptions",10]]]]
+[1,["snapshot",[]]]
+[8,["set","a0588e7e-89da-45df-a977-2a8c6e03d7e0"]]
+[9,["set",1]]
+[10,["snapshot",[{"Kind":0,"EventType":"com.contoso.warehouse.order-picked.v1","AgentType":"auditor","AgentKey":null,"Tenant":null}]]]

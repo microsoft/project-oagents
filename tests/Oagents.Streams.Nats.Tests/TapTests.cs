@@ -160,6 +160,24 @@ public sealed class TapTests
     }
 
     [Fact]
+    public async Task AScheduledOccurrenceIsTappedAsTheAgentsOwnEventsAre()
+    {
+        await NatsServer.SkipUnlessAvailableAsync();
+        await using var streams = new TestStreams();
+        await using var cluster = await TapCluster(streams).StartAsync(CancellationToken);
+
+        // A sensor sets a schedule a second away, which the runtime sends it an event for as it triggers: from the sensor,
+        // caused by the request that set it.
+        var request = AgentEvent.Create("sample-check", "com.contoso.streams.sampled.v1", "https://tests.contoso.com", new Sampled(0, 0, CheckIn: TimeSpan.FromSeconds(1)), StreamsJsonContext.Default.Sampled);
+        await cluster.Agents.SendAsync(new AgentId("sensor", "s-9"), request, CancellationToken);
+        var occurrence = AgentEventJsonFormat.Deserialize(Assert.Single(await streams.TappedAsync(1, CancellationToken)).Data);
+
+        Assert.Equal((ScheduleTriggered.TypeName, "sample-check"), (occurrence.Type, occurrence.CausationId));
+        Assert.EndsWith("/sensor/s-9", occurrence.Source, StringComparison.Ordinal);
+        Assert.Equal("check", occurrence.GetData(OagentsEventsJsonContext.Default.ScheduleTriggered)?.Name);
+    }
+
+    [Fact]
     public async Task EveryEventIsTappedThoughASiloGoesAway()
     {
         await NatsServer.SkipUnlessAvailableAsync();

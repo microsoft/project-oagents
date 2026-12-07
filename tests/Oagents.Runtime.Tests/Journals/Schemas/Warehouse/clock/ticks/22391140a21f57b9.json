@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:22391140a21f57b9",
+  "title": "clock ticks",
+  "x-oagents-state": "list",
+  "type": "array",
+  "items": {
+    "type": "string"
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:9d344a54a4e27b8a",
+  "title": "oagents.agent oagents.schedules",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object",
+        "properties": {
+          "Generation": {
+            "type": "string"
+          },
+          "Due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "Previous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "Cron": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "TimeZone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Cause": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Correlation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Tenant": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "Actor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "Generation"
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

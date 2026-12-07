@@ -1,6 +1,6 @@
 # Testing Oagents applications
 
-> **Status:** v0.9 · **Date:** 2026-12-07 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3); v0.8 tests state migrations with them (P1-04, part 4); v0.9 adds the check of agents' state's schemas (P1-04, part 5)
+> **Status:** v0.10 · **Date:** 2026-12-07 · the test cluster (P1-12, part 1) and the fake chat client (P1-12, part 2); the replay chat client comes with the turn engine (P2-02); v0.3 reads agents' state by asking them (P1-08); v0.4 points to the marketing sample's deterministic mode (PM-02); v0.5 adds the check of event types' schemas against their recorded revisions, and every journal of the cluster's (P1-04); v0.6 checks request types' responses too (P1-04, part 2); v0.7 adds copies of the cluster's journals, which a later build's cluster recovers (P1-04, part 3); v0.8 tests state migrations with them (P1-04, part 4); v0.9 adds the check of agents' state's schemas (P1-04, part 5); v0.10 adds agents' schedules, which trigger as the fake clock reaches them (P1-09, part 1)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §12 (testing and developer experience), §4.6 (asks) · [`event-types.md`](event-types.md) (event types and their schemas) · [`journals.md`](journals.md) (journals that each release recovers) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-12, P1-08, P1-04)
 
 `Oagents.Testing` runs an application's agents in the test's process, on Orleans' in-process test cluster, and lets a test see and steer what happens there:
@@ -119,7 +119,7 @@ With `UseFakeTime`, durable time runs on a fake clock, which starts at the curre
 
 Durable time is the clock of Orleans' Durable Jobs, which the agents' clock, `AgentContext.Time`, is: it stamps their events, and it's what Durable Jobs, durable messaging and durable tasks wait for. So what waits for a time happens once the test advances the clock to it, and never before:
 
-- a retry after its policy's delay, an event scheduled with `AgentContext.Schedule`, and an ordered topic's gap timeout;
+- a retry after its policy's delay, an event scheduled with `AgentContext.Schedule`, a schedule's occurrence ([schedules](schedules.md#testing-schedules)), and an ordered topic's gap timeout;
 - an agent's outbox delivering again a delivery that failed, such as one the test withheld, after its retry's delay;
 - an agent's inbox running an event again after the agent's activation failed: its handler threw after changing its state, a journal write failed, or its silo went away in the middle of a turn. The inbox runs it at its next wake-up, a second after it accepted the event, and once a retry's delay (`DurableMessagingOptions.RetryInitialInterval`) has passed since. So the test advances the clock past both: a second at a time until the event runs again, say.
 

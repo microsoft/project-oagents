@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Oagents.Testing;
 
 namespace Oagents.Runtime.Tests.Journals;
@@ -19,7 +22,7 @@ public sealed class JournalCompatibilityTests(ThisBuildsJournals journals) : ICl
     public async Task ThisBuildRecoversTheJournalsItWrites(string variant)
     {
         await using var cluster = await WarehouseScenario.StartAsync(JournalRecordings.FormatOf(variant), JournalRecordings.SnapshotsOf(variant), journals.Of(variant), CancellationToken);
-        await WarehouseScenario.FinishAndCheckAsync(cluster, CancellationToken);
+        await WarehouseScenario.FinishAndCheckAsync(cluster, journals.Of(variant), CancellationToken);
     }
 
     [Theory]
@@ -29,7 +32,7 @@ public sealed class JournalCompatibilityTests(ThisBuildsJournals journals) : ICl
     {
         var later = LaterRelease.Of(journals.Of(variant));
         await using var cluster = await WarehouseScenario.StartAsync("json", JournalRecordings.SnapshotsOf(variant), later, CancellationToken);
-        await WarehouseScenario.FinishAndCheckAsync(cluster, CancellationToken);
+        await WarehouseScenario.FinishAndCheckAsync(cluster, later, CancellationToken);
 
         // The events keep what this build doesn't read, as the journal stores them.
         var poisoned = Assert.Single(await cluster.Test.DeadLetters.GetAsync(new AgentId("picker", "k-1"), CancellationToken));
@@ -46,6 +49,81 @@ public sealed class JournalCompatibilityTests(ThisBuildsJournals journals) : ICl
         }
 
         Assert.All(snapshotted, journal => Assert.Contains(LaterRelease.StateValue, journal.Snapshots[^1], StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASchedulesOccurrencesThatThisBuildCantWorkOutWaitWhileItsOthersGoOn()
+    {
+        // The clock's stocktake, in a time zone that no process knows, as a later release's time zone might be.
+        var unknown = new JournalSet(journals.Of("json").Format, journals.Of("json").Time, journals.Of("json").Journals.Select(journal => journal.Id.Value == "oagents.agent.clock/c-1"
+            ? journal with { Content = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(journal.Content.Span).Replace("\"Cron\":\"*/30 * * * * *\"", "\"Cron\":\"*/30 * * * * *\",\"TimeZone\":\"Mars/Olympus_Mons\"", StringComparison.Ordinal)) }
+            : journal));
+        await using var cluster = await WarehouseScenario.StartAsync("json", snapshots: false, unknown, CancellationToken);
+        var clock = cluster.Client.GetGrain<IWarehouseProbe>(cluster.Resolver.GetGrainId(new AgentId("clock", "c-1")));
+        var waiting = Assert.Single(await clock.GetStateAsync(), line => line.StartsWith("schedule stocktake ", StringComparison.Ordinal));
+
+        // An hour on, the restock has triggered, and the stocktake still waits, trying again a minute at a time, and no more
+        // often.
+        await cluster.Test.AdvanceTimeAsync(TimeSpan.FromHours(1), CancellationToken);
+        await Eventually.ReadAsync(() => clock.GetStateAsync(), state => state.Any(line => line.StartsWith("restock ", StringComparison.Ordinal)), cancellationToken: CancellationToken);
+        for (var retry = 0; retry < 2; retry++)
+        {
+            await cluster.Test.AdvanceTimeAsync(TimeSpan.FromSeconds(61), CancellationToken);
+            await cluster.SettleAsync(CancellationToken);
+        }
+
+        var state = await clock.GetStateAsync();
+        Assert.Single(state, line => line.StartsWith("stocktake ", StringComparison.Ordinal));
+        Assert.Equal(waiting, Assert.Single(state, line => line.StartsWith("schedule stocktake ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AWakeUpThatTheInboxDeadLetteredIsSentAgainAsItsAgentActivates()
+    {
+        // The clock's wake-up, dead-lettered as an inbox does a message whose attempts activations interrupted for six hours.
+        var json = journals.Of("json");
+        var deadLettered = new JournalSet(json.Format, json.Time, json.Journals.Select(journal => journal.Id.Value == "oagents.agent.clock/c-1" ? WithItsWakeUpDeadLettered(journal) : journal));
+        await using var cluster = await WarehouseScenario.StartAsync("json", snapshots: false, deadLettered, CancellationToken);
+
+        // Its schedules go on as if it hadn't been.
+        await WarehouseScenario.FinishAndCheckAsync(cluster, deadLettered, CancellationToken);
+        Assert.Contains(
+            await cluster.Test.DeadLetters.GetAsync(new AgentId("clock", "c-1"), CancellationToken),
+            letter => letter.Reason == "The activation stopped without recording the outcome of an attempt.");
+    }
+
+    // The journal, with a line that dead-letters the wake-up that its inbox holds, which it accepted and hasn't completed.
+    private static JournalCopy WithItsWakeUpDeadLettered(JournalCopy journal)
+    {
+        var lines = JournalShapes.Lines(journal);
+        var entries = lines.Select(line => JsonNode.Parse(line)!.AsArray()).ToList();
+        var inbox = entries
+            .Select(entry => entry[1]!.AsArray())
+            .First(change => change[0]!.GetValue<string>() == "set" && change[1]!.GetValueKind() == JsonValueKind.String && change[1]!.GetValue<string>() == "orleans.messaging.inbox")[2]!
+            .GetValue<int>();
+        var records = entries.Where(entry => entry[0]!.GetValue<int>() == inbox).Select(entry => entry[1]![1]!.AsObject()).ToList();
+        var completed = records.Where(record => (string?)record["kind"] == "complete").Select(record => (string?)record["MessageId"]).ToHashSet();
+        var wakeUp = Assert.Single(records, record => (string?)record["kind"] == "accept" && (string?)record["Message"]!["Envelope"]!["Subject"] == "oagents-schedule" && !completed.Contains((string?)record["Message"]!["Envelope"]!["MessageId"]));
+        var message = wakeUp["Message"]!;
+        var deadLetter = new JsonArray(
+            inbox,
+            new JsonArray(
+                "set",
+                new JsonObject
+                {
+                    ["kind"] = "complete",
+                    ["MessageId"] = message["Envelope"]!["MessageId"]!.DeepClone(),
+                    ["SentAt"] = message["SentAt"]!.DeepClone(),
+                    ["DeadLetter"] = new JsonObject
+                    {
+                        ["Message"] = message.DeepClone(),
+                        ["DeadLetteredAt"] = message["SentAt"]!.DeepClone(),
+                        ["Reason"] = "The activation stopped without recording the outcome of an attempt.",
+                        ["AttemptCount"] = 12,
+                    },
+                    ["Rejection"] = null,
+                }));
+        return journal with { Content = Encoding.UTF8.GetBytes(string.Concat([.. lines.Select(line => line + "\n"), deadLetter.ToJsonString() + "\n"])) };
     }
 
     [Fact]
@@ -85,7 +163,7 @@ public sealed class RecordedJournalTests
         Assert.Equal(JournalRecordings.FormatOf(variant), journals.Format);
 
         await using var cluster = await WarehouseScenario.StartAsync(journals.Format, JournalRecordings.SnapshotsOf(variant), journals, CancellationToken);
-        await WarehouseScenario.FinishAndCheckAsync(cluster, CancellationToken);
+        await WarehouseScenario.FinishAndCheckAsync(cluster, journals, CancellationToken);
     }
 }
 

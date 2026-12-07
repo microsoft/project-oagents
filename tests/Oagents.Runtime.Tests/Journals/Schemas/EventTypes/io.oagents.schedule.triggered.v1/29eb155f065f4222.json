@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:29eb155f065f4222",
+  "title": "io.oagents.schedule.triggered.v1",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "occurrence": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "previous": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "name",
+    "occurrence",
+    "previous"
+  ]
+}

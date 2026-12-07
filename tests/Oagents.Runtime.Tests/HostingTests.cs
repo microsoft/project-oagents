@@ -51,15 +51,22 @@ public sealed class HostingTests
                 (PaymentTypes.TakenV1, typeof(PaymentTakenV1)),
                 (PaymentTypes.TakenV2, typeof(PaymentTakenV2)),
                 (PaymentTypes.TakenV3, typeof(PaymentTaken)),
+                (ScheduleTypes.Planned, typeof(Plan)),
+                (ScheduleTypes.PeekPlans, typeof(PeekPlans)),
+                (Warehouse.WarehouseTypes.ClockStarted, typeof(Warehouse.ClockStarted)),
                 (Warehouse.WarehouseTypes.CountRequested, typeof(Warehouse.CountRequested)),
                 (Warehouse.WarehouseTypes.DispatchDue, typeof(Warehouse.DispatchDue)),
                 (Warehouse.WarehouseTypes.OrderPicked, typeof(Warehouse.OrderPicked)),
                 (Warehouse.WarehouseTypes.OrderReceived, typeof(Warehouse.OrderReceived)),
                 (Warehouse.WarehouseTypes.ShelfCounted, typeof(Warehouse.ShelfCounted)),
                 (Warehouse.WarehouseTypes.TaskAssigned, typeof(Warehouse.TaskAssigned)),
+                (ScheduleTriggered.TypeName, typeof(ScheduleTriggered)),
             ],
             options.EventTypes.Select(eventType => (eventType.Name, eventType.PayloadType)));
         Assert.Same(TestJsonContext.Default.Reminded, new EventTypeMap(options.EventTypes).Get<Reminded>().JsonTypeInfo);
+
+        // The runtime's own event, which the assembly's agents handle, with the runtime's contract.
+        Assert.Same(OagentsEventsJsonContext.Default.ScheduleTriggered, new EventTypeMap(options.EventTypes).Get<ScheduleTriggered>().JsonTypeInfo);
         Assert.Equal([Subscription.ForType(EventTypes.InvoiceIssued, "ledger")], options.Subscriptions);
         Assert.Equal(
             [
@@ -67,12 +74,14 @@ public sealed class HostingTests
                 (typeof(GetReceipt), typeof(Receipt)),
                 (typeof(GetTally), typeof(TallyView)),
                 (typeof(Misbehave), typeof(string)),
+                (typeof(PeekPlans), typeof(string[])),
                 (typeof(PeekTally), typeof(TallyView)),
                 (typeof(WhoAsked), typeof(AskerView)),
             ],
             options.RequestTypes.Select(requestType => (requestType.PayloadType, requestType.ResponseType)));
         Assert.Same(TestJsonContext.Default.TallyView, RequestTypes(options).Get<GetTally, TallyView>().ResponseJsonTypeInfo);
         Assert.True(options.Interleaves("tally", AskTypes.PeekTally));
+        Assert.True(options.Interleaves("planner", ScheduleTypes.PeekPlans));
         Assert.False(options.Interleaves("tally", AskTypes.GetTally));
     }
 

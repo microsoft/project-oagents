@@ -19,6 +19,8 @@ public static class WarehouseTypes
     public const string ShelfCounted = "com.contoso.warehouse.shelf-counted.v1";
 
     public const string TaskAssigned = "com.contoso.warehouse.task-assigned.v1";
+
+    public const string ClockStarted = "com.contoso.warehouse.clock-started.v1";
 }
 
 [EventType(WarehouseTypes.OrderReceived)]
@@ -40,6 +42,10 @@ public sealed record ShelfCounted(int Number);
 /// <summary>A picker's task: <c>fail-once</c> fails its first attempt, and <c>poison</c> fails for good.</summary>
 [EventType(WarehouseTypes.TaskAssigned)]
 public sealed record TaskAssigned(string Task);
+
+/// <summary>Starts the warehouse's clock, which keeps its schedules.</summary>
+[EventType(WarehouseTypes.ClockStarted)]
+public sealed record ClockStarted(string Clock);
 
 /// <summary>An order, as the warehouse kept it before version 1 of its state: its items, each as often as it was ordered.</summary>
 [GenerateSerializer, Immutable, Alias("warehouse.order")]
@@ -65,6 +71,7 @@ public sealed record OrderLine([property: Id(0)] string Item, [property: Id(1)] 
 [JsonSerializable(typeof(CountRequested))]
 [JsonSerializable(typeof(ShelfCounted))]
 [JsonSerializable(typeof(TaskAssigned))]
+[JsonSerializable(typeof(ClockStarted))]
 [JsonSerializable(typeof(StoredOrder))]
 [JsonSerializable(typeof(StockOrder))]
 [JsonSerializable(typeof(string))]
@@ -247,4 +254,40 @@ public sealed class AuditorAgent(AgentContext context) : Agent(context), IHandle
     }
 
     public Task<string[]> GetStateAsync() => Task.FromResult(_audited.ToArray());
+}
+
+/// <summary>
+/// Keeps the warehouse's schedules, which earlier releases' journals don't have: a stocktake every half minute, a restock half
+/// an hour after it started, and an audit three hours after it. It records each occurrence as it triggers.
+/// </summary>
+[Agent("clock")]
+public sealed class ClockAgent(AgentContext context) : Agent(context), IHandle<ClockStarted>, IHandle<ScheduleTriggered>, IWarehouseProbe
+{
+    private readonly IDurableValue<string> _started = context.State.GetOrAddValue<string>("started");
+    private readonly IDurableList<string> _ticks = context.State.GetOrAddList<string>("ticks");
+
+    public ValueTask HandleAsync(ClockStarted started, EventContext context)
+    {
+        var now = Context.Time.GetUtcNow();
+        _started.Value = Format(now);
+        Context.Schedules.Set("stocktake", "*/30 * * * * *");
+        Context.Schedules.Set("restock", now.AddMinutes(30));
+        Context.Schedules.Set("audit", now.AddHours(3));
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context)
+    {
+        _ticks.Add($"{triggered.Name} {Format(triggered.Occurrence)} after {Format(triggered.Previous)}");
+        return ValueTask.CompletedTask;
+    }
+
+    public Task<string[]> GetStateAsync() => Task.FromResult<string[]>(
+    [
+        $"started {_started.Value}",
+        .. _ticks,
+        .. Context.Schedules.Select(schedule => $"schedule {schedule.Name} next {Format(schedule.Next)} previous {Format(schedule.Previous)}"),
+    ]);
+
+    internal static string Format(DateTimeOffset? time) => time?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture) ?? "-";
 }
