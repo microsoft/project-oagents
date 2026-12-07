@@ -51,6 +51,13 @@ public sealed class ConformanceTests
     public void Passes(string id)
     {
         var failure = ConformanceSuite.Run(id);
+        if (UnknownTimeZone(failure) is { } zone && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
+        {
+            // Two tests use US/Central, a link that some Linux distributions keep in a package of its own, as Ubuntu does in
+            // tzdata-legacy: the answer depends on the host, not on the environment.
+            Assert.Skip($"The host's time zone database doesn't have '{zone}'.");
+        }
+
         if (Deviations.TryGetValue(id, out var why))
         {
             Assert.True(failure is not null, $"{id} passes now: remove it from the deviations, which say: {why}");
@@ -59,5 +66,20 @@ public sealed class ConformanceTests
         {
             Assert.True(failure is null, $"{id} {failure}: {ConformanceSuite.Tests[id].Expr}");
         }
+    }
+
+    /// <summary>The time zone that an evaluation didn't know, which Celly's error names.</summary>
+    private static string? UnknownTimeZone(string? failure)
+    {
+        const string Unknown = "unknown timezone: '";
+        var start = failure?.IndexOf(Unknown, StringComparison.Ordinal) ?? -1;
+        if (start < 0)
+        {
+            return null;
+        }
+
+        start += Unknown.Length;
+        var end = failure!.IndexOf('\'', start);
+        return end > start ? failure[start..end] : null;
     }
 }
