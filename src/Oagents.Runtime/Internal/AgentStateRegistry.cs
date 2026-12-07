@@ -184,6 +184,8 @@ internal static class OagentsStates
         new(Agent, OrderedStreams.HeldName, StateKind.Dictionary, typeof(string), typeof(HeldEvent)),
         new(Agent, OrderedStreams.MissedName, StateKind.Dictionary, typeof(string), typeof(MissedEvents)),
         new(Agent, AgentContext.StateVersionName, StateKind.Value, null, typeof(int)),
+        new(Agent, ScheduleTable.SchedulesName, StateKind.Dictionary, typeof(string), typeof(ScheduleEntry)),
+        new(Agent, ScheduleTable.WakeUpsName, StateKind.Dictionary, typeof(string), typeof(DateTimeOffset)),
         new(SubscriptionRegistry, SubscriptionRegistryGrain.EpochName, StateKind.Value, null, typeof(Guid)),
         new(SubscriptionRegistry, SubscriptionRegistryGrain.VersionName, StateKind.Value, null, typeof(long)),
         new(SubscriptionRegistry, SubscriptionRegistryGrain.SubscriptionsName, StateKind.Set, null, typeof(Subscription)),

@@ -25,6 +25,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     private readonly Dictionary<MessageId, Staged> _byIdentity = [];
     private readonly Dictionary<string, Staged> _byEvent = new(StringComparer.Ordinal);
     private List<EphemeralMessage>? _ephemeral;
+    private Dictionary<string, ScheduleEntry?>? _schedules;
 
     public override AgentId Agent => agent.Id;
 
@@ -33,6 +34,9 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override CancellationToken CancellationToken => cancellationToken;
 
     public override int Attempt => attempt;
+
+    /// <summary>Gets the changes to the agent's schedules that the turn staged: each schedule's setting, or its removal.</summary>
+    public IReadOnlyDictionary<string, ScheduleEntry?>? Schedules => _schedules;
 
     public override void Publish<TEvent>(TEvent payload, string? subject = null) =>
         Publish(CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, subject ?? @event.Subject)));
@@ -81,12 +85,16 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public override ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default) =>
         agent.AskAsync<TRequest, TResponse>(target, request, @event, CancellationToken, cancellationToken);
 
+    /// <summary>Stages a change to one of the agent's schedules: its setting, or, with <see langword="null"/>, its removal.</summary>
+    public void StageSchedule(string name, ScheduleEntry? entry) => (_schedules ??= new(StringComparer.Ordinal))[name] = entry;
+
     /// <summary>
     /// Stages the turn's events, after the handler returned: those for the agent itself in its own inbox, and the others with
-    /// the agent's sent events, for the outbox. The inbox's next journal write commits them, and releases the turn's events of
-    /// ephemeral topics, which aren't journaled: last, so that a turn that fails to commit releases none.
+    /// the agent's sent events, for the outbox; and the changes to its schedules. The inbox's next journal write commits them,
+    /// and releases the turn's events of ephemeral topics, which aren't journaled: last, so that a turn that fails to commit
+    /// releases none.
     /// </summary>
-    public void Commit(IOutbox outbox, SentEvents sent, IEphemeralOutbox? ephemeral)
+    public void Commit(IOutbox outbox, SentEvents sent, ScheduleTable schedules, IEphemeralOutbox? ephemeral)
     {
         List<OutgoingDelivery> outgoing = [];
         foreach (var staged in _staged)
@@ -123,6 +131,11 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         catch (InvalidOperationException exception)
         {
             throw new InvalidOperationException($"Agent '{agent.Id}' couldn't send the events it staged: give each event an id of its own. {exception.Message}", exception);
+        }
+
+        if (_schedules is { Count: > 0 } changes)
+        {
+            schedules.Apply(changes);
         }
 
         if (_ephemeral is { Count: > 0 } released)

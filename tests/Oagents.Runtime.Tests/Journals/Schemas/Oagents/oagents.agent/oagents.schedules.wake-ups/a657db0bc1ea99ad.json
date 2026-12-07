@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:a657db0bc1ea99ad",
+  "title": "oagents.agent oagents.schedules.wake-ups",
+  "x-oagents-state": "dictionary",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  }
+}

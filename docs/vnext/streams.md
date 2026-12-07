@@ -1,6 +1,6 @@
 # Stream topics, the journal tap and ephemeral topics on NATS
 
-> **Status:** v0.5 · **Date:** 2026-12-06 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3); v0.4 notes that the URL's credentials stay out of messages (P1-13); v0.5 notes that the tap's events name their schemas (P1-04)
+> **Status:** v0.6 · **Date:** 2026-12-07 · the stream transport (P1-07, part 1), the journal tap (part 2), and ephemeral topics on core NATS (part 3); v0.4 notes that the URL's credentials stay out of messages (P1-13); v0.5 notes that the tap's events name their schemas (P1-04); v0.6 adds the occurrences of agents' schedules to the tap (P1-09)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.3 (topics, subscriptions and delivery) and §4.5 (state and journaling) · [ADR-0004](adr/0004-per-topic-transports.md) (per-topic transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-07)
 
 By default a topic's events go from each publisher's outbox to each subscriber's inbox: the `durable` transport. A **stream topic**'s events go through a NATS JetStream stream instead, which systems outside the cluster publish to and read:
@@ -202,7 +202,7 @@ builder.UseOrleans(silo => silo
 
 ### What it has
 
-Every event that an agent publishes, on any topic, stream topics included, and every event that it sends, to another agent or to itself, as when it schedules one. A turn hands its events to the tap through its outbox, in the same journal write as its state and its other events. So the tap gets an event once its turn commits, and nothing of a turn that fails: there's no second write to keep in step.
+Every event that an agent publishes, on any topic, stream topics included, and every event that it sends, to another agent or to itself, as when it schedules one; and the events of its schedules' occurrences ([schedules](schedules.md)), which the runtime sends it in the journal write that triggers them. A turn hands its events to the tap through its outbox, in the same journal write as its state and its other events. So the tap gets an event once its turn commits, and nothing of a turn that fails: there's no second write to keep in step.
 
 The tap doesn't have:
 

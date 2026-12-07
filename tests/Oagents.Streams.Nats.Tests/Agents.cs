@@ -16,11 +16,11 @@ public sealed record Measured(int Reading);
 public sealed record Noted(string Note);
 
 /// <summary>
-/// Asks a sensor to publish readings, from one, so many: failing its first attempt after publishing them, if it says so, and
-/// scheduling a reminder for itself, if it says when.
+/// Asks a sensor to publish readings, from one, so many: failing its first attempt after publishing them, if it says so,
+/// scheduling a reminder for itself, if it says when, and setting a schedule that checks it, if it says when.
 /// </summary>
 [EventType("com.contoso.streams.sampled.v1")]
-public sealed record Sampled(int From, int Count, bool FailFirst = false, TimeSpan? RemindIn = null);
+public sealed record Sampled(int From, int Count, bool FailFirst = false, TimeSpan? RemindIn = null, TimeSpan? CheckIn = null);
 
 /// <summary>A reminder that a sensor scheduled for itself.</summary>
 [EventType("com.contoso.streams.reminded.v1")]
@@ -58,7 +58,7 @@ public sealed partial class StreamsJsonContext : JsonSerializerContext;
 
 /// <summary>Publishes the readings that it's asked to, with its own key as their subject.</summary>
 [Agent("sensor")]
-public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<Sampled>, IHandle<Reminded>
+public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<Sampled>, IHandle<Reminded>, IHandle<ScheduleTriggered>
 {
     public ValueTask HandleAsync(Sampled sample, EventContext context)
     {
@@ -72,6 +72,11 @@ public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<
             Context.Schedule(new Reminded(sample.From), Context.Time.GetUtcNow() + later);
         }
 
+        if (sample.CheckIn is { } check)
+        {
+            Context.Schedules.Set("check", Context.Time.GetUtcNow() + check);
+        }
+
         if (sample.FailFirst && context.Attempt == 1)
         {
             throw new InvalidOperationException("The sensor's first attempt fails after it published its readings.");
@@ -81,6 +86,8 @@ public sealed class SensorAgent(AgentContext context) : Agent(context), IHandle<
     }
 
     public ValueTask HandleAsync(Reminded reminder, EventContext context) => ValueTask.CompletedTask;
+
+    public ValueTask HandleAsync(ScheduleTriggered triggered, EventContext context) => ValueTask.CompletedTask;
 }
 
 /// <summary>Publishes the events that it's asked to, which no one subscribes to.</summary>

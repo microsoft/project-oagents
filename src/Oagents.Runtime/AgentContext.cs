@@ -56,12 +56,17 @@ public sealed class AgentContext
     // After the journal's recovery, at SetupState, and before durable messaging starts, at Activate, which can write it.
     private const int MigrationStage = GrainLifecycleStage.SetupState + 1;
 
+    // Once durable messaging has started, at Activate, which dead-letters what activations interrupted for too long, and before
+    // its loop runs, at Last.
+    private const int ScheduleStage = GrainLifecycleStage.Activate + 1;
+
     private readonly AgentRuntime _runtime;
     private readonly IOutbox _outbox;
     private readonly GrainId _grainId;
     private readonly ContainedFailures _failures;
     private readonly SentEvents _sent;
     private readonly OrderedStreams _ordering;
+    private readonly ScheduleTable _schedules;
     private readonly IEphemeralOutbox? _ephemeral;
     private readonly IDurableValue<int> _stateVersion;
     private readonly IGrainContext _grain;
@@ -108,6 +113,8 @@ public sealed class AgentContext
         _sent = new SentEvents(id, _runtime.Resolver, state);
         _ordering = new OrderedStreams(
             id, grain.GrainId, _runtime, _outbox, state, services.GetRequiredService<IOptions<DurableMessagingOptions>>().Value, Logger);
+        _schedules = new ScheduleTable(id, grain.GrainId, Source, _runtime, _outbox, _sent, state, Logger);
+        Schedules = new AgentSchedules(this);
 
         // Only with an ephemeral transport: the state journals nothing, but the journal's directory lists it.
         _ephemeral = _runtime.Ephemeral is null ? null : state.GetOrAddState<IEphemeralOutbox>(EphemeralOutbox.StateName);
@@ -129,7 +136,8 @@ public sealed class AgentContext
         services.GetRequiredService<IInbox>()
             .Register((IInboxMessageSink)_ordering)
             .Register(new AgentInboxHandler(this, grain))
-            .Register((IInboxHandler)_ordering);
+            .Register((IInboxHandler)_ordering)
+            .Register(_schedules);
         grain.ObservableLifecycle.Subscribe(
             nameof(OrderedStreams),
             GrainLifecycleStage.Activate,
@@ -149,10 +157,25 @@ public sealed class AgentContext
                 return Task.CompletedTask;
             });
 
+        // What the inbox dead-lettered of the schedules' messages as it started, which a wake-up that it held among them would
+        // leave the schedules without: written at once, so that the next wake-up is durable.
+        var diagnostics = services.GetRequiredService<IMessagingDiagnostics>();
+        grain.ObservableLifecycle.Subscribe(
+            nameof(ScheduleTable),
+            ScheduleStage,
+            async cancellationToken =>
+            {
+                if (_schedules.Reconcile(diagnostics.InboxDeadLetters))
+                {
+                    await state.WriteStateAsync(cancellationToken);
+                }
+            },
+            static _ => Task.CompletedTask);
+
         // As durable messaging installs its own, so that IDeadLetters reaches the agent's dead letters through it, and asks
         // reach the agent's request handlers.
         grain.SetComponent<IDeadLettersExtension>(new DeadLettersExtension(
-            this, grain.GrainId, services.GetRequiredService<IMessagingDiagnostics>(), _outbox, _sent, _ordering, state));
+            this, grain.GrainId, diagnostics, _outbox, _sent, _ordering, state));
         grain.SetComponent<IAgentRequestsExtension>(new AgentRequestsExtension(this));
     }
 
@@ -164,6 +187,12 @@ public sealed class AgentContext
 
     /// <summary>Gets the agent's journaled state.</summary>
     public AgentState State { get; }
+
+    /// <summary>
+    /// Gets the agent's schedules: named times, once or at each occurrence of a cron expression, at which the runtime sends the
+    /// agent a <see cref="ScheduleTriggered"/> event, and which it can change or cancel until they trigger.
+    /// </summary>
+    public AgentSchedules Schedules { get; }
 
     /// <summary>Gets the agent's logger.</summary>
     public ILogger Logger { get; }
@@ -216,7 +245,9 @@ public sealed class AgentContext
     /// <exception cref="InvalidOperationException">The agent isn't handling an event.</exception>
     public void Schedule(AgentEvent @event, DateTimeOffset at) => CurrentTurn.Schedule(@event, at);
 
-    private AgentTurn CurrentTurn
+    /// <summary>Gets the turn of the event that the agent handles.</summary>
+    /// <exception cref="InvalidOperationException">The agent isn't handling an event, or is answering a request.</exception>
+    internal AgentTurn CurrentTurn
     {
         get
         {
@@ -228,6 +259,15 @@ public sealed class AgentContext
     }
 
     internal AgentRuntime Runtime => _runtime;
+
+    /// <summary>Gets the agent's schedules, as its journal holds them.</summary>
+    internal ScheduleTable ScheduleTable => _schedules;
+
+    /// <summary>
+    /// Gets the changes to the agent's schedules that the handler of its event staged, which what reads them sees: none for a
+    /// request's handler, even one that interleaves with the event's.
+    /// </summary>
+    internal IReadOnlyDictionary<string, ScheduleEntry?>? StagedSchedules => State.Changes.Answering ? null : _turn?.Schedules;
 
     internal GrainId GrainId => _grainId;
 
@@ -242,6 +282,25 @@ public sealed class AgentContext
 
     /// <summary>Gets whether a turn failed, so that the agent answers no request until the inbox restarts it.</summary>
     internal bool Fenced => _fence is not null;
+
+    /// <summary>
+    /// Throws unless the agent class handles the event of its schedules' occurrences, <see cref="ScheduleTriggered"/>, or every
+    /// event: its occurrences would otherwise be dead-lettered.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The agent class doesn't handle <see cref="ScheduleTriggered"/>.</exception>
+    internal void CheckHandlesSchedules()
+    {
+        var agent = _grain.GrainInstance;
+        if (agent is IHandle<AgentEvent>
+            || (agent is not null && _runtime.EventTypes.TryGet(ScheduleTriggered.TypeName, out var registered) && registered.CanHandle(agent)))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(agent is IHandle<ScheduleTriggered>
+            ? $"Agent '{Id}' can't have schedules: event type '{ScheduleTriggered.TypeName}', which its class handles, isn't registered where it runs. The Oagents source generator registers it in an assembly whose agents handle it; or register it in code, with OagentsEventsJsonContext's contract."
+            : $"Agent '{Id}' can't have schedules: its class doesn't handle their occurrences' event, '{ScheduleTriggered.TypeName}'. Implement IHandle<ScheduleTriggered>.");
+    }
 
     /// <summary>Throws in a request handler's flow, which only reads.</summary>
     /// <exception cref="InvalidOperationException">The current flow answers a request.</exception>
@@ -624,6 +683,14 @@ public sealed class AgentContext
     private async ValueTask HandleAsync(IInboxHandlerContext inbox, Order? order, object agent, CancellationToken cancellationToken)
     {
         var delivery = inbox.Message;
+
+        // An occurrence of a schedule that the agent cancelled or set again since it triggered.
+        if (_schedules.Discards(delivery, out var fired))
+        {
+            inbox.Complete();
+            return;
+        }
+
         if (!EventEnvelopes.TryDecode(delivery.Envelope, out var @event, out var error))
         {
             Fail(inbox, order, error);
@@ -653,6 +720,13 @@ public sealed class AgentContext
         _runtime.Instruments.Age(Id.Type, @event.Type, _runtime.Time.GetUtcNow() - due);
 
         var turn = new AgentTurn(this, inbox, @event, attempt, cancellationToken);
+
+        // A one-shot schedule is done once its occurrence is handled: in its turn, which the handler can set it again in.
+        if (fired is not null)
+        {
+            turn.StageSchedule(fired, entry: null);
+        }
+
         Func<ValueTask> handle;
         if (eventType is not null)
         {
@@ -734,7 +808,7 @@ public sealed class AgentContext
         // handler's state changes and the delivery's completion.
         try
         {
-            turn.Commit(_outbox, _sent, _ephemeral);
+            turn.Commit(_outbox, _sent, _schedules, _ephemeral);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -766,14 +840,17 @@ public sealed class AgentContext
         _runtime.Instruments.DeadLettered(Id.Type, known ? @event!.Type : null, "late");
     }
 
-    // A dead letter ends the agent's part in its event, so the sender's sequence moves on, in the same journal write: before
-    // the outcome, since a send that throws after it would commit what came before it, with the outcome.
+    // A dead letter ends the agent's part in its event, so the sender's sequence moves on, and a one-shot schedule whose
+    // occurrence it is is done, in the same journal write: before the outcome, since a send that throws after it would commit
+    // what came before it, with the outcome.
     private void Fail(IInboxHandlerContext inbox, Order? order, string reason)
     {
         if (order is { } done)
         {
             _ordering.Done(done.Sender, done.Sequence);
         }
+
+        _schedules.Failed(inbox.Message);
 
         inbox.Fail(reason);
     }

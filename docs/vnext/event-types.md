@@ -1,6 +1,6 @@
 # Event types and their schemas
 
-> **Status:** v0.5 · **Date:** 2026-12-07 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); v0.3 points to the journals that each release recovers (P1-04, part 3); v0.4 points to state migrations (P1-04, part 4); v0.5 points to the schemas of agents' state, which the same check checks (P1-04, part 5)
+> **Status:** v0.6 · **Date:** 2026-12-07 · the event-type registry, schemas and their ids, and the schema compatibility check (P1-04, part 1); v0.2 adds upcasters, request types' response schemas, and schema generator versions (P1-04, part 2); v0.3 points to the journals that each release recovers (P1-04, part 3); v0.4 points to state migrations (P1-04, part 4); v0.5 points to the schemas of agents' state, which the same check checks (P1-04, part 5); v0.6 adds Oagents' own event type for schedules' occurrences (P1-09, part 1)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §4.2 (the event envelope) and §4.5 (state and journaling) · [ADR-0005](adr/0005-json-schema-first.md) (JSON Schema-first payloads) · [ADR-0020](adr/0020-event-type-names.md) (event type names) · [`testing.md`](testing.md) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-04)
 
 Every event has a type, such as `com.contoso.orders.placed.v1`, which names what happened and, through the event-type registry, the JSON Schema of its data. Agents in other languages, declarative agents and models read events by those schemas, and each event says which schema its data follows, in its `dataschema`. A change to a payload is either compatible, so the type stays, or a new type, the next major version: a test checks which, against every revision of the schema recorded before.
@@ -23,6 +23,8 @@ public sealed partial class OrdersJsonContext : JsonSerializerContext;
 ```
 
 The source generator registers it in the assembly that declares it, and in those whose agents handle it (P1-03): silos and clients add the registrations of their agents' assemblies, and `OagentsOptions.AddAssembly` another's. `OagentsOptions.AddEventType` registers one in code. Every process reads and writes an event type's events with the same contract.
+
+Oagents' own events are registered the same way: `ScheduleTriggered`, `io.oagents.schedule.triggered.v1`, which the runtime sends an agent as one of its schedules triggers ([schedules](schedules.md#the-event)), has its contract in the runtime's `OagentsEventsJsonContext`, and the generator registers it in an assembly whose agents handle it. So an application's event types include it if its agents have schedules, and its schema test records its revisions as it records any other's; Oagents keeps it compatible, and records its revisions in its own tests.
 
 ## The registry
 

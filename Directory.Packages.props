@@ -58,6 +58,11 @@
     <PackageVersion Include="Aspire.StackExchange.Redis" Version="17.0.1" />
   </ItemGroup>
 
+  <ItemGroup Label="Schedules">
+    <!-- Agents' cron schedules (P1-09): occurrences in IANA time zones with Vixie cron's daylight saving rules, and H's jitter. -->
+    <PackageVersion Include="Cronos" Version="0.13.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Streams">
     <!-- NATS JetStream's client, on which Oagents.Streams.Nats builds the stream transport (P1-07); Orleans' NATS provider uses the same. -->
     <PackageVersion Include="NATS.Net" Version="2.7.2" />

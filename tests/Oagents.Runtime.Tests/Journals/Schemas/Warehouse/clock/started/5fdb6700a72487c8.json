@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oagents:schema:5fdb6700a72487c8",
+  "title": "clock started",
+  "x-oagents-state": "value",
+  "type": [
+    "string",
+    "null"
+  ]
+}

@@ -122,6 +122,7 @@ internal static class EventEnvelopes
             headers.Remove(AttemptHeader);
             headers.Remove(SenderHeader);
             headers.Remove(SequenceHeader);
+            headers.Remove(ScheduleTable.OccurrenceHeader);
         }
 
         var first = WithoutSegment(WithoutSegment(envelope.MessageId.Key, AttemptSegment), RedriveSegment);

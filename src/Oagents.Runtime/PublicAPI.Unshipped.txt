@@ -12,11 +12,34 @@ Oagents.AgentContext.Publish(Oagents.AgentEvent! event) -> void
 Oagents.AgentContext.Publish<TEvent>(TEvent event, string? subject = null) -> void
 Oagents.AgentContext.Schedule(Oagents.AgentEvent! event, System.DateTimeOffset at) -> void
 Oagents.AgentContext.Schedule<TEvent>(TEvent event, System.DateTimeOffset at) -> void
+Oagents.AgentContext.Schedules.get -> Oagents.AgentSchedules!
 Oagents.AgentContext.Send(Oagents.AgentId target, Oagents.AgentEvent! event) -> void
 Oagents.AgentContext.Send<TEvent>(Oagents.AgentId target, TEvent event) -> void
 Oagents.AgentContext.Source.get -> string!
 Oagents.AgentContext.State.get -> Oagents.AgentState!
 Oagents.AgentContext.Time.get -> System.TimeProvider!
+Oagents.AgentSchedule
+Oagents.AgentSchedule.<Clone>$() -> Oagents.AgentSchedule!
+Oagents.AgentSchedule.AgentSchedule(string! Name, System.DateTimeOffset? Next, System.DateTimeOffset? Previous, string? Cron, string? TimeZone) -> void
+Oagents.AgentSchedule.Cron.get -> string?
+Oagents.AgentSchedule.Cron.init -> void
+Oagents.AgentSchedule.Deconstruct(out string! Name, out System.DateTimeOffset? Next, out System.DateTimeOffset? Previous, out string? Cron, out string? TimeZone) -> void
+Oagents.AgentSchedule.Equals(Oagents.AgentSchedule? other) -> bool
+Oagents.AgentSchedule.Name.get -> string!
+Oagents.AgentSchedule.Name.init -> void
+Oagents.AgentSchedule.Next.get -> System.DateTimeOffset?
+Oagents.AgentSchedule.Next.init -> void
+Oagents.AgentSchedule.Previous.get -> System.DateTimeOffset?
+Oagents.AgentSchedule.Previous.init -> void
+Oagents.AgentSchedule.TimeZone.get -> string?
+Oagents.AgentSchedule.TimeZone.init -> void
+Oagents.AgentSchedules
+Oagents.AgentSchedules.Cancel(string! name) -> bool
+Oagents.AgentSchedules.Count.get -> int
+Oagents.AgentSchedules.GetEnumerator() -> System.Collections.Generic.IEnumerator<Oagents.AgentSchedule!>!
+Oagents.AgentSchedules.Set(string! name, System.DateTimeOffset at) -> void
+Oagents.AgentSchedules.Set(string! name, string! cron, string? timeZone = null) -> void
+Oagents.AgentSchedules.TryGet(string! name, out Oagents.AgentSchedule? schedule) -> bool
 Oagents.AgentState
 Oagents.AgentState.GetOrAddDictionary<TKey, TValue>(string! name) -> Orleans.Durable.Journaling.IDurableDictionary<TKey, TValue>!
 Oagents.AgentState.GetOrAddList<T>(string! name) -> Orleans.Durable.Journaling.IDurableList<T>!
@@ -111,6 +134,9 @@ Oagents.ISubscriptions.SubscribeAsync(Oagents.Subscription! subscription, System
 Oagents.ISubscriptions.UnsubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.InterleaveAttribute
 Oagents.InterleaveAttribute.InterleaveAttribute() -> void
+Oagents.OagentsEventsJsonContext
+Oagents.OagentsEventsJsonContext.OagentsEventsJsonContext() -> void
+Oagents.OagentsEventsJsonContext.OagentsEventsJsonContext(System.Text.Json.JsonSerializerOptions! options) -> void
 Oagents.OrderingPolicy
 Oagents.OrderingPolicy.<Clone>$() -> Oagents.OrderingPolicy!
 Oagents.OrderingPolicy.Equals(Oagents.OrderingPolicy? other) -> bool
@@ -140,6 +166,17 @@ Oagents.Runtime.IAgentIdResolver.GetGrainId(Oagents.AgentId agent) -> Orleans.Ru
 Oagents.Runtime.IAgentIdResolver.TryGetAgentId(Orleans.Runtime.GrainId grainId, out Oagents.AgentId agent) -> bool
 Oagents.Runtime.IDeclarativeAgentTypes
 Oagents.Runtime.IDeclarativeAgentTypes.Contains(string! agentType) -> bool
+Oagents.ScheduleTriggered
+Oagents.ScheduleTriggered.<Clone>$() -> Oagents.ScheduleTriggered!
+Oagents.ScheduleTriggered.Deconstruct(out string! Name, out System.DateTimeOffset Occurrence, out System.DateTimeOffset? Previous) -> void
+Oagents.ScheduleTriggered.Equals(Oagents.ScheduleTriggered? other) -> bool
+Oagents.ScheduleTriggered.Name.get -> string!
+Oagents.ScheduleTriggered.Name.init -> void
+Oagents.ScheduleTriggered.Occurrence.get -> System.DateTimeOffset
+Oagents.ScheduleTriggered.Occurrence.init -> void
+Oagents.ScheduleTriggered.Previous.get -> System.DateTimeOffset?
+Oagents.ScheduleTriggered.Previous.init -> void
+Oagents.ScheduleTriggered.ScheduleTriggered(string! Name, System.DateTimeOffset Occurrence, System.DateTimeOffset? Previous) -> void
 Oagents.StateKind
 Oagents.StateKind.Dictionary = 1 -> Oagents.StateKind
 Oagents.StateKind.List = 2 -> Oagents.StateKind
@@ -170,25 +207,36 @@ Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Fixed = 2 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Prefix = 1 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Type = 0 -> Oagents.SubscriptionKind
+const Oagents.ScheduleTriggered.TypeName = "io.oagents.schedule.triggered.v1" -> string!
 const Oagents.Subscription.MaxPrefixLength = 255 -> int
+override Oagents.AgentSchedule.Equals(object? obj) -> bool
+override Oagents.AgentSchedule.GetHashCode() -> int
+override Oagents.AgentSchedule.ToString() -> string!
 override Oagents.AgentStateInfo.ToString() -> string!
 override Oagents.DeadLetter.Equals(object? obj) -> bool
 override Oagents.DeadLetter.GetHashCode() -> int
 override Oagents.DeadLetter.ToString() -> string!
 override Oagents.EventTypeInfo.ToString() -> string!
+override Oagents.OagentsEventsJsonContext.GetTypeInfo(System.Type! type) -> System.Text.Json.Serialization.Metadata.JsonTypeInfo?
 override Oagents.OrderingPolicy.Equals(object? obj) -> bool
 override Oagents.OrderingPolicy.GetHashCode() -> int
 override Oagents.OrderingPolicy.ToString() -> string!
 override Oagents.RetryPolicy.Equals(object? obj) -> bool
 override Oagents.RetryPolicy.GetHashCode() -> int
 override Oagents.RetryPolicy.ToString() -> string!
+override Oagents.ScheduleTriggered.Equals(object? obj) -> bool
+override Oagents.ScheduleTriggered.GetHashCode() -> int
+override Oagents.ScheduleTriggered.ToString() -> string!
 override Oagents.Subscription.Equals(object? obj) -> bool
 override Oagents.Subscription.GetHashCode() -> int
 override Oagents.Subscription.ToString() -> string!
+static Oagents.AgentSchedule.operator !=(Oagents.AgentSchedule? left, Oagents.AgentSchedule? right) -> bool
+static Oagents.AgentSchedule.operator ==(Oagents.AgentSchedule? left, Oagents.AgentSchedule? right) -> bool
 static Oagents.DeadLetter.operator !=(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
 static Oagents.DeadLetter.operator ==(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
+static Oagents.OagentsEventsJsonContext.Default.get -> Oagents.OagentsEventsJsonContext!
 static Oagents.OrderingPolicy.Default.get -> Oagents.OrderingPolicy!
 static Oagents.OrderingPolicy.operator !=(Oagents.OrderingPolicy? left, Oagents.OrderingPolicy? right) -> bool
 static Oagents.OrderingPolicy.operator ==(Oagents.OrderingPolicy? left, Oagents.OrderingPolicy? right) -> bool
@@ -196,6 +244,8 @@ static Oagents.RetryPolicy.Default.get -> Oagents.RetryPolicy!
 static Oagents.RetryPolicy.None.get -> Oagents.RetryPolicy!
 static Oagents.RetryPolicy.operator !=(Oagents.RetryPolicy? left, Oagents.RetryPolicy? right) -> bool
 static Oagents.RetryPolicy.operator ==(Oagents.RetryPolicy? left, Oagents.RetryPolicy? right) -> bool
+static Oagents.ScheduleTriggered.operator !=(Oagents.ScheduleTriggered? left, Oagents.ScheduleTriggered? right) -> bool
+static Oagents.ScheduleTriggered.operator ==(Oagents.ScheduleTriggered? left, Oagents.ScheduleTriggered? right) -> bool
 static Oagents.Subscription.ForAgent(string! eventType, Oagents.AgentId agent, string? tenant = null) -> Oagents.Subscription!
 static Oagents.Subscription.ForPrefix(string! prefix, string! agentType, string? tenant = null) -> Oagents.Subscription!
 static Oagents.Subscription.ForType(string! eventType, string! agentType, string? tenant = null) -> Oagents.Subscription!
@@ -204,3 +254,7 @@ static Oagents.Subscription.operator ==(Oagents.Subscription? left, Oagents.Subs
 static readonly Oagents.RetryPolicy.ShortestDelay -> System.TimeSpan
 virtual Oagents.Agent.MigrateState(int version) -> void
 virtual Oagents.Agent.StateVersion.get -> int
+~Oagents.OagentsEventsJsonContext.DateTimeOffset.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.DateTimeOffset>
+~Oagents.OagentsEventsJsonContext.NullableDateTimeOffset.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.DateTimeOffset?>
+~Oagents.OagentsEventsJsonContext.ScheduleTriggered.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Oagents.ScheduleTriggered>
+~Oagents.OagentsEventsJsonContext.String.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<string>
