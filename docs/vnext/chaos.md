@@ -89,6 +89,7 @@ Two runs of all six scenarios on a laptop (macOS on Apple Silicon, kind on Docke
 - **30 s tails remain.** With tuned failure detection, the slowest delivery took about 30 s in four runs of five, as in spike S4: 32.5 s in run 1, against 3.2 s in run 2. One scale-in of fifteen had such a tail too, in an earlier run: deliveries took up to 29.9 s, and the drain 35.7 s, where the other fourteen took at most 4.1 s and drained in 7.0–10.6 s. P5-09 traces both.
 - **Drains fail deliveries.** While a silo drains, deliveries to its agents fail, since its Durable Jobs have stopped, and their senders retry them until the agents are active elsewhere: in ten scale-ins, the senders logged 5,915 failed attempts at 4,909 deliveries (upstream issue 1).
 - **No source's number went down** in these runs, though the driver looks for it.
+- **In CI**, on a GitHub runner with 4 CPUs, the first run, on the pull request that added the test, was exact in every scenario too, in 11.5 minutes with the cluster's creation. Its scale-in's slowest delivery took 16.3 s, and its rolling update, 21.0 s long, left 3,656 deliveries late, so a runner's tails are longer than a laptop's.
 - **Placement decides what a disruption hits.** Orleans' default placement activates an agent beside its caller: in the earlier run with it, all ten sinks were on the killed silo, beside the first source, and no delivery was late. With random placement, the killed or frozen silo had one to seven of them.
 
 ## Upstream
