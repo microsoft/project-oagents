@@ -37,6 +37,9 @@ internal static class StreamAgents
 
     private const int Partitions = 32;
 
+    /// <summary>Whether an agent type is one of the runtime's own, which carry stream topics' events: interceptors and policies don't see them.</summary>
+    public static bool IsOwn(string agentType) => agentType is PublisherType or DispatcherType or TapType;
+
     public static AgentId PublisherOf(AgentEvent @event) => new(PublisherType, PartitionOf(@event));
 
     public static AgentId DispatcherOf(AgentEvent @event) => new(DispatcherType, PartitionOf(@event));

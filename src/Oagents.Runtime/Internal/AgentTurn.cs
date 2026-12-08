@@ -45,6 +45,12 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     {
         ArgumentNullException.ThrowIfNull(outgoing);
         Check(outgoing);
+        if (agent.Intercept(AgentOperations.Publish, outgoing, receiver: null, @event) is not { } intercepted)
+        {
+            return;
+        }
+
+        outgoing = intercepted;
         if (agent.Runtime.IsEphemeral(outgoing.Type))
         {
             StageEphemeral(outgoing);
@@ -70,6 +76,18 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     {
         ArgumentNullException.ThrowIfNull(outgoing);
         Check(outgoing);
+
+        // What the agent sends itself is its own: interceptors and policies see it neither here nor where it's received.
+        if (target != agent.Id)
+        {
+            if (agent.Intercept(AgentOperations.Send, outgoing, target, @event) is not { } intercepted)
+            {
+                return;
+            }
+
+            outgoing = intercepted;
+        }
+
         Stage([Message(target, outgoing), .. Tapped(outgoing)]);
     }
 
@@ -192,7 +210,8 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
                 $"Agent '{agent.Id}' is handling event '{outgoing.Id}' from '{outgoing.Source}', and an agent gets an event once: give a copy that it sends itself, such as to handle later, an id of its own.");
         }
 
-        return new Staged(receiver, outgoing, message, EventEnvelopes.EventKeyOf(outgoing), grain == agent.GrainId);
+        var toSelf = grain == agent.GrainId;
+        return new Staged(receiver, outgoing, toSelf ? EventEnvelopes.ToSelf(message) : message, EventEnvelopes.EventKeyOf(outgoing), toSelf);
     }
 
     // All of a call's events are checked before any is staged, so a call that throws stages none. An event's source and id

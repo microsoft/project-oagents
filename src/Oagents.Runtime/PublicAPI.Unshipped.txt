@@ -18,6 +18,25 @@ Oagents.AgentContext.Send<TEvent>(Oagents.AgentId target, TEvent event) -> void
 Oagents.AgentContext.Source.get -> string!
 Oagents.AgentContext.State.get -> Oagents.AgentState!
 Oagents.AgentContext.Time.get -> System.TimeProvider!
+Oagents.AgentOperations
+Oagents.AgentOperations.All = Oagents.AgentOperations.Publish | Oagents.AgentOperations.Send | Oagents.AgentOperations.Ask | Oagents.AgentOperations.Receive | Oagents.AgentOperations.Subscribe -> Oagents.AgentOperations
+Oagents.AgentOperations.Ask = 4 -> Oagents.AgentOperations
+Oagents.AgentOperations.None = 0 -> Oagents.AgentOperations
+Oagents.AgentOperations.Publish = 1 -> Oagents.AgentOperations
+Oagents.AgentOperations.Receive = 8 -> Oagents.AgentOperations
+Oagents.AgentOperations.Send = 2 -> Oagents.AgentOperations
+Oagents.AgentOperations.Subscribe = 16 -> Oagents.AgentOperations
+Oagents.AgentPolicy
+Oagents.AgentPolicy.AgentPolicy(string! name, Oagents.AgentOperations operations, string! rule) -> void
+Oagents.AgentPolicy.EventTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Oagents.AgentPolicy.EventTypes.init -> void
+Oagents.AgentPolicy.Match.get -> string?
+Oagents.AgentPolicy.Match.init -> void
+Oagents.AgentPolicy.Message.get -> string?
+Oagents.AgentPolicy.Message.init -> void
+Oagents.AgentPolicy.Name.get -> string!
+Oagents.AgentPolicy.Operations.get -> Oagents.AgentOperations
+Oagents.AgentPolicy.Rule.get -> string!
 Oagents.AgentSchedule
 Oagents.AgentSchedule.<Clone>$() -> Oagents.AgentSchedule!
 Oagents.AgentSchedule.AgentSchedule(string! Name, System.DateTimeOffset? Next, System.DateTimeOffset? Previous, string? Cron, string? TimeZone, bool Declared) -> void
@@ -100,6 +119,7 @@ Oagents.Hosting.OagentsOptions.AddAssembly(System.Reflection.Assembly! assembly)
 Oagents.Hosting.OagentsOptions.AddEphemeralTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddEventType<TEvent>(string! eventType, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TEvent>! jsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddOrderedTopic(string! eventType) -> Oagents.Hosting.OagentsOptions!
+Oagents.Hosting.OagentsOptions.AddPolicy(Oagents.AgentPolicy! policy) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddRequestType<TRequest, TResponse>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse>! responseJsonTypeInfo) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddSchedule(string! agentType, string! name, string! cron, string? timeZone = null) -> Oagents.Hosting.OagentsOptions!
 Oagents.Hosting.OagentsOptions.AddState(string! agentType, string! name, Oagents.StateKind kind, System.Type! valueType, System.Type? keyType = null) -> Oagents.Hosting.OagentsOptions!
@@ -122,6 +142,9 @@ Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -
 Oagents.Hosting.OagentsRegistrationsAttribute
 Oagents.Hosting.OagentsRegistrationsAttribute.OagentsRegistrationsAttribute(System.Type! type) -> void
 Oagents.Hosting.OagentsRegistrationsAttribute.Type.get -> System.Type!
+Oagents.IAgentInterceptor
+Oagents.IAgentInterceptor.Incoming(Oagents.IncomingEvent! incoming) -> Oagents.Interception!
+Oagents.IAgentInterceptor.Outgoing(Oagents.OutgoingEvent! outgoing) -> Oagents.Interception!
 Oagents.IAgentStates
 Oagents.IAgentStates.TryGet(string! agentType, string! name, out Oagents.AgentStateInfo? info) -> bool
 Oagents.IDeadLetters
@@ -135,6 +158,20 @@ Oagents.ISubscriptions
 Oagents.ISubscriptions.GetAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Oagents.Subscription!>!>
 Oagents.ISubscriptions.SubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Oagents.ISubscriptions.UnsubscribeAsync(Oagents.Subscription! subscription, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Oagents.IncomingEvent
+Oagents.IncomingEvent.Attempt.get -> int
+Oagents.IncomingEvent.Event.get -> Oagents.AgentEvent!
+Oagents.IncomingEvent.IsRequest.get -> bool
+Oagents.IncomingEvent.Receiver.get -> Oagents.AgentId
+Oagents.Interception
+Oagents.Interception.Decision.get -> Oagents.InterceptionDecision
+Oagents.Interception.Event.get -> Oagents.AgentEvent?
+Oagents.Interception.Reason.get -> string?
+Oagents.InterceptionDecision
+Oagents.InterceptionDecision.Deny = 3 -> Oagents.InterceptionDecision
+Oagents.InterceptionDecision.Drop = 2 -> Oagents.InterceptionDecision
+Oagents.InterceptionDecision.Proceed = 0 -> Oagents.InterceptionDecision
+Oagents.InterceptionDecision.Replace = 1 -> Oagents.InterceptionDecision
 Oagents.InterleaveAttribute
 Oagents.InterleaveAttribute.InterleaveAttribute() -> void
 Oagents.OagentsEventsJsonContext
@@ -148,6 +185,12 @@ Oagents.OrderingPolicy.GapTimeout.init -> void
 Oagents.OrderingPolicy.MaxHeldEvents.get -> int
 Oagents.OrderingPolicy.MaxHeldEvents.init -> void
 Oagents.OrderingPolicy.OrderingPolicy() -> void
+Oagents.OutgoingEvent
+Oagents.OutgoingEvent.Cause.get -> Oagents.AgentEvent?
+Oagents.OutgoingEvent.Event.get -> Oagents.AgentEvent!
+Oagents.OutgoingEvent.Operation.get -> Oagents.AgentOperations
+Oagents.OutgoingEvent.Receiver.get -> Oagents.AgentId?
+Oagents.OutgoingEvent.Sender.get -> Oagents.AgentId?
 Oagents.ResponseTypeInfo
 Oagents.ResponseTypeInfo.JsonTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo!
 Oagents.ResponseTypeInfo.Schema.get -> System.Text.Json.JsonElement
@@ -216,8 +259,10 @@ Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Fixed = 2 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Prefix = 1 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Type = 0 -> Oagents.SubscriptionKind
+const Oagents.AgentPolicy.MaxNameLength = 253 -> int
 const Oagents.ScheduleTriggered.TypeName = "io.oagents.schedule.triggered.v1" -> string!
 const Oagents.Subscription.MaxPrefixLength = 255 -> int
+override Oagents.AgentPolicy.ToString() -> string!
 override Oagents.AgentSchedule.Equals(object? obj) -> bool
 override Oagents.AgentSchedule.GetHashCode() -> int
 override Oagents.AgentSchedule.ToString() -> string!
@@ -239,12 +284,17 @@ override Oagents.ScheduleTriggered.ToString() -> string!
 override Oagents.Subscription.Equals(object? obj) -> bool
 override Oagents.Subscription.GetHashCode() -> int
 override Oagents.Subscription.ToString() -> string!
+static Oagents.AgentPolicy.TenantIsolation.get -> Oagents.AgentPolicy!
 static Oagents.AgentSchedule.operator !=(Oagents.AgentSchedule? left, Oagents.AgentSchedule? right) -> bool
 static Oagents.AgentSchedule.operator ==(Oagents.AgentSchedule? left, Oagents.AgentSchedule? right) -> bool
 static Oagents.DeadLetter.operator !=(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
 static Oagents.DeadLetter.operator ==(Oagents.DeadLetter? left, Oagents.DeadLetter? right) -> bool
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.IClientBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.IClientBuilder!
 static Oagents.Hosting.OagentsHostingExtensions.AddOagents(this Orleans.Hosting.ISiloBuilder! builder, System.Action<Oagents.Hosting.OagentsOptions!>? configure = null) -> Orleans.Hosting.ISiloBuilder!
+static Oagents.Interception.Deny(string! reason) -> Oagents.Interception!
+static Oagents.Interception.Drop(string! reason) -> Oagents.Interception!
+static Oagents.Interception.Proceed.get -> Oagents.Interception!
+static Oagents.Interception.Replace(Oagents.AgentEvent! event) -> Oagents.Interception!
 static Oagents.OagentsEventsJsonContext.Default.get -> Oagents.OagentsEventsJsonContext!
 static Oagents.OrderingPolicy.Default.get -> Oagents.OrderingPolicy!
 static Oagents.OrderingPolicy.operator !=(Oagents.OrderingPolicy? left, Oagents.OrderingPolicy? right) -> bool

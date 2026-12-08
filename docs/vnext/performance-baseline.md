@@ -1,7 +1,7 @@
 # Oagents vNext — Performance baseline
 
-> **Status:** Phase 0 baseline · **Date:** 2026-12-03 · Item P0-10 · The measurements of spikes S1–S6, collected as the reference for later phases; PX-03 turns them into benchmarks that run in CI and publishes a baseline per release
-> **Companion:** [Phase 0 review](04-phase-0-review.md)
+> **Status:** Phase 0 baseline · **Date:** 2026-12-03 · Item P0-10 · The measurements of spikes S1–S6, collected as the reference for later phases; PX-03 turns them into benchmarks that run in CI and publishes a baseline per release · 2026-12-08: P1-10 measures its policies and interceptors on the product, against S6's evaluations (§7)
+> **Companions:** [Phase 0 review](04-phase-0-review.md) · [policies and interceptors](policies.md)
 
 ## How to read it
 
@@ -36,6 +36,8 @@
 | Declarative agents | Registry lookups | 187,347–290,198/s | [S5](../../spikes/S5-Declarative/FINDINGS.md#measurements) |
 | Expressions | Celly: compile, the corpus's mean; evaluate | 21.9–23.1 µs; 167–1,571 ns | [S6](../../spikes/S6-Expressions/FINDINGS.md#measurements) |
 | Expressions | Celly: `policy.invoke` on 10 threads | 6.5–6.7 million evaluations/s | [S6](../../spikes/S6-Expressions/FINDINGS.md#measurements) |
+| Policies | A check of an agent's send, binding included: tenant isolation; a rule on data; each further rule | 2.5–2.8 µs; 1.4–1.6 µs; about 0.5 µs | [P1-10](#7-policies-and-interceptors-p1-10) |
+| Policies | Tenant isolation on 10 threads | 0.80–1.09 million checks/s | [P1-10](#7-policies-and-interceptors-p1-10) |
 
 ## 1. Durable turns (spike S1)
 
@@ -248,7 +250,32 @@ One process, workstation garbage collection; a single thread's time varied up to
 | Cel (TELUS) | 116,500, 114,500 | 203,000, 211,000 | 1.7×, 1.8× |
 | Power Fx | 109,000, 110,500 | 209,000, 237,000 | 1.9×, 2.1× |
 
-## 7. Not measured yet
+## 7. Policies and interceptors (P1-10)
+
+Measured on the product ([policies](policies.md)), in Release, by `PolicyBenchmarks`: one process, a check of an agent's send to an agent of its tenant, caused by an event of the tenant, with the policies that apply to the send. A check binds what its rules read, the attributes and the data's properties that they select, once for all of them, and evaluates each; so, unlike S6's rows, which evaluated values bound once, it includes the binding, which most of its time and memory goes to.
+
+| Policies on an agent's send | ns per check | Bytes per check |
+|---|--:|--:|
+| None | 5–11 | 0 |
+| 1 on attributes: tenant isolation | 2,481–2,819 | 5,112 |
+| 10 on attributes | 7,300–8,215 | 11,656 |
+| 1 on data | 1,429–1,572 | 3,048 |
+| 10, 1 of them on data | 8,278–9,167 | 13,192 |
+| 10 on data | 3,366–3,995 | 5,856 |
+
+Tenant isolation on 10 threads: 804,220–1,087,941 checks/s, against Celly's 6.5–6.7 million evaluations a second of `policy.invoke` in S6. Each case's policies deny a send that breaks them, which the benchmark checks before it measures.
+
+End to end, a client sends 10,000 events to 20 agents of a tenant, 64 at a time, in a cluster in memory, with tenant isolation and a rule on each event's data in the client and the silo, and an interceptor that lets everything through, in both: each event is checked as it's sent and as it's received. A round of each warms the process up; then three rounds of each alternate:
+
+| Run | No policy, no interceptor: deliveries/s, median (rounds) | Policies and an interceptor: deliveries/s, median (rounds) |
+|---|---|---|
+| 1 | 41,730 (35,170, 49,047, 41,730) | 39,667 (31,608, 40,658, 39,667) |
+| 2 | 44,260 (19,040, 45,718, 44,260) | 35,839 (24,533, 35,839, 40,632) |
+| 3 | 36,935 (15,399, 36,935, 43,869) | 37,212 (19,385, 38,453, 37,212) |
+
+So in memory, where a delivery costs least, policies cost up to 19 % of the deliveries a second, and in one run nothing, about as much as rounds vary; a journal store's latency, such as Redis's in S4, hides the checks' microseconds. The benchmark checks that the interceptor saw each event in the client and in the silo, and that the policies deny a charge too big.
+
+## 8. Not measured yet
 
 - **Real models and tools.** Every spike scripted its model. Model latency and tokens come with P2-01 and the marketing sample's real-model run (PM-03).
 - **Turns and workflows at scale:** many turns in flight, long waits and fan-out workflows (P2-03, P3-01, PX-03).
@@ -258,7 +285,7 @@ One process, workstation garbage collection; a single thread's time varied up to
 - **The gateway under load,** and AG-UI with tool calls (P2-11, P6-02).
 - **Other transports:** Event Hubs; and the throughput of P1-07's stream topics, journal tap and `ephemeral` topics on NATS.
 
-## 8. Running them again
+## 9. Running them again
 
 ```bash
 dotnet test --project spikes/S1-DurableTurn --output Detailed   # prints S1's measurement
@@ -267,6 +294,7 @@ OAGENTS_S3_BENCH=1 OAGENTS_S3_BENCH_OUT=results.md dotnet test --project spikes/
 (cd spikes/S4-Kubernetes && ./scripts/up.sh && OAGENTS_S4_KIND=1 OAGENTS_S4_BENCH=1 OAGENTS_S4_OUT=results.md dotnet test --project Tests --filter-class Spikes.Kubernetes.Tests.Benchmarks)
 OAGENTS_S5_BENCH=1 OAGENTS_S5_OUT=results.md dotnet test --project spikes/S5-Declarative --filter-class Spikes.Declarative.Tests.Benchmarks
 OAGENTS_S6_BENCH=1 OAGENTS_S6_OUT=results.md dotnet test --project spikes/S6-Expressions/Spikes.Expressions.csproj -c Release
+OAGENTS_BENCH=1 OAGENTS_BENCH_OUT=results.md dotnet test --project tests/Oagents.Runtime.Tests -c Release --filter-class Oagents.Runtime.Tests.PolicyBenchmarks   # P1-10's policies and interceptors
 ```
 
 S4's disruption scenarios run with `OAGENTS_S4_KIND=1 dotnet test --project Tests`, in about 20 minutes; each spike's findings say what else its run needs.

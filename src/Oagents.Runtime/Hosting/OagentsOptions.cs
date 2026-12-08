@@ -7,7 +7,8 @@ namespace Oagents.Hosting;
 
 /// <summary>
 /// How the Oagents runtime is set up: the cluster's name, the event types, subscriptions, ordered, stream and ephemeral topics
-/// that code declares, the agents' state and schedules, and how failed handlers are retried.
+/// that code declares, the agents' state and schedules, how failed handlers are retried, and the policies that govern what
+/// agents and clients do.
 /// </summary>
 /// <remarks>
 /// <para>Silos and clients share the event types and subscriptions, so configure them the same way in both.</para>
@@ -33,6 +34,7 @@ public sealed class OagentsOptions
     private readonly HashSet<(string AgentType, string RequestType)> _interleaved = [];
     private readonly List<StateDeclaration> _states = [];
     private readonly List<ScheduleDeclaration> _schedules = [];
+    private readonly List<AgentPolicy> _policies = [];
     private RetryPolicy _retryPolicy = RetryPolicy.Default;
     private OrderingPolicy _ordering = OrderingPolicy.Default;
 
@@ -54,6 +56,8 @@ public sealed class OagentsOptions
     internal IReadOnlyList<StateDeclaration> States => _states;
 
     internal IReadOnlyList<ScheduleDeclaration> Schedules => _schedules;
+
+    internal IReadOnlyList<AgentPolicy> Policies => _policies;
 
     /// <summary>
     /// Gets or sets how the runtime retries an event whose handler throws, unless a policy is set for the agent type or the
@@ -441,6 +445,40 @@ public sealed class OagentsOptions
         }
 
         _ephemeralTopics.Add(eventType);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a policy, a rule in CEL that the operations it applies to must meet: who may publish, send, ask, receive or
+    /// subscribe what (ADR-0012). <see cref="AgentPolicy.TenantIsolation"/> keeps agents' events within their tenants.
+    /// </summary>
+    /// <param name="policy">The policy.</param>
+    /// <returns>These options.</returns>
+    /// <exception cref="InvalidOperationException">Another policy has the name: the same policy added again is added once.</exception>
+    /// <remarks>
+    /// <para>
+    /// A process enforces its own policies on what its agents and clients publish, send and ask, as they do, and on what its
+    /// agents receive, before their handlers: so silos, which every event and request reaches before its handler, enforce
+    /// them all, and clients check theirs before they send. Configure them the same way in both. Interceptors
+    /// (<see cref="IAgentInterceptor"/>) run before the policies on what goes out, and after them on what comes in.
+    /// </para>
+    /// <para>
+    /// A rule that reads <c>data</c> is compiled, as the process starts, for each registered event type in the policy's scope
+    /// (<see cref="AgentPolicy.EventTypes"/>), with the data typed by the type's JSON Schema: the process doesn't start if it
+    /// doesn't compile for one.
+    /// </para>
+    /// </remarks>
+    public OagentsOptions AddPolicy(AgentPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if (_policies.Find(added => added.Name == policy.Name) is { } added)
+        {
+            return ReferenceEquals(added, policy)
+                ? this
+                : throw new InvalidOperationException($"A policy named '{policy.Name}' is added already: a policy's name, which denials and metrics give, names one policy.");
+        }
+
+        _policies.Add(policy);
         return this;
     }
 

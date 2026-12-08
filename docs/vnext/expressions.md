@@ -1,7 +1,7 @@
 # Expressions in CEL
 
-> **Status:** v0.1 · **Date:** 2026-12-07 · the expression engine that Oagents' conditions, approval rules, policies, filters and mappings are written for: CEL, evaluated by Celly behind `IExpressionEvaluator`, with variables typed by their JSON Schemas, each evaluation's comprehensions bounded by an iteration budget and a deadline, and the engine checked in CI against cel-spec's conformance suite and spike S6's corpus (P1-10, part 1)
-> **Companions:** [ADR-0006](adr/0006-expression-language.md) (CEL for every expression) · [ADR-0012](adr/0012-cel-policies.md) (CEL policies) · [spike S6](../../spikes/S6-Expressions/FINDINGS.md) (the comparison behind them) · [`02-design-plan.md`](02-design-plan.md) §3.1 (packages), §4.8 (interceptors and policy hooks) · [`event-types.md`](event-types.md) (the schemas that type variables) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-10)
+> **Status:** v0.2 · **Date:** 2026-12-08 · the expression engine that Oagents' conditions, approval rules, policies, filters and mappings are written for: CEL, evaluated by Celly behind `IExpressionEvaluator`, with variables typed by their JSON Schemas, each evaluation's comprehensions bounded by an iteration budget and a deadline, and the engine checked in CI against cel-spec's conformance suite and spike S6's corpus (P1-10, part 1); v0.2 adds which variables, and which of their fields, an expression reads, which policies bind alone (P1-10, part 2)
+> **Companions:** [ADR-0006](adr/0006-expression-language.md) (CEL for every expression) · [ADR-0012](adr/0012-cel-policies.md) (CEL policies) · [spike S6](../../spikes/S6-Expressions/FINDINGS.md) (the comparison behind them) · [`02-design-plan.md`](02-design-plan.md) §3.1 (packages), §4.8 (interceptors and policy hooks) · [`event-types.md`](event-types.md) (the schemas that type variables) · [`policies.md`](policies.md) (the policies written in it) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-10)
 
 Oagents evaluates expressions in five places: workflow conditions, the approval rules of agents' tools, `AgentPolicy` rules, content filters on subscriptions, and the mappings that pass values between workflow steps. All of them are [CEL](https://github.com/cel-expr/cel-spec), the language of Kubernetes' admission policies and agentgateway's authorization ([ADR-0006](adr/0006-expression-language.md)). `Oagents.Expressions` compiles and evaluates them: on [Celly](https://github.com/bsidio/celly), the .NET CEL engine that spike S6 chose, behind an interface of Oagents' own, so that the engine can change without the expressions changing.
 
@@ -34,6 +34,7 @@ if (evaluator.Evaluate(review, bound).IsTrue)
 - **Mistakes before evaluation.** A misspelled field, a number compared with text, an undeclared function, or the syntax of another language, such as `and` or `=`, are `Errors` of the compiled expression, each with its line and column (`1:6: undefined field 'amout'`). `Compile` doesn't throw for a bad expression. `ResultType` is the type that the checker deduced: a condition or a rule is a `bool`.
 - **Variables are declared once.** `ExpressionVariables` builds the environment that compiles expressions against them, which every expression compiled against the same instance shares: build it once for a set of rules, not for each.
 - **Values are bound once.** `Bind` converts the variables' JSON by their schemas, for any expression compiled against the same variables, so a set of rules can share one binding. It copies what it needs, so the JSON's document can be disposed of. A variable without a value fails an expression that reads it.
+- **Bind only what's read.** `References` are the variables that a compiled expression reads, and `SelectedFields` the fields of each that it selects: `tenantid` for `has(event.tenantid)`, `address` for `claim.address.city`, and none, null, for a variable that it reads whole, as by comparing it, indexing it or passing it to a function. So a host can bind a payload with only the properties that its expressions read, rather than whole, as [policies](policies.md#what-a-rule-reads) do. Binding checks less of it then: the properties left out aren't checked against their schemas. To keep the checks that stop an expression and a .NET handler from reading different values, keep every occurrence of each property read, and the properties whose names differ from one only in case, which `Bind` refuses.
 - **Evaluating doesn't throw** for the expression's errors, which are failed results: so a rule on data that it didn't expect fails, closed, instead of passing ([results](#results)).
 
 ## Variables and their schemas
@@ -115,17 +116,17 @@ To update Celly, pin the new version, and if its `CellyInfo.SpecCommit` changed,
 
 ## Upstream
 
-Spike S6 found four issues in Celly ([UPSTREAM.md](../../spikes/S6-Expressions/UPSTREAM.md)), which P0-10 files:
+Spike S6 found four issues in Celly ([UPSTREAM.md](../../spikes/S6-Expressions/UPSTREAM.md)), which P0-10 files, and P1-10 a fifth:
 
 1. `math.greatest()` and `math.least()` of a list that isn't a literal fail as they're evaluated: the Oagents environment has the math library with cel-go's macros, which pass one argument as it is, and the functions take a number as well as a list, as cel-go's do.
 2. Cancellation is checked on every 1,024th iteration, and doesn't stop the enclosing comprehensions: the evaluator checks its deadline itself, as it reads variables.
 3. The cost estimate gives `string()` of a number no size bound, and
 4. asks the host for the sizes of bound and iteration variables: both matter for cost estimates at registration (P4-03).
+5. `AstTools.ReferencedVariables` misses a variable read with a leading dot where a comprehension or a binding gives its name a value of its own, as in `data.items.all(data, data.amount <= .data.cap)`, though the checker and the interpreter read the variable there, as CEL says: so `References` and `SelectedFields` resolve names themselves.
 
 The Oagents environment drops its corrections as Celly fixes them, which the conformance suite and the corpus check.
 
 ## What's next
 
-- **Policies** (P1-10, part 2): `AgentPolicy` rules in CEL, which the interceptors evaluate on every publish, send and subscription, and which fail closed ([ADR-0012](adr/0012-cel-policies.md)).
 - **Validation at registration** (P4-03): cost estimates from schemas' size bounds, and hints for common mistakes, such as `100.0` for an int in double arithmetic, `==` for `=`, and `math.greatest(a, b)` for `max(a, b)`.
 - **Workflow conditions and mappings** (P3-02, P4-05), and MAF's Power Fx translated to CEL as definitions are imported (P4-08).

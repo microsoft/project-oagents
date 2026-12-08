@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Oagents.Hosting;
 using Orleans.Durable.Jobs;
@@ -6,8 +7,8 @@ using Orleans.Durable.Jobs;
 namespace Oagents.Runtime;
 
 /// <summary>
-/// What every agent and client in a process shares: the registered event types, subscriptions, ids, clock, retry policies
-/// and metrics.
+/// What every agent and client in a process shares: the registered event types, subscriptions, ids, clock, retry policies,
+/// interceptors and policies, and metrics.
 /// </summary>
 internal sealed class AgentRuntime
 {
@@ -23,7 +24,9 @@ internal sealed class AgentRuntime
         OagentsInstruments instruments,
         IEnumerable<IStreamTransport> streams,
         IEnumerable<IJournalTap> taps,
-        IEnumerable<IEphemeralTransport> ephemeral)
+        IEnumerable<IEphemeralTransport> ephemeral,
+        IServiceProvider services,
+        ILoggerFactory loggers)
     {
         var value = options.Value;
         _options = value;
@@ -54,6 +57,7 @@ internal sealed class AgentRuntime
         Stream = streams.LastOrDefault();
         Taps = taps.Any();
         Ephemeral = ephemeral.LastOrDefault();
+        Interception = new Interceptions(new AgentPolicies(value.Policies, EventTypes), services, instruments, loggers.CreateLogger("Oagents.Interceptions"));
     }
 
     public string ClusterName { get; }
@@ -95,6 +99,9 @@ internal sealed class AgentRuntime
 
     /// <summary>The process's ephemeral transport, which carries ephemeral topics' events, if it has one.</summary>
     public IEphemeralTransport? Ephemeral { get; }
+
+    /// <summary>The process's interceptors and policies, which see what its agents and clients do.</summary>
+    public Interceptions Interception { get; }
 
     /// <summary>The policy for an agent type's handler of an event type.</summary>
     public RetryPolicy RetryPolicyFor(string agentType, string eventType) => _options.RetryPolicyFor(agentType, eventType);

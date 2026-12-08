@@ -11,8 +11,13 @@ namespace Oagents.Runtime;
 /// <param name="Permanent">Whether no retry can succeed, so the event is dead-lettered at once.</param>
 internal sealed record HandlerFailure(string Reason, bool Permanent)
 {
+    // A denial meets the same policies and interceptors again: only a redrive, once they allow it, gets past it.
     public static HandlerFailure Of(Exception exception, bool permanent = false) =>
-        new($"{exception.GetType().Name}: {exception.Message}", permanent || exception is PermanentFailureException || exception is StagingException);
+        new(
+            $"{exception.GetType().Name}: {exception.Message}",
+            permanent
+                || exception is PermanentFailureException or StagingException or OperationDeniedException
+                || exception is AgentRequestException { Failure: AgentRequestFailure.Denied });
 }
 
 /// <summary>

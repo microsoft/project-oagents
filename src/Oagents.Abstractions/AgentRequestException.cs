@@ -21,11 +21,18 @@ public enum AgentRequestFailure
     /// answer before the request's deadline. Ask again later.
     /// </summary>
     Unavailable,
+
+    /// <summary>
+    /// An interceptor or a policy where the agent runs denied the request before its handler: asking again meets the same
+    /// policy, so an agent's handler that lets this escape dead-letters its event at once. A denial where the asker runs throws
+    /// <see cref="OperationDeniedException"/> instead.
+    /// </summary>
+    Denied,
 }
 
 /// <summary>
-/// Thrown when an agent couldn't answer a request: it has no handler for it, couldn't read it, its handler failed, or it
-/// couldn't take the request up in time.
+/// Thrown when an agent couldn't answer a request: it has no handler for it, couldn't read it, its handler failed, it
+/// couldn't take the request up in time, or its interceptors or policies denied it.
 /// </summary>
 /// <remarks>
 /// A request is answered at most once and isn't retried, so the asker decides whether to ask again, as

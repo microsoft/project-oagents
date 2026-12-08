@@ -38,13 +38,17 @@ public sealed class CelExpressionEvaluator : IExpressionEvaluator
                 return Failed(expression, variables, check.Issues);
             }
 
+            // The variables that the expression reads, and the fields of each that it selects.
+            var selections = Selections.Of(ast.Expr, variables.Schemas.ContainsKey);
             return new CompiledExpression(
                 expression,
                 variables,
                 [],
                 check.TypeOf(ast.Expr).ToString(),
                 OagentsCel.Plan(environment, ast),
-                loops: AstTools.DescendantsAndSelf(ast.Expr).Any(e => e is ComprehensionExpr));
+                loops: AstTools.DescendantsAndSelf(ast.Expr).Any(e => e is ComprehensionExpr),
+                selections.Keys.ToHashSet(StringComparer.Ordinal),
+                selections);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

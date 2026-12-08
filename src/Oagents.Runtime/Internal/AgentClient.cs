@@ -9,7 +9,7 @@ namespace Oagents.Runtime;
 /// away or the agent restarts; so does a caller that retries with the same event. An event of a stream topic goes to the
 /// stream instead, and its publish returns once the stream has it; and one of an ephemeral topic to the ephemeral transport,
 /// whose publish returns once the transport has taken it. Watches are the ephemeral transport's. Asks call the agent once,
-/// and aren't retried.
+/// and aren't retried. The process's interceptors and policies decide on each event and request first.
 /// </summary>
 internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : IAgentClient
 {
@@ -24,6 +24,12 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     {
         ArgumentNullException.ThrowIfNull(@event);
         CheckNotRequest(@event);
+        if (runtime.Interception.Outgoing(AgentOperations.Publish, @event, sender: null, receiver: null, cause: null, runtime.Interception.Logger) is not { } intercepted)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        @event = intercepted;
         if (runtime.IsEphemeral(@event.Type))
         {
             return PublishEphemeralAsync(@event, cancellationToken);
@@ -56,7 +62,9 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     {
         ArgumentNullException.ThrowIfNull(@event);
         CheckNotRequest(@event);
-        return DeliverAsync(target, @event, cancellationToken);
+        return runtime.Interception.Outgoing(AgentOperations.Send, @event, sender: null, target, cause: null, runtime.Interception.Logger) is { } intercepted
+            ? DeliverAsync(target, intercepted, cancellationToken)
+            : ValueTask.CompletedTask;
     }
 
     public ValueTask SendAsync<TEvent>(AgentId target, TEvent @event, CancellationToken cancellationToken = default)
@@ -67,7 +75,8 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     {
         ArgumentNullException.ThrowIfNull(request);
         var requestType = runtime.Requests.Get<TRequest, TResponse>();
-        return await Asks.AskAsync(grains, runtime, target, runtime.CreateEvent(request, runtime.ClientSource, subject: null), requestType, cancellationToken);
+        var asked = runtime.Interception.Asking(runtime.CreateEvent(request, runtime.ClientSource, subject: null), sender: null, target, cause: null, runtime.Interception.Logger);
+        return await Asks.AskAsync(grains, runtime, target, asked, requestType, cancellationToken);
     }
 
     public ValueTask<IEventWatch> WatchAsync(string eventType, CancellationToken cancellationToken = default)

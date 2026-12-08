@@ -156,3 +156,10 @@ static Oagents.TopicId.Parse(string! s) -> Oagents.TopicId
 static Oagents.TopicId.TryParse(string? s, out Oagents.TopicId result) -> bool
 static Oagents.TopicId.operator !=(Oagents.TopicId left, Oagents.TopicId right) -> bool
 static Oagents.TopicId.operator ==(Oagents.TopicId left, Oagents.TopicId right) -> bool
+Oagents.AgentRequestFailure.Denied = 4 -> Oagents.AgentRequestFailure
+Oagents.OperationDeniedException
+Oagents.OperationDeniedException.DeniedBy.get -> string?
+Oagents.OperationDeniedException.OperationDeniedException() -> void
+Oagents.OperationDeniedException.OperationDeniedException(string! message, string! deniedBy) -> void
+Oagents.OperationDeniedException.OperationDeniedException(string? message) -> void
+Oagents.OperationDeniedException.OperationDeniedException(string? message, System.Exception? innerException) -> void
