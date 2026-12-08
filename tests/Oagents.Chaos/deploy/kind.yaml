@@ -1,0 +1,23 @@
+# The chaos test's cluster: one control-plane node, one node for Redis, and three nodes for silos, so that a silo node can
+# fail without taking storage with it.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # The silos' HTTP API (NodePort), which the scenarios drive. Spike S4's cluster uses 30080, so both can run.
+      - containerPort: 30180
+        hostPort: 30180
+        listenAddress: 127.0.0.1
+  - role: worker
+    labels:
+      oagents.io/pool: infra
+  - role: worker
+    labels:
+      oagents.io/pool: silos
+  - role: worker
+    labels:
+      oagents.io/pool: silos
+  - role: worker
+    labels:
+      oagents.io/pool: silos

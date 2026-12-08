@@ -1,0 +1,4 @@
+<Project>
+  <!-- The chaos test's silo is an application, not a test project, so these projects skip tests/' own props. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../../'))" />
+</Project>

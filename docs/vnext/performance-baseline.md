@@ -1,7 +1,7 @@
 # Oagents vNext — Performance baseline
 
-> **Status:** Phase 0 baseline · **Date:** 2026-12-03 · Item P0-10 · The measurements of spikes S1–S6, collected as the reference for later phases; PX-03 turns them into benchmarks that run in CI and publishes a baseline per release · 2026-12-08: P1-10 measures its policies and interceptors on the product, against S6's evaluations (§7); P1-11 measures what its spans cost a delivery (§8)
-> **Companions:** [Phase 0 review](04-phase-0-review.md) · [policies and interceptors](policies.md)
+> **Status:** Phase 0 baseline · **Date:** 2026-12-03 · Item P0-10 · The measurements of spikes S1–S6, collected as the reference for later phases; PX-03 turns them into benchmarks that run in CI and publishes a baseline per release · 2026-12-08: P1-10 measures its policies and interceptors on the product, against S6's evaluations (§7); P1-11 measures what its spans cost a delivery (§8); P1-15 runs S4's disruptions on the product (§9)
+> **Companions:** [Phase 0 review](04-phase-0-review.md) · [policies and interceptors](policies.md) · [the chaos test](chaos.md)
 
 ## How to read it
 
@@ -39,6 +39,7 @@
 | Policies | A check of an agent's send, binding included: tenant isolation; a rule on data; each further rule | 2.5–2.8 µs; 1.4–1.6 µs; about 0.5 µs | [P1-10](#7-policies-and-interceptors-p1-10) |
 | Policies | Tenant isolation on 10 threads | 0.80–1.09 million checks/s | [P1-10](#7-policies-and-interceptors-p1-10) |
 | Telemetry | A client's deliveries to 20 agents in memory, every span recorded, against none | 6–13 % fewer a second | [P1-11](#8-telemetry-p1-11) |
+| Chaos | Deliveries between agents applied exactly once under a rolling update, a scale-in, a killed silo and a frozen node, on kind | 165,000 of 165,000 in every scenario and run | [P1-15](#9-disruptions-on-the-product-p1-15) |
 
 ## 1. Durable turns (spike S1)
 
@@ -288,17 +289,32 @@ Measured on the product ([observability](observability.md)), in Release, by `Tel
 
 So in memory, where a delivery costs least, recording every span costs 6 to 13 % of the deliveries a second, and a listener that samples none nothing that rounds don't vary by; an exporter's work, which runs in the background, comes on top. The benchmark checks that the listener saw two spans for each event, and none where it samples none.
 
-## 9. Not measured yet
+## 9. Disruptions on the product (P1-15)
+
+Spike S4's disruptions, on the product ([chaos test](chaos.md)): three sources each number 5,000 events, 80 a second, ten in a turn, send each to ten sinks and publish it to a ledger, on three silos (five for the scale-in), with agents placed at random. A delivery is late if it took more than 1 s from its source's turn to its receiver's. Each cell shows run 1, then run 2; S4's are in §4.
+
+| Scenario | Slowest delivery | Late deliveries | Failed calls | Longest stall | What the cluster did |
+|---|--:|--:|--:|--:|---|
+| Nothing disrupted | 0.5 s, 0.3 s | 0, 0 | 0, 0 | 0.5 s, 0.4 s | Numbered the events in 62.9 s and 62.8 s |
+| Rolling update | 0.4 s, 0.3 s | 0, 0 | 0, 0 | 1.2 s, 1.2 s | Replaced three silos, one at a time, in 16.9 s and 16.0 s |
+| Scale-in from 5 silos to 2 | 3.3 s, 3.3 s | 539, 686 | 0, 13 | 0.3 s, 3.5 s | Drained three silos at once, in 9.3 s and 10.4 s |
+| Silo process killed | 1.8 s, 1.1 s | 420, 420 | 0, 0 | 3.1 s, 1.2 s | Declared it dead after 1.9 s and 1.2 s; the restarted silo was active after 1.9 s and 1.5 s |
+| Node frozen | 66.8 s, 65.5 s | 63,107, 44,261 | 2, 2 | 65.9 s, 65.5 s | Declared it dead after 65.0 s and 65.5 s; three silos active again 5.0 s and 7.0 s after the thaw |
+| Node frozen, tuned failure detection | 32.5 s, 3.2 s | 116, 4,227 | 1, 2 | 45.4 s, 45.4 s | Declared it dead after 13.5 s and 13.6 s; three silos active again 4.8 s and 5.8 s after the thaw |
+
+Every delivery took effect exactly once, with no dead letters, and the rest is close to S4's: the rolling update a little faster, a killed silo and a frozen node declared dead within a second and a half of S4's times, and with tuned failure detection the same 30 s tail, in four runs of five, run 1 among them. Late deliveries vary with how many sinks a disruption takes, which placement decides. One scale-in of fifteen, in an earlier run, had a 30 s tail too, with a 35.7 s drain; the others took at most 4.1 s and drained in 7.0–10.6 s, against S4's 10.7 s and 12.7 s. P5-09 traces both tails.
+
+## 10. Not measured yet
 
 - **Real models and tools.** Every spike scripted its model. Model latency and tokens come with P2-01 and the marketing sample's real-model run (PM-03).
 - **Turns and workflows at scale:** many turns in flight, long waits and fan-out workflows (P2-03, P3-01, PX-03).
 - **Density and memory:** agents per silo, memory per agent and per conversation, and activating an agent with a large journal (PX-03).
 - **Other journal stores:** Blob storage, S3 and, once it exists, PostgreSQL (ADR-0011, PM-07).
-- **AKS:** real nodes and networks, managed Redis, failure detection under load, and the 30 s tail that S4 didn't trace (P5-09, PM-07).
+- **AKS:** real nodes and networks, managed Redis, failure detection under load, and the 30 s tail that S4 and P1-15 didn't trace (P5-09, PM-07).
 - **The gateway under load,** and AG-UI with tool calls (P2-11, P6-02).
 - **Other transports:** Event Hubs; and the throughput of P1-07's stream topics, journal tap and `ephemeral` topics on NATS.
 
-## 10. Running them again
+## 11. Running them again
 
 ```bash
 dotnet test --project spikes/S1-DurableTurn --output Detailed   # prints S1's measurement
@@ -309,6 +325,7 @@ OAGENTS_S5_BENCH=1 OAGENTS_S5_OUT=results.md dotnet test --project spikes/S5-Dec
 OAGENTS_S6_BENCH=1 OAGENTS_S6_OUT=results.md dotnet test --project spikes/S6-Expressions/Spikes.Expressions.csproj -c Release
 OAGENTS_BENCH=1 OAGENTS_BENCH_OUT=results.md dotnet test --project tests/Oagents.Runtime.Tests -c Release --filter-class Oagents.Runtime.Tests.PolicyBenchmarks   # P1-10's policies and interceptors
 OAGENTS_BENCH=1 OAGENTS_BENCH_OUT=results.md dotnet test --project tests/Oagents.Runtime.Tests -c Release --filter-class Oagents.Runtime.Tests.TelemetryBenchmarks   # P1-11's spans
+tests/Oagents.Chaos/scripts/up.sh && OAGENTS_CHAOS=1 OAGENTS_CHAOS_OUT=results.md dotnet test --project tests/Oagents.Chaos/Tests   # P1-15's disruptions
 ```
 
 S4's disruption scenarios run with `OAGENTS_S4_KIND=1 dotnet test --project Tests`, in about 20 minutes; each spike's findings say what else its run needs.

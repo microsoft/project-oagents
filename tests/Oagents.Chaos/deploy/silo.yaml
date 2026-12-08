@@ -1,0 +1,143 @@
+# The silos. Each pod learns its identity from the downward API and mounts no service-account token: the silo never
+# talks to the Kubernetes API. Membership lives in Redis. Rollout settings follow the Orleans guidance: one pod at a
+# time, a new silo active before an old one stops, and a grace period above the silo's shutdown timeout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: silo
+  namespace: oagents
+  labels:
+    app.kubernetes.io/name: oagents-silo
+    app.kubernetes.io/part-of: oagents
+spec:
+  replicas: 3
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oagents-silo
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oagents-silo
+        app.kubernetes.io/part-of: oagents
+    spec:
+      automountServiceAccountToken: false
+      # Above SHUTDOWN_TIMEOUT_SECONDS plus the preStop pause, so Kubernetes never kills a silo that is still draining.
+      terminationGracePeriodSeconds: 150
+      nodeSelector:
+        oagents.io/pool: silos
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: oagents-silo
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: silo
+          image: oagents-chaos-silo:dev
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: silo
+              containerPort: 11111
+            - name: gateway
+              containerPort: 30000
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: ORLEANS_SERVICE_ID
+              value: oagents-chaos
+            - name: ORLEANS_CLUSTER_ID
+              value: oagents-chaos
+            - name: Oagents__ClusterName
+              value: chaos
+            - name: REDIS_CONNECTION
+              value: redis:6379
+            - name: SHUTDOWN_TIMEOUT_SECONDS
+              value: "120"
+          # No CPU limit, as Orleans recommends: throttling stalls silos and fails liveness probes.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /healthz/live
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Ready while the silo is an active member: a rolling update waits for it before it stops an old pod.
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 2
+          lifecycle:
+            # Endpoint removal propagates before the silo starts draining, so HTTP clients stop arriving first.
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# The HTTP API. Silos talk to each other pod IP to pod IP, never through a Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: silo-http
+  namespace: oagents
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: oagents-silo
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30180
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: silo
+  namespace: oagents
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oagents-silo

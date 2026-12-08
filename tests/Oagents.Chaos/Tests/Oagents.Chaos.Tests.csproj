@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The chaos test (P1-15): scenarios that update, scale in, kill and freeze the silos of a kind cluster while agents exchange events, and check that every event took effect exactly once.</Description>
+    <RootNamespace>Oagents.Chaos.Tests</RootNamespace>
+    <IsTestProject>true</IsTestProject>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For the API's contracts: the scenarios drive the silos over HTTP. -->
+    <ProjectReference Include="../Silo/Oagents.Chaos.Silo.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
