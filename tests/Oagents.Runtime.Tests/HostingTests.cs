@@ -53,6 +53,9 @@ public sealed class HostingTests
                 (PaymentTypes.TakenV3, typeof(PaymentTaken)),
                 (ScheduleTypes.Planned, typeof(Plan)),
                 (ScheduleTypes.PeekPlans, typeof(PeekPlans)),
+                (PolicyTypes.Charged, typeof(Charged)),
+                (PolicyTypes.GetLog, typeof(GetLog)),
+                (PolicyTypes.Receipted, typeof(Receipted)),
                 (Warehouse.WarehouseTypes.ClockStarted, typeof(Warehouse.ClockStarted)),
                 (Warehouse.WarehouseTypes.CountRequested, typeof(Warehouse.CountRequested)),
                 (Warehouse.WarehouseTypes.DispatchDue, typeof(Warehouse.DispatchDue)),
@@ -67,10 +70,11 @@ public sealed class HostingTests
 
         // The runtime's own event, which the assembly's agents handle, with the runtime's contract.
         Assert.Same(OagentsEventsJsonContext.Default.ScheduleTriggered, new EventTypeMap(options.EventTypes).Get<ScheduleTriggered>().JsonTypeInfo);
-        Assert.Equal([Subscription.ForType(EventTypes.InvoiceIssued, "ledger")], options.Subscriptions);
+        Assert.Equal([Subscription.ForType(EventTypes.InvoiceIssued, "ledger"), Subscription.ForType(PolicyTypes.Receipted, "vault")], options.Subscriptions);
         Assert.Equal(
             [
                 (typeof(GetAnswers), typeof(AskerView[])),
+                (typeof(GetLog), typeof(string[])),
                 (typeof(GetReceipt), typeof(Receipt)),
                 (typeof(GetTally), typeof(TallyView)),
                 (typeof(Misbehave), typeof(string)),

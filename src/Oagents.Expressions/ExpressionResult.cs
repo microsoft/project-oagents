@@ -36,6 +36,12 @@ public sealed class ExpressionResult
     public bool IsTrue => _value is BoolValue { Value: true };
 
     /// <summary>
+    /// Gets whether the value is the boolean false: a condition that doesn't hold, as against one that can't be evaluated, or
+    /// that gives a value of another type, which isn't either.
+    /// </summary>
+    public bool IsFalse => _value is BoolValue { Value: false };
+
+    /// <summary>
     /// Gets the value as JSON: bytes in base64, a timestamp in RFC 3339, a duration in seconds (<c>1.5s</c>), a double that
     /// JSON can't hold as <c>NaN</c>, <c>Infinity</c> or <c>-Infinity</c>, a map's keys as strings, an optional as its value
     /// or null, and a type as its name.

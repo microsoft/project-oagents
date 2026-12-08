@@ -185,7 +185,7 @@ public sealed class SubscriptionTests
         Assert.True(subscribed < RegistryMoves, $"The subscriptions made while the registry moved took {Milliseconds(subscribed)} ms.");
         await EveryProcessReadsTheLatestAsync(cluster);
         Assert.Equal(4, (await subscriptions.GetAsync(CancellationToken)).Count);
-        Assert.All(cluster.RoutingTables, tables => Assert.Equal(5, tables.Current.Count));
+        Assert.All(cluster.RoutingTables, tables => Assert.Equal(6, tables.Current.Count));
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class SubscriptionTests
 
         await subscriptions.SubscribeAsync(lost, CancellationToken);
         await EveryProcessReadsTheLatestAsync(cluster);
-        Assert.All(cluster.RoutingTables, tables => Assert.Equal(3, tables.Current.Count));
+        Assert.All(cluster.RoutingTables, tables => Assert.Equal(4, tables.Current.Count));
     }
 
     [Fact]

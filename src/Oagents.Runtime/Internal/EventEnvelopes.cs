@@ -25,6 +25,13 @@ internal static class EventEnvelopes
     /// <summary>The header that numbers an event of an ordered topic in its sender's sequence for its receiver, in decimal.</summary>
     public const string SequenceHeader = "oagents-sequence";
 
+    /// <summary>
+    /// The header that marks an event that an agent's turn sent the agent itself, which interceptors and policies don't see,
+    /// where it's sent nor where it's received; its retries' and redrives' copies keep it, and a schedule's occurrence's
+    /// redrive has it.
+    /// </summary>
+    public const string SelfHeader = "oagents-self";
+
     private const string AttemptSegment = "attempt-";
     private const string RedriveSegment = "redrive-";
     private const string ReleaseSegment = "release";
@@ -78,6 +85,16 @@ internal static class EventEnvelopes
         ReceiverId = receiverGrain,
     };
 
+    /// <summary>The message of an event that an agent's turn sends the agent itself, marked so.</summary>
+    public static OutboxMessage ToSelf(OutboxMessage message) => new()
+    {
+        Envelope = message.Envelope with { Headers = new Dictionary<string, byte[]>(StringComparer.Ordinal) { [SelfHeader] = "1"u8.ToArray() } },
+        ReceiverId = message.ReceiverId,
+    };
+
+    /// <summary>Whether a delivery is of an event that the agent's turn sent it itself.</summary>
+    public static bool IsToSelf(Envelope envelope) => envelope.Headers?.ContainsKey(SelfHeader) == true;
+
     /// <summary>Which attempt at handling its event a delivery is.</summary>
     public static int AttemptOf(Envelope envelope) =>
         envelope.Headers?.GetValueOrDefault(AttemptHeader) is { } value
@@ -110,7 +127,9 @@ internal static class EventEnvelopes
     /// <summary>
     /// The copy of a dead-lettered delivery that an agent sends itself to handle its event again, at once, from its first
     /// attempt, and out of any ordered sequence, which moved on without it. Its id is the first delivery's with
-    /// <c>redrive-{ticks}</c> added, so each redrive is new to the agent's inbox.
+    /// <c>redrive-{ticks}</c> added, so each redrive is new to the agent's inbox. A schedule's occurrence comes back as an
+    /// event that the agent sends itself, which no later setting of its schedule discards, and no interceptor sees, as the
+    /// occurrence wasn't.
     /// </summary>
     public static OutboxMessage RedriveOf(InboxMessage deadLetter, GrainId agent, DateTimeOffset now)
     {
@@ -122,7 +141,10 @@ internal static class EventEnvelopes
             headers.Remove(AttemptHeader);
             headers.Remove(SenderHeader);
             headers.Remove(SequenceHeader);
-            headers.Remove(ScheduleTable.OccurrenceHeader);
+            if (headers.Remove(ScheduleTable.OccurrenceHeader))
+            {
+                headers[SelfHeader] = "1"u8.ToArray();
+            }
         }
 
         var first = WithoutSegment(WithoutSegment(envelope.MessageId.Key, AttemptSegment), RedriveSegment);

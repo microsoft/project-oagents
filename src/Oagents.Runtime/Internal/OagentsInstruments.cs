@@ -21,6 +21,8 @@ internal sealed class OagentsInstruments
     public const string UpcastToTag = "oagents.event.upcast_to";
     public const string FromVersionTag = "oagents.state.from_version";
     public const string ToVersionTag = "oagents.state.to_version";
+    public const string DecisionTag = "oagents.interception.decision";
+    public const string ByTag = "oagents.interception.by";
 
     /// <summary>Where a silo publishes its agents' events of ephemeral topics, after their turns.</summary>
     public const string PublishStage = "publish";
@@ -51,6 +53,7 @@ internal sealed class OagentsInstruments
     private readonly Histogram<double> _requestWait;
     private readonly UpDownCounter<long> _overdueRequests;
     private readonly Counter<long> _scheduleOccurrences;
+    private readonly Counter<long> _interceptions;
 
     // The agents that hold events of ordered topics, or wait for one, which the gauges read; and every agent type that has,
     // which they report as 0 when none does.
@@ -64,7 +67,7 @@ internal sealed class OagentsInstruments
         _handled = Meter.CreateCounter<long>(
             "oagents.events.handled",
             "{event}",
-            "Events whose handling ended: completed, retried later, or dead-lettered.");
+            "Events whose handling ended: completed, retried later, dropped by an interceptor before their handler, or dead-lettered.");
         _upcast = Meter.CreateCounter<long>(
             "oagents.events.upcast",
             "{event}",
@@ -110,7 +113,7 @@ internal sealed class OagentsInstruments
         _requests = Meter.CreateCounter<long>(
             "oagents.requests.answered",
             "{request}",
-            "Requests that agents took up, by how it ended: answered, no_handler, unreadable, failed, unavailable or cancelled.");
+            "Requests that agents took up, by how it ended: answered, no_handler, unreadable, denied, failed, unavailable or cancelled.");
         _requestDuration = Meter.CreateHistogram(
             "oagents.request.duration",
             "s",
@@ -129,6 +132,10 @@ internal sealed class OagentsInstruments
             "oagents.schedule.occurrences",
             "{occurrence}",
             "Occurrences of agents' schedules: triggered, when the runtime sent the agent the occurrence's event, or discarded, when the agent cancelled the schedule or set it again before it handled the event.");
+        _interceptions = Meter.CreateCounter<long>(
+            "oagents.interceptions",
+            "{operation}",
+            "Operations that interceptors and policies didn't let through as they were, by operation (publish, send, ask, receive or subscribe), decision (replace, drop or deny), and the policy or interceptor that decided: the agent type is the sender's, the receiver's, or the subscription's, and none for a client.");
         Meter.CreateObservableGauge(
             "oagents.ordered.held",
             ObserveHeld,
@@ -149,9 +156,29 @@ internal sealed class OagentsInstruments
     public void Retried(string agentType, string eventType) =>
         _handled.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType), new(OutcomeTag, "retried"));
 
-    // The reason is permanent, attempts_exhausted, no_handler, or unreadable for a payload that doesn't read.
+    // The reason is permanent, attempts_exhausted, no_handler, denied by a policy or an interceptor where the agent received the
+    // event, or unreadable for a payload that doesn't read.
     public void DeadLettered(string agentType, string? eventType, string reason) =>
         _handled.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType ?? string.Empty), new(OutcomeTag, "dead_lettered"), new(ReasonTag, reason));
+
+    /// <summary>Counts an event that an interceptor dropped before its handler: the agent is done with it.</summary>
+    public void Dropped(string agentType, string eventType) =>
+        _handled.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType), new(OutcomeTag, "dropped"));
+
+    /// <summary>Counts an operation that an interceptor or a policy replaced, dropped or denied.</summary>
+    public void Intercepted(string operation, InterceptionDecision decision, string by, string? agentType, string eventType) =>
+        _interceptions.Add(
+            1,
+            new(OperationTag, operation),
+            new(DecisionTag, decision switch
+            {
+                InterceptionDecision.Replace => "replace",
+                InterceptionDecision.Drop => "drop",
+                _ => "deny",
+            }),
+            new(ByTag, by),
+            new(AgentTypeTag, agentType ?? string.Empty),
+            new(EventTypeTag, eventType));
 
     /// <summary>Counts an event that an agent handled as a later version of its type.</summary>
     public void Upcast(string agentType, string eventType, string upcastTo) =>

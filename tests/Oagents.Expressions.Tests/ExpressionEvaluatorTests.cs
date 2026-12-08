@@ -117,15 +117,49 @@ public sealed class ExpressionEvaluatorTests
     }
 
     [Theory]
-    [InlineData("input.amount > 500", true)]
-    [InlineData("input.amount < 500", false)]
-    [InlineData("input.address.city == 'Oslo'", false)]
-    [InlineData("input.amount", false)]
-    [InlineData("'true'", false)]
-    public void OnlyTrueIsTrueSoARuleFailsClosed(string rule, bool isTrue)
+    [InlineData("input.amount > 500", true, false)]
+    [InlineData("input.amount < 500", false, true)]
+    [InlineData("input.address.city == 'Oslo'", false, false)]
+    [InlineData("input.amount", false, false)]
+    [InlineData("'true'", false, false)]
+    [InlineData("'false'", false, false)]
+    public void OnlyTrueIsTrueSoARuleFailsClosed(string rule, bool isTrue, bool isFalse)
     {
-        // An error (input has no address), a number and a string aren't true either.
-        Assert.Equal(isTrue, Cel.Evaluate(rule, Order, """{ "input": { "amount": 750 } }""").IsTrue);
+        // An error (input has no address), a number and a string aren't true, nor false.
+        var result = Cel.Evaluate(rule, Order, """{ "input": { "amount": 750 } }""");
+
+        Assert.Equal(isTrue, result.IsTrue);
+        Assert.Equal(isFalse, result.IsFalse);
+    }
+
+    [Theory]
+    [InlineData("input.amount > 500", "input", "input:amount")]
+    [InlineData("other.tags.exists(input, input == 'x')", "other", "other:tags")]
+    [InlineData("cel.bind(input, 2, input * 2) == 4", "", "")]
+    [InlineData("optional.of(1).hasValue() && type(1) == int", "", "")]
+    [InlineData("[1, 2].all(x, x > 0) || other.tags.size() > 0 || input.amount > 1.0", "input other", "input:amount other:tags")]
+    [InlineData("has(input.amount) && input.labels.a == 'b' && input.amount > 1.0", "input", "input:amount,labels")]
+    [InlineData("input.labels['a'] == 'b' && size(input.labels) > 0", "input", "input:labels")]
+    [InlineData("input.?amount.orValue(0.0) > 1.0", "input", "input:*")]
+    [InlineData("cel.bind(x, input, x.amount > 1.0) && input.amount < 2.0", "input", "input:*")]
+    [InlineData("input.amount > 1.0 && [other].size() > 0", "input other", "input:amount other:*")]
+    [InlineData("[input].all(i, i.amount > 1.0) || .input.amount > 1.0", "input", "input:*")]
+    [InlineData(".other.tags.size() > 0", "other", "other:tags")]
+    [InlineData("[0].exists(input, .input.amount > 1.0)", "input", "input:amount")]
+    [InlineData("cel.bind(input, 1, .input.amount > 1.0 && input == 1)", "input", "input:amount")]
+    [InlineData("other.tags.all(other, .other.tags.size() > 0 && other != '')", "other", "other:tags")]
+    public void AnExpressionSaysWhichVariablesAndWhichOfTheirFieldsItReads(string expression, string references, string selected)
+    {
+        var variables = Cel.Variables("""{ "input": { "type": "object", "properties": { "amount": { "type": "number" }, "labels": { "type": "object", "additionalProperties": { "type": "string" } } } }, "other": { "type": "object", "properties": { "tags": { "type": "array", "items": { "type": "string" } } } } }""");
+
+        var compiled = Cel.Compile(expression, variables);
+
+        Assert.Equal(references.Split(' ', StringSplitOptions.RemoveEmptyEntries), compiled.References.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            selected.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            compiled.SelectedFields.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => $"{entry.Key}:{(entry.Value is { } fields ? string.Join(',', fields.Order(StringComparer.Ordinal)) : "*")}"));
+        Assert.Empty(Cel.Evaluator.Compile("input.amout > 1.0", variables).References);
+        Assert.Empty(Cel.Evaluator.Compile("input.amout > 1.0", variables).SelectedFields);
     }
 
     [Theory]

@@ -115,13 +115,18 @@ public static class OagentsHostingExtensions
         services.TryAddSingleton<IDeclarativeAgentTypes, NoDeclarativeAgentTypes>();
         services.TryAddSingleton<IAgentIdResolver, AgentIdResolver>();
         services.TryAddSingleton<RoutingTables>();
-        services.TryAddSingleton<ISubscriptions>(static services => services.GetRequiredService<RoutingTables>());
+        services.TryAddSingleton<ISubscriptions>(static services => new PolicedSubscriptions(services.GetRequiredService<RoutingTables>(), services.GetRequiredService<AgentRuntime>()));
         services.AddHostedService<RoutingTableFollower>();
         services.TryAddSingleton<OagentsInstruments>();
         services.TryAddSingleton<AgentRuntime>();
         services.TryAddSingleton<IEventTypes>(static services => services.GetRequiredService<AgentRuntime>().Registry);
         services.TryAddSingleton<IAgentClient, AgentClient>();
         services.TryAddSingleton<IDeadLetters, DeadLetters>();
+
+        // The policies that read events' data compile for the event types they apply to, typed by their schemas, as the
+        // process starts.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<OagentsOptions>, PolicyDataTypes>());
+        options.ValidateOnStart();
     }
 }
 

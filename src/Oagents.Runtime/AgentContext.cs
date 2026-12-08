@@ -446,6 +446,31 @@ public sealed class AgentContext
                     $"Agent '{Id}' has no handler for request '{request.Id}' of type '{request.Type}': its class doesn't implement IHandleRequest<{requestType.PayloadType.Name}, {requestType.ResponseType.Name}>.");
             }
 
+            // The request meets the agent's policies and interceptors, which can change it, before its payload is read.
+            if (!StreamAgents.IsOwn(Id.Type))
+            {
+                Intake intake;
+                try
+                {
+                    intake = _runtime.Interception.Incoming(request, Id, isRequest: true, attempt: 1, Logger);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    InterceptionLog.RequestInterceptionFailed(Logger, exception, Id, request.Id, request.Source, request.Type);
+                    return answer = AgentAnswer.Not(
+                        AgentAnswerKind.Failed,
+                        $"Agent '{Id}' couldn't take request '{request.Id}' from '{request.Source}', since an interceptor failed: {exception.GetType().Name}: {exception.Message}");
+                }
+
+                if (intake.Decision == InterceptionDecision.Deny)
+                {
+                    return answer = AgentAnswer.Not(
+                        AgentAnswerKind.Denied, $"Agent '{Id}' refused request '{request.Id}' from '{request.Source}' of type '{request.Type}': {intake.Reason}");
+                }
+
+                request = intake.Event;
+            }
+
             object payload;
             try
             {
@@ -467,6 +492,7 @@ public sealed class AgentContext
                 AgentAnswerKind.NoHandler => "no_handler",
                 AgentAnswerKind.Unreadable => "unreadable",
                 AgentAnswerKind.Unavailable => "unavailable",
+                AgentAnswerKind.Denied => "denied",
                 null when cancellationToken.IsCancellationRequested => "cancelled",
                 _ => "failed",
             };
@@ -492,9 +518,23 @@ public sealed class AgentContext
         }
 
         var asked = EventEnvelopes.CausedBy(_runtime.CreateEvent(request, Source, subject: null), cause);
+        if (!StreamAgents.IsOwn(Id.Type))
+        {
+            asked = _runtime.Interception.Asking(asked, Id, target, cause, Logger);
+        }
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(handling, cancellationToken);
         return await Asks.AskAsync(_grains, _runtime, target, asked, requestType, linked.Token);
     }
+
+    /// <summary>
+    /// Has the process's interceptors and policies decide on an event that the agent publishes or sends another agent, while it
+    /// handles <paramref name="cause"/>: the runtime's own agents' events go as they are.
+    /// </summary>
+    /// <returns>The event to stage, as the interceptors changed it; null when one dropped it.</returns>
+    /// <exception cref="OperationDeniedException">An interceptor or a policy denied it.</exception>
+    internal AgentEvent? Intercept(AgentOperations operation, AgentEvent outgoing, AgentId? receiver, AgentEvent cause) =>
+        StreamAgents.IsOwn(Id.Type) ? outgoing : _runtime.Interception.Outgoing(operation, outgoing, Id, receiver, cause, Logger);
 
     // Nine tenths of Orleans' response timeout, within which the asker expects the answer: none, if it has none.
     private static TimeSpan DeadlineOf(TimeSpan responseTimeout) =>
@@ -730,6 +770,44 @@ public sealed class AgentContext
 
         var due = delivery.Envelope.DeliverAt is { } deliverAt && deliverAt > delivery.SentAt ? deliverAt : delivery.SentAt;
         _runtime.Instruments.Age(Id.Type, @event.Type, _runtime.Time.GetUtcNow() - due);
+
+        // The event meets the agent's policies and interceptors, at each attempt, but for what the agent sent itself, its
+        // schedules' occurrences among them, and the runtime's own agents' events.
+        if (!StreamAgents.IsOwn(Id.Type) && !EventEnvelopes.IsToSelf(delivery.Envelope) && !ScheduleTable.TryGetOccurrence(delivery.Envelope, out _, out _))
+        {
+            Intake intake;
+            try
+            {
+                intake = _runtime.Interception.Incoming(@event, Id, isRequest: false, attempt, Logger);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // An interceptor that throws fails the attempt, as a handler that throws before it changes anything does.
+                Contain(inbox, order, @event, upcastTo, attempt, HandlerFailure.Of(exception), exception);
+                return;
+            }
+
+            switch (intake.Decision)
+            {
+                case InterceptionDecision.Deny:
+                    Fail(inbox, order, $"Agent '{Id}' was denied event '{@event.Id}' from '{@event.Source}' of type '{@event.Type}': {intake.Reason}");
+                    _runtime.Instruments.DeadLettered(Id.Type, @event.Type, "denied");
+                    return;
+                case InterceptionDecision.Drop:
+                    // Done without its handler: an ordered topic's sequence moves on past it, as past a handled event.
+                    if (order is { } dropped)
+                    {
+                        _ordering.Done(dropped.Sender, dropped.Sequence);
+                    }
+
+                    inbox.Complete();
+                    _runtime.Instruments.Dropped(Id.Type, @event.Type);
+                    return;
+                default:
+                    @event = intake.Event;
+                    break;
+            }
+        }
 
         var turn = new AgentTurn(this, inbox, @event, attempt, cancellationToken);
 

@@ -9,7 +9,9 @@ Oagents.Expressions.CelExpressionEvaluator.Evaluate(Oagents.Expressions.Compiled
 Oagents.Expressions.CompiledExpression
 Oagents.Expressions.CompiledExpression.Errors.get -> System.Collections.Generic.IReadOnlyList<Oagents.Expressions.ExpressionError!>!
 Oagents.Expressions.CompiledExpression.Expression.get -> string!
+Oagents.Expressions.CompiledExpression.References.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Oagents.Expressions.CompiledExpression.ResultType.get -> string?
+Oagents.Expressions.CompiledExpression.SelectedFields.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlySet<string!>?>!
 Oagents.Expressions.CompiledExpression.Succeeded.get -> bool
 Oagents.Expressions.CompiledExpression.Variables.get -> Oagents.Expressions.ExpressionVariables!
 Oagents.Expressions.ExpressionError
@@ -38,6 +40,7 @@ Oagents.Expressions.ExpressionOutcome.IterationBudgetExceeded = 2 -> Oagents.Exp
 Oagents.Expressions.ExpressionOutcome.Value = 0 -> Oagents.Expressions.ExpressionOutcome
 Oagents.Expressions.ExpressionResult
 Oagents.Expressions.ExpressionResult.Error.get -> string?
+Oagents.Expressions.ExpressionResult.IsFalse.get -> bool
 Oagents.Expressions.ExpressionResult.IsTrue.get -> bool
 Oagents.Expressions.ExpressionResult.Outcome.get -> Oagents.Expressions.ExpressionOutcome
 Oagents.Expressions.ExpressionResult.Succeeded.get -> bool

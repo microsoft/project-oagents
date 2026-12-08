@@ -23,6 +23,7 @@ internal enum AgentAnswerKind
     Unreadable = 2,
     Failed = 3,
     Unavailable = 4,
+    Denied = 5,
 }
 
 /// <summary>An agent's answer on the wire: its response as JSON, or why it has none.</summary>
@@ -100,6 +101,7 @@ internal static class Asks
         AgentAnswerKind.NoHandler => AgentRequestFailure.NoHandler,
         AgentAnswerKind.Unreadable => AgentRequestFailure.Unreadable,
         AgentAnswerKind.Unavailable => AgentRequestFailure.Unavailable,
+        AgentAnswerKind.Denied => AgentRequestFailure.Denied,
         _ => AgentRequestFailure.Failed,
     };
 }

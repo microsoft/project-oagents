@@ -247,3 +247,22 @@ internal sealed class RoutingTableFollower(RoutingTables tables) : BackgroundSer
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => tables.FollowAsync(stoppingToken);
 }
+
+/// <summary>
+/// The subscriptions API, which the process's policies govern: a subscription that one denies isn't made. Removing one, and
+/// reading them, is anyone's.
+/// </summary>
+internal sealed class PolicedSubscriptions(RoutingTables tables, AgentRuntime runtime) : ISubscriptions
+{
+    public ValueTask SubscribeAsync(Subscription subscription, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        runtime.Interception.Subscribing(subscription);
+        return tables.SubscribeAsync(subscription, cancellationToken);
+    }
+
+    public ValueTask UnsubscribeAsync(Subscription subscription, CancellationToken cancellationToken = default) =>
+        tables.UnsubscribeAsync(subscription, cancellationToken);
+
+    public ValueTask<IReadOnlyList<Subscription>> GetAsync(CancellationToken cancellationToken = default) => tables.GetAsync(cancellationToken);
+}

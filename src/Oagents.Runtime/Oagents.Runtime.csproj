@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Oagents.Abstractions\Oagents.Abstractions.csproj" />
+    <!-- Policies' rules are CEL expressions, which the expression engine compiles and evaluates. -->
+    <ProjectReference Include="..\Oagents.Expressions\Oagents.Expressions.csproj" />
     <!-- The source generator, which registers what agents and payloads declare with attributes, ships here as an analyzer. -->
     <ProjectReference Include="..\Oagents.Generators\Oagents.Generators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <None Include="..\Oagents.Generators\bin\$(Configuration)\netstandard2.0\Oagents.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />

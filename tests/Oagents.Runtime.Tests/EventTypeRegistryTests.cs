@@ -21,7 +21,7 @@ public sealed class EventTypeRegistryTests(AgentClusterFixture fixture) : IClass
     {
         var eventTypes = new OagentsOptions().AddAssembly(typeof(LedgerAgent).Assembly).BuildEventTypes();
 
-        Assert.Equal(30, eventTypes.Count);
+        Assert.Equal(33, eventTypes.Count);
         Assert.Equal(eventTypes.Select(eventType => eventType.Name).Order(StringComparer.Ordinal), eventTypes.Select(eventType => eventType.Name));
         Assert.True(eventTypes.TryGet(EventTypes.OrderPlaced, out var order));
         Assert.True(eventTypes.TryGet(typeof(OrderPlaced), out var sameOrder));
