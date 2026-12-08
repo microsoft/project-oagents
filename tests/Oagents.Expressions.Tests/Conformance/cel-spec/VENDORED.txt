@@ -1,0 +1,4 @@
+https://github.com/cel-expr/cel-spec.git
+59505c14f3187e6eb9684fbd3d07146f614c6148
+30 test files from tests/simple/testdata, encoded as cel.expr.conformance.test.SimpleTestFile by libprotoc 36.1.
+Written by ../vendor.sh: run it again rather than editing these files.

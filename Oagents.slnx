@@ -53,6 +53,7 @@
     <Project Path="src/Oagents.AI/Oagents.AI.csproj" />
     <Project Path="src/Oagents.Aspire.Hosting/Oagents.Aspire.Hosting.csproj" />
     <Project Path="src/Oagents.Declarative/Oagents.Declarative.csproj" />
+    <Project Path="src/Oagents.Expressions/Oagents.Expressions.csproj" />
     <Project Path="src/Oagents.Gateway/Oagents.Gateway.csproj" />
     <Project Path="src/Oagents.Generators/Oagents.Generators.csproj" />
     <Project Path="src/Oagents.Runtime/Oagents.Runtime.csproj" />
@@ -63,6 +64,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Oagents.Abstractions.Tests/Oagents.Abstractions.Tests.csproj" />
     <Project Path="tests/Oagents.Aspire.Hosting.Tests/Oagents.Aspire.Hosting.Tests.csproj" />
+    <Project Path="tests/Oagents.Expressions.Tests/Oagents.Expressions.Tests.csproj" />
     <Project Path="tests/Oagents.Generators.Tests/Oagents.Generators.Tests.csproj" />
     <Project Path="tests/Oagents.Runtime.Tests/Oagents.Runtime.Tests.csproj" />
     <Project Path="tests/Oagents.Streams.Nats.Tests/Oagents.Streams.Nats.Tests.csproj" />
