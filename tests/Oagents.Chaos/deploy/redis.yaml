@@ -1,0 +1,73 @@
+# One Redis holds the membership table, every grain's journal and the Durable Jobs shards. AOF with fsync every second
+# is a common production setting; it can lose the last second of writes if Redis itself crashes. A managed Redis, or
+# journals on Azure Blob or S3, would replace it in production. Redis holds every journal in memory, so maxmemory with
+# noeviction makes a full Redis refuse writes, which fail visibly, rather than be killed for exceeding its limit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: oagents
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: oagents
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: oagents
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        oagents.io/pool: infra
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          args: ["--appendonly", "yes", "--appendfsync", "everysec", "--save", "", "--maxmemory", "1536mb", "--maxmemory-policy", "noeviction"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: oagents
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

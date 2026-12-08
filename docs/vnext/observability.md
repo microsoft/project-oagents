@@ -1,6 +1,6 @@
 # Observability
 
-> **Status:** v0.1 · **Date:** 2026-12-08 · Oagents' spans and metrics, and Orleans', for OpenTelemetry: traces that follow each chain of events across its agents, from the request that started it, metrics by agent type and event type, which Prometheus reads, and logs that carry their traces (P1-11)
+> **Status:** v0.2 · **Date:** 2026-12-08 · Oagents' spans and metrics, and Orleans', for OpenTelemetry: traces that follow each chain of events across its agents, from the request that started it, metrics by agent type and event type, which Prometheus reads, and logs that carry their traces (P1-11); v0.2 points to the chaos test (P1-15)
 > **Companions:** [`02-design-plan.md`](02-design-plan.md) §10 (observability) · [`aspire.md`](aspire.md) (the dashboard) · [`testing.md`](testing.md) (recording measurements in tests) · [`policies.md`](policies.md#observability) (interceptions) · [`streams.md`](streams.md) · [`performance-baseline.md`](performance-baseline.md#8-telemetry-p1-11) (what spans cost) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-11)
 
 Oagents reports on an activity source and a meter, both named `Oagents.Runtime`, which `OagentsTelemetry.ActivitySourceName` and `OagentsTelemetry.MeterName` name. It doesn't depend on OpenTelemetry's SDK: an application's OpenTelemetry configuration adds them by name, as it does Orleans', and exports them where it likes, such as to the Aspire dashboard, or to an OpenTelemetry Collector that forwards metrics to Prometheus and traces to Tempo.
@@ -172,4 +172,4 @@ P1-11 found a question for Orleans.Durable, which P0-10 files with the spikes' i
 
 - **The AI layer** (P2): GenAI spans and metrics, of models, tools and agents, under the handling that calls them, and `gen_ai.conversation.id` from the session.
 - **The pipeline** (P5-08): the OpenTelemetry Collector, with tail sampling and redaction, Grafana's dashboards and Prometheus's alerts, as spike S4 ran its metrics leg.
-- **Chaos** (P1-15): a soak on kind that reads these metrics while it kills silos.
+- **Chaos:** [the chaos test](chaos.md) (P1-15) checks what the agents applied, in their state, and their dead letters, rather than these metrics, whose last increments a killed silo loses; reading them while it disrupts silos comes with the chart's dashboards and alerts (P5-08, P5-09).

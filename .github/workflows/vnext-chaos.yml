@@ -1,0 +1,79 @@
+name: vNext chaos
+
+# The chaos test (P1-15): agents exchange events on a kind cluster while its silos are updated, scaled in, killed and
+# frozen, and every event must take effect exactly once. It takes about 25 minutes. It runs each night, called by
+# vnext-chaos-nightly.yml on the default branch, since GitHub schedules only the default branch's workflows; when the chaos
+# test changes; and on demand.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The branch to test.
+        type: string
+        default: vNext
+  pull_request:
+    branches:
+      - vNext
+    paths:
+      - tests/Oagents.Chaos/**
+      - .github/workflows/vnext-chaos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chaos:
+    name: Chaos scenarios on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    # In the job, under a name of its own: a called workflow's github.workflow is its caller's.
+    concurrency:
+      group: vnext-chaos-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      KUBECONFIG: ${{ github.workspace }}/tests/Oagents.Chaos/.kubeconfig
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Empty, so the event's own commit, unless a caller names the branch.
+          ref: ${{ inputs.ref }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Install kind
+        run: |
+          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum --check
+          sudo install kind /usr/local/bin/kind
+
+      - name: Create the cluster and deploy
+        run: tests/Oagents.Chaos/scripts/up.sh
+
+      - name: Run the scenarios
+        run: dotnet test --project tests/Oagents.Chaos/Tests --configuration Release --output Detailed
+        env:
+          OAGENTS_CHAOS: "1"
+          OAGENTS_CHAOS_OUT: ${{ runner.temp }}/chaos-results.md
+
+      - name: Summarize
+        if: always()
+        run: cat "$RUNNER_TEMP/chaos-results.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get nodes -o wide
+          kubectl get pods -A -o wide
+          kubectl -n oagents get events --sort-by=.lastTimestamp | tail -50
+          for pod in $(kubectl -n oagents get pods -l app.kubernetes.io/name=oagents-silo -o name); do
+            echo "::group::$pod"
+            kubectl -n oagents logs "$pod" --tail=200
+            kubectl -n oagents logs "$pod" --previous --tail=100 2>/dev/null || true
+            echo "::endgroup::"
+          done

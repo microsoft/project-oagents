@@ -1,0 +1,39 @@
+# Only silos reach the silo and gateway ports, and only silos reach Redis; anyone reaches the HTTP API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: silo
+  namespace: oagents
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: oagents-silo
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oagents-silo
+      ports:
+        - port: 11111
+        - port: 30000
+    - ports:
+        - port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+  namespace: oagents
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oagents-silo
+      ports:
+        - port: 6379

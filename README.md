@@ -13,10 +13,10 @@ Oagents is a .NET framework for distributed, event-driven AI agents built on [Mi
 | Path | Contents |
 |---|---|
 | `src/` | vNext libraries (`Oagents.*`) |
-| `tests/` | Test projects |
+| `tests/` | Test projects, and the [chaos test](docs/vnext/chaos.md), which disrupts silos on kind while agents exchange events |
 | `spikes/` | Phase 0 spikes: runnable evidence and findings behind the decisions |
 | `samples/` | The canonical [marketing sample](samples/marketing), built up stage by stage until it runs on kind and AKS; and a [starter](samples/starter) that runs locally on Aspire with one command |
-| `docs/vnext/` | Analysis, design plan, implementation backlog, [architecture decision records](docs/vnext/adr/README.md), the [Phase 0 review](docs/vnext/04-phase-0-review.md), the [performance baseline](docs/vnext/performance-baseline.md), and guides: [running locally with Aspire](docs/vnext/aspire.md), [stream topics](docs/vnext/streams.md), [schedules](docs/vnext/schedules.md), [expressions](docs/vnext/expressions.md), [policies and interceptors](docs/vnext/policies.md), [observability](docs/vnext/observability.md) and [testing](docs/vnext/testing.md) |
+| `docs/vnext/` | Analysis, design plan, implementation backlog, [architecture decision records](docs/vnext/adr/README.md), the [Phase 0 review](docs/vnext/04-phase-0-review.md), the [performance baseline](docs/vnext/performance-baseline.md), and guides: [running locally with Aspire](docs/vnext/aspire.md), [stream topics](docs/vnext/streams.md), [schedules](docs/vnext/schedules.md), [expressions](docs/vnext/expressions.md), [policies and interceptors](docs/vnext/policies.md), [observability](docs/vnext/observability.md), [testing](docs/vnext/testing.md) and [the chaos test](docs/vnext/chaos.md) |
 | `legacy/` | The pre-vNext framework and samples, kept for reference while the samples are ported; not built in CI |
 
 ## Building

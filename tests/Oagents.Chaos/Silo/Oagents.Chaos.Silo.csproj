@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>The chaos test's silo (P1-15): an Orleans silo for Kubernetes that hosts agents exchanging numbered events, with Redis membership and journals, and the API that the scenarios drive it through.</Description>
+    <RootNamespace>Oagents.Chaos</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- dotnet publish -t:PublishContainer builds the image; no Dockerfile. -->
+    <ContainerRepository>oagents-chaos-silo</ContainerRepository>
+    <ContainerImageTag>dev</ContainerImageTag>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ContainerPort Include="8080" Type="tcp" />
+    <ContainerPort Include="11111" Type="tcp" />
+    <ContainerPort Include="30000" Type="tcp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Orleans.Clustering.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Durable.Redis" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.Server" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Oagents.Runtime\Oagents.Runtime.csproj" />
+    <!-- Registers the events, subscription and requests that the agents declare with attributes. -->
+    <ProjectReference Include="..\..\..\src\Oagents.Generators\Oagents.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

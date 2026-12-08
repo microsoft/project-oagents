@@ -1,0 +1,2 @@
+# kind writes the chaos cluster's credentials here (scripts/up.sh).
+.kubeconfig

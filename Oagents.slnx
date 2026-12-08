@@ -70,4 +70,8 @@
     <Project Path="tests/Oagents.Streams.Nats.Tests/Oagents.Streams.Nats.Tests.csproj" />
     <Project Path="tests/Oagents.Testing.Tests/Oagents.Testing.Tests.csproj" />
   </Folder>
+  <Folder Name="/tests/Oagents.Chaos/">
+    <Project Path="tests/Oagents.Chaos/Silo/Oagents.Chaos.Silo.csproj" />
+    <Project Path="tests/Oagents.Chaos/Tests/Oagents.Chaos.Tests.csproj" />
+  </Folder>
 </Solution>
