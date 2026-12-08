@@ -228,6 +228,9 @@ public sealed class TestHooks
     /// <summary>The schedules whose occurrences the planner's handler never returns from, by name: how many times it started on one.</summary>
     public ConcurrentDictionary<string, int> HangingSchedules { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The events that hops handled, with each hop's key, in the order that they did.</summary>
+    public ConcurrentQueue<(string Hop, AgentEvent Event)> Hops { get; } = new();
+
     /// <summary>Counts an attempt to handle an event, and returns its number.</summary>
     public int Attempt(string agent, string eventId) => _attempts.AddOrUpdate($"{agent} {eventId}", 1, static (_, count) => count + 1);
 

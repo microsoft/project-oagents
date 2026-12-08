@@ -30,6 +30,10 @@ jobs:
       - name: Start NATS with JetStream
         run: docker run --detach --name nats --publish 4222:4222 nats:2.11-alpine -js
 
+      # The Prometheus test pushes a silo's metrics to Prometheus's OTLP receiver, and reads them back.
+      - name: Start Prometheus with its OTLP receiver
+        run: docker run --detach --name prometheus --publish 9090:9090 quay.io/prometheus/prometheus:v3.16.0 --config.file=/etc/prometheus/prometheus.yml --web.enable-otlp-receiver
+
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
@@ -45,6 +49,7 @@ jobs:
         run: dotnet test --solution Oagents.slnx --configuration Release --no-build
         env:
           OAGENTS_NATS_URL: nats://localhost:4222
+          OAGENTS_PROMETHEUS_URL: http://localhost:9090
           # The starter's AppHost test runs Redis and NATS in Docker, with the Aspire CLI bundle that the AppHost's build set up through dnx.
           OAGENTS_ASPIRE: "1"
 

@@ -16,6 +16,8 @@
     <!-- A reader of the journal tap in another language, which the tests run. -->
     <None Include="read_tap.py" CopyToOutputDirectory="PreserveNewest" />
     <None Include="watch_ephemeral.py" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The runtime's tests' recorder of a test's spans. -->
+    <Compile Include="..\Oagents.Runtime.Tests\Hosting\SpanRecorder.cs" Link="SpanRecorder.cs" />
   </ItemGroup>
 
 </Project>

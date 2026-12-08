@@ -1,7 +1,7 @@
 # Running Oagents locally with Aspire
 
-> **Status:** v0.3 · **Date:** 2026-12-06 · the Aspire hosting integration and the starter app (P1-13); v0.2 adds the marketing sample's AppHost (PM-02); v0.3 its front end (PM-02)
-> **Companions:** [`02-design-plan.md`](02-design-plan.md) §9.5 (local and CI) · [`streams.md`](streams.md) (the NATS transports) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-13)
+> **Status:** v0.4 · **Date:** 2026-12-08 · the Aspire hosting integration and the starter app (P1-13); v0.2 adds the marketing sample's AppHost (PM-02); v0.3 its front end (PM-02); v0.4 Oagents' traces (P1-11)
+> **Companions:** [`02-design-plan.md`](02-design-plan.md) §9.5 (local and CI) · [`streams.md`](streams.md) (the NATS transports) · [`observability.md`](observability.md) (traces and metrics) · [`03-implementation-plan.md`](03-implementation-plan.md) (P1-13)
 
 `Oagents.Aspire.Hosting` runs an Oagents cluster from an [Aspire](https://aspire.dev) AppHost, with one command:
 
@@ -117,7 +117,7 @@ builder.UseOrleans(silo => silo
 - `UseJournaledDurableJobs` keeps Durable Jobs' schedules, scheduled events' and redeliveries', in the journals.
 - NATS' connection string carries the credentials that Aspire generates for it, which NATS.Net reads from the URL. Oagents' messages give the URL without them.
 
-A client does the same with `UseOrleansClient`, without the journals. The starter's service defaults export Orleans' and Oagents' instruments, `Microsoft.Orleans` and `Oagents.Runtime`, and Orleans' traces, to the dashboard.
+A client does the same with `UseOrleansClient`, without the journals. The starter's service defaults export Orleans' and Oagents' instruments, `Microsoft.Orleans` and `Oagents.Runtime`, and their traces, to the dashboard, where each chain of events across agents is one trace ([observability](observability.md#in-the-aspire-dashboard)).
 
 ## A front end
 
@@ -154,5 +154,5 @@ Two things to know when testing replicas:
 ## Not yet
 
 - The gateway (P2-11), which an AppHost will add as a client.
-- Publishing to Kubernetes through `Aspire.Hosting.Kubernetes` (Phase 5), and dashboards in Grafana (P1-11).
+- Publishing to Kubernetes through `Aspire.Hosting.Kubernetes` (Phase 5), and dashboards in Grafana (P5-08).
 - `dotnet new` templates from the starter (PX-04).
