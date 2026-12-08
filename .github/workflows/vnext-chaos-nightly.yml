@@ -1,0 +1,18 @@
+name: vNext chaos (nightly)
+
+# Runs the vNext chaos test (P1-15) each night. GitHub schedules only the default branch's workflows, so this one, on the
+# default branch, calls vnext-chaos.yml as the vNext branch has it, and tests vNext. Remove it once vNext's workflows are on
+# the default branch, and schedule vnext-chaos.yml itself.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chaos:
+    uses: microsoft/project-oagents/.github/workflows/vnext-chaos.yml@vNext
+    with:
+      ref: vNext
