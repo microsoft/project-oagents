@@ -1,6 +1,6 @@
 # Oagents vNext — Performance baseline
 
-> **Status:** Phase 0 baseline · **Date:** 2026-12-03 · Item P0-10 · The measurements of spikes S1–S6, collected as the reference for later phases; PX-03 turns them into benchmarks that run in CI and publishes a baseline per release · 2026-12-08: P1-10 measures its policies and interceptors on the product, against S6's evaluations (§7)
+> **Status:** Phase 0 baseline · **Date:** 2026-12-03 · Item P0-10 · The measurements of spikes S1–S6, collected as the reference for later phases; PX-03 turns them into benchmarks that run in CI and publishes a baseline per release · 2026-12-08: P1-10 measures its policies and interceptors on the product, against S6's evaluations (§7); P1-11 measures what its spans cost a delivery (§8)
 > **Companions:** [Phase 0 review](04-phase-0-review.md) · [policies and interceptors](policies.md)
 
 ## How to read it
@@ -38,6 +38,7 @@
 | Expressions | Celly: `policy.invoke` on 10 threads | 6.5–6.7 million evaluations/s | [S6](../../spikes/S6-Expressions/FINDINGS.md#measurements) |
 | Policies | A check of an agent's send, binding included: tenant isolation; a rule on data; each further rule | 2.5–2.8 µs; 1.4–1.6 µs; about 0.5 µs | [P1-10](#7-policies-and-interceptors-p1-10) |
 | Policies | Tenant isolation on 10 threads | 0.80–1.09 million checks/s | [P1-10](#7-policies-and-interceptors-p1-10) |
+| Telemetry | A client's deliveries to 20 agents in memory, every span recorded, against none | 6–13 % fewer a second | [P1-11](#8-telemetry-p1-11) |
 
 ## 1. Durable turns (spike S1)
 
@@ -275,7 +276,19 @@ End to end, a client sends 10,000 events to 20 agents of a tenant, 64 at a time,
 
 So in memory, where a delivery costs least, policies cost up to 19 % of the deliveries a second, and in one run nothing, about as much as rounds vary; a journal store's latency, such as Redis's in S4, hides the checks' microseconds. The benchmark checks that the interceptor saw each event in the client and in the silo, and that the policies deny a charge too big.
 
-## 8. Not measured yet
+## 8. Telemetry (P1-11)
+
+Measured on the product ([observability](observability.md)), in Release, by `TelemetryBenchmarks`: a client sends 10,000 events, which it creates from payloads, to 20 stateless agents, 64 at a time, in a cluster in memory, with no listener on Oagents' activity source, with one that samples no span, as an application whose sampler drops a trace does, and with one that records every span: the client's send and the agent's handling, with their attributes, and each event's `traceparent`. A round of each warms the process up; then three rounds of each alternate:
+
+| Run | No listener: deliveries/s, median (rounds) | A listener that samples no span | A listener that records every span |
+|---|---|---|---|
+| 1 | 37,298 (40,744, 37,298, 37,166) | 27,020 (26,701, 37,116, 27,020) | 32,211 (32,884, 32,211, 31,852) |
+| 2 | 37,781 (25,397, 37,781, 38,507) | 36,901 (36,901, 38,343, 34,851) | 32,924 (32,924, 33,117, 31,224) |
+| 3 | 29,560 (23,183, 36,792, 29,560) | 31,670 (31,670, 37,086, 28,950) | 27,701 (28,835, 27,701, 9,382) |
+
+So in memory, where a delivery costs least, recording every span costs 6 to 13 % of the deliveries a second, and a listener that samples none nothing that rounds don't vary by; an exporter's work, which runs in the background, comes on top. The benchmark checks that the listener saw two spans for each event, and none where it samples none.
+
+## 9. Not measured yet
 
 - **Real models and tools.** Every spike scripted its model. Model latency and tokens come with P2-01 and the marketing sample's real-model run (PM-03).
 - **Turns and workflows at scale:** many turns in flight, long waits and fan-out workflows (P2-03, P3-01, PX-03).
@@ -285,7 +298,7 @@ So in memory, where a delivery costs least, policies cost up to 19 % of the deli
 - **The gateway under load,** and AG-UI with tool calls (P2-11, P6-02).
 - **Other transports:** Event Hubs; and the throughput of P1-07's stream topics, journal tap and `ephemeral` topics on NATS.
 
-## 9. Running them again
+## 10. Running them again
 
 ```bash
 dotnet test --project spikes/S1-DurableTurn --output Detailed   # prints S1's measurement
@@ -295,6 +308,7 @@ OAGENTS_S3_BENCH=1 OAGENTS_S3_BENCH_OUT=results.md dotnet test --project spikes/
 OAGENTS_S5_BENCH=1 OAGENTS_S5_OUT=results.md dotnet test --project spikes/S5-Declarative --filter-class Spikes.Declarative.Tests.Benchmarks
 OAGENTS_S6_BENCH=1 OAGENTS_S6_OUT=results.md dotnet test --project spikes/S6-Expressions/Spikes.Expressions.csproj -c Release
 OAGENTS_BENCH=1 OAGENTS_BENCH_OUT=results.md dotnet test --project tests/Oagents.Runtime.Tests -c Release --filter-class Oagents.Runtime.Tests.PolicyBenchmarks   # P1-10's policies and interceptors
+OAGENTS_BENCH=1 OAGENTS_BENCH_OUT=results.md dotnet test --project tests/Oagents.Runtime.Tests -c Release --filter-class Oagents.Runtime.Tests.TelemetryBenchmarks   # P1-11's spans
 ```
 
 S4's disruption scenarios run with `OAGENTS_S4_KIND=1 dotnet test --project Tests`, in about 20 minutes; each spike's findings say what else its run needs.

@@ -24,59 +24,52 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
     {
         ArgumentNullException.ThrowIfNull(@event);
         CheckNotRequest(@event);
-        if (runtime.Interception.Outgoing(AgentOperations.Publish, @event, sender: null, receiver: null, cause: null, runtime.Interception.Logger) is not { } intercepted)
-        {
-            return ValueTask.CompletedTask;
-        }
-
-        @event = intercepted;
-        if (runtime.IsEphemeral(@event.Type))
-        {
-            return PublishEphemeralAsync(@event, cancellationToken);
-        }
-
-        if (runtime.IsStream(@event.Type))
-        {
-            return (runtime.Stream ?? throw new InvalidOperationException(
-                $"Event type '{@event.Type}' is a stream topic, but this process has no stream transport to publish it: add one, such as with AddNatsStreams."))
-                .PublishAsync(@event, cancellationToken);
-        }
-
-        var receivers = runtime.Routing.Current.Resolve(@event.Type, @event.Subject, @event.TenantId);
-        return receivers.Count switch
-        {
-            0 => ValueTask.CompletedTask,
-            1 => DeliverAsync(receivers[0], @event, cancellationToken),
-            _ => new ValueTask(Task.WhenAll(receivers.Select(receiver => DeliverAsync(receiver, @event, cancellationToken).AsTask()))),
-        };
+        return PublishEventAsync(@event, created: false, cancellationToken);
     }
 
     public ValueTask PublishAsync<TEvent>(TEvent @event, string subject, CancellationToken cancellationToken = default)
         where TEvent : notnull
     {
         ArgumentException.ThrowIfNullOrEmpty(subject);
-        return PublishAsync(runtime.CreateEvent(@event, runtime.ClientSource, subject), cancellationToken);
+        var envelope = runtime.CreateEvent(@event, runtime.ClientSource, subject);
+        CheckNotRequest(envelope);
+        return PublishEventAsync(envelope, created: true, cancellationToken);
     }
 
     public ValueTask SendAsync(AgentId target, AgentEvent @event, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@event);
         CheckNotRequest(@event);
-        return runtime.Interception.Outgoing(AgentOperations.Send, @event, sender: null, target, cause: null, runtime.Interception.Logger) is { } intercepted
-            ? DeliverAsync(target, intercepted, cancellationToken)
-            : ValueTask.CompletedTask;
+        return SendEventAsync(target, @event, created: false, cancellationToken);
     }
 
     public ValueTask SendAsync<TEvent>(AgentId target, TEvent @event, CancellationToken cancellationToken = default)
-        where TEvent : notnull => SendAsync(target, runtime.CreateEvent(@event, runtime.ClientSource, subject: null), cancellationToken);
+        where TEvent : notnull
+    {
+        var envelope = runtime.CreateEvent(@event, runtime.ClientSource, subject: null);
+        CheckNotRequest(envelope);
+        return SendEventAsync(target, envelope, created: true, cancellationToken);
+    }
 
     public async ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default)
         where TRequest : notnull
     {
         ArgumentNullException.ThrowIfNull(request);
         var requestType = runtime.Requests.Get<TRequest, TResponse>();
-        var asked = runtime.Interception.Asking(runtime.CreateEvent(request, runtime.ClientSource, subject: null), sender: null, target, cause: null, runtime.Interception.Logger);
-        return await Asks.AskAsync(grains, runtime, target, asked, requestType, cancellationToken);
+        var asked = runtime.CreateEvent(request, runtime.ClientSource, subject: null);
+        using var span = OagentsActivities.StartAsk(asked, asker: null, target);
+        try
+        {
+            asked = runtime.Interception.Asking(OagentsActivities.Stamp(asked, span), sender: null, target, cause: null, runtime.Interception.Logger);
+            var response = await Asks.AskAsync(grains, runtime, target, asked, requestType, cancellationToken);
+            OagentsActivities.Asked(span, exception: null);
+            return response;
+        }
+        catch (Exception exception)
+        {
+            OagentsActivities.Asked(span, exception);
+            throw;
+        }
     }
 
     public ValueTask<IEventWatch> WatchAsync(string eventType, CancellationToken cancellationToken = default)
@@ -110,6 +103,86 @@ internal sealed class AgentClient(IGrainFactory grains, AgentRuntime runtime) : 
 
     private IEphemeralTransport Ephemeral => runtime.Ephemeral ?? throw new InvalidOperationException(
         "This process has no ephemeral transport, which ephemeral topics' events go through: add one, such as with AddNatsEphemeralTopics.");
+
+    // In async methods, so that their spans are current only for what they call. An event that the runtime created from a
+    // payload carries the span that publishes or sends it, or else the caller's, as its creation context.
+    private async ValueTask PublishEventAsync(AgentEvent @event, bool created, CancellationToken cancellationToken)
+    {
+        using var span = OagentsActivities.StartProducer(OagentsActivities.Publish, @event, sender: null, receiver: null, created);
+        try
+        {
+            if (created)
+            {
+                @event = OagentsActivities.Stamp(@event, span);
+            }
+
+            if (runtime.Interception.Outgoing(AgentOperations.Publish, @event, sender: null, receiver: null, cause: null, runtime.Interception.Logger) is not { } intercepted)
+            {
+                OagentsActivities.Ended(span, "dropped");
+                return;
+            }
+
+            @event = intercepted;
+            if (runtime.IsEphemeral(@event.Type))
+            {
+                await PublishEphemeralAsync(@event, cancellationToken);
+            }
+            else if (runtime.IsStream(@event.Type))
+            {
+                await (runtime.Stream ?? throw new InvalidOperationException(
+                    $"Event type '{@event.Type}' is a stream topic, but this process has no stream transport to publish it: add one, such as with AddNatsStreams."))
+                    .PublishAsync(@event, cancellationToken);
+            }
+            else
+            {
+                var receivers = runtime.Routing.Current.Resolve(@event.Type, @event.Subject, @event.TenantId);
+                if (receivers.Count == 1)
+                {
+                    await DeliverAsync(receivers[0], @event, cancellationToken);
+                }
+                else if (receivers.Count > 1)
+                {
+                    var delivered = @event;
+                    await Task.WhenAll(receivers.Select(receiver => DeliverAsync(receiver, delivered, cancellationToken).AsTask()));
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            OagentsActivities.Failed(span, exception);
+            throw;
+        }
+
+        runtime.Instruments.Published(agentType: null, @event.Type, OagentsActivities.Publish);
+    }
+
+    private async ValueTask SendEventAsync(AgentId target, AgentEvent @event, bool created, CancellationToken cancellationToken)
+    {
+        using var span = OagentsActivities.StartProducer(OagentsActivities.Send, @event, sender: null, target, created);
+        try
+        {
+            if (created)
+            {
+                @event = OagentsActivities.Stamp(@event, span);
+            }
+
+            if (runtime.Interception.Outgoing(AgentOperations.Send, @event, sender: null, target, cause: null, runtime.Interception.Logger) is not { } intercepted)
+            {
+                OagentsActivities.Ended(span, "dropped");
+                return;
+            }
+
+            @event = intercepted;
+            await DeliverAsync(target, @event, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            OagentsActivities.Failed(span, exception);
+            throw;
+        }
+
+        runtime.Instruments.Published(agentType: null, @event.Type, OagentsActivities.Send);
+    }
 
     private async ValueTask PublishEphemeralAsync(AgentEvent @event, CancellationToken cancellationToken)
     {

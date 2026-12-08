@@ -9,7 +9,8 @@ namespace Oagents.Runtime;
 /// <summary>A handler's failure, which ends its event's attempt.</summary>
 /// <param name="Reason">What failed: the exception's type and message.</param>
 /// <param name="Permanent">Whether no retry can succeed, so the event is dead-lettered at once.</param>
-internal sealed record HandlerFailure(string Reason, bool Permanent)
+/// <param name="ErrorType">The exception's type, by its full name, which the span of the event's handling reports.</param>
+internal sealed record HandlerFailure(string Reason, bool Permanent, string ErrorType)
 {
     // A denial meets the same policies and interceptors again: only a redrive, once they allow it, gets past it.
     public static HandlerFailure Of(Exception exception, bool permanent = false) =>
@@ -17,7 +18,8 @@ internal sealed record HandlerFailure(string Reason, bool Permanent)
             $"{exception.GetType().Name}: {exception.Message}",
             permanent
                 || exception is PermanentFailureException or StagingException or OperationDeniedException
-                || exception is AgentRequestException { Failure: AgentRequestFailure.Denied });
+                || exception is AgentRequestException { Failure: AgentRequestFailure.Denied },
+            exception.GetType().FullName ?? exception.GetType().Name);
 }
 
 /// <summary>

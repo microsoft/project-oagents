@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -414,6 +415,7 @@ public sealed class AgentContext
         var started = _runtime.Time.GetTimestamp();
         RequestType? requestType = null;
         AgentAnswer? answer = null;
+        Activity? span = null;
         try
         {
             AgentEvent request;
@@ -427,6 +429,8 @@ public sealed class AgentContext
                     AgentAnswerKind.Unreadable, $"Agent '{Id}' got a request that isn't an event in the CloudEvents protobuf format: {exception.Message}");
             }
 
+            // The span of the answer, a child of the ask's: the runtime's own agents have none.
+            span = StreamAgents.IsOwn(Id.Type) ? null : OagentsActivities.StartAnswer(Id, request);
             if (!_runtime.Requests.TryGet(request.Type, out requestType))
             {
                 return answer = AgentAnswer.Not(
@@ -457,6 +461,7 @@ public sealed class AgentContext
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     InterceptionLog.RequestInterceptionFailed(Logger, exception, Id, request.Id, request.Source, request.Type);
+                    OagentsActivities.Failed(span, exception);
                     return answer = AgentAnswer.Not(
                         AgentAnswerKind.Failed,
                         $"Agent '{Id}' couldn't take request '{request.Id}' from '{request.Source}', since an interceptor failed: {exception.GetType().Name}: {exception.Message}");
@@ -482,7 +487,7 @@ public sealed class AgentContext
                     AgentAnswerKind.Unreadable, $"Request '{request.Id}' from '{request.Source}' has a payload that isn't a {requestType.PayloadType.Name}: {exception.Message}");
             }
 
-            return answer = await AnswerInTurnAsync(agent, request, requestType, payload, cancellationToken);
+            return answer = await AnswerInTurnAsync(agent, request, requestType, payload, span, cancellationToken);
         }
         finally
         {
@@ -497,6 +502,8 @@ public sealed class AgentContext
                 _ => "failed",
             };
             _runtime.Instruments.Answered(Id.Type, requestType?.Name, outcome, _runtime.Time.GetElapsedTime(started));
+            OagentsActivities.Answered(span, outcome, answer?.Reason);
+            span?.Dispose();
         }
     }
 
@@ -517,15 +524,32 @@ public sealed class AgentContext
                 $"Agent '{Id}' can't ask itself: it reads its own state, and a request waits for the turn that its handler holds.");
         }
 
+        var own = StreamAgents.IsOwn(Id.Type);
         var asked = EventEnvelopes.CausedBy(_runtime.CreateEvent(request, Source, subject: null), cause);
-        if (!StreamAgents.IsOwn(Id.Type))
+        using var span = own ? null : OagentsActivities.StartAsk(asked, Id, target);
+        try
         {
-            asked = _runtime.Interception.Asking(asked, Id, target, cause, Logger);
-        }
+            asked = OagentsActivities.Stamp(asked, span);
+            if (!own)
+            {
+                asked = _runtime.Interception.Asking(asked, Id, target, cause, Logger);
+            }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(handling, cancellationToken);
-        return await Asks.AskAsync(_grains, _runtime, target, asked, requestType, linked.Token);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(handling, cancellationToken);
+            var response = await Asks.AskAsync(_grains, _runtime, target, asked, requestType, linked.Token);
+            OagentsActivities.Asked(span, exception: null);
+            return response;
+        }
+        catch (Exception exception)
+        {
+            OagentsActivities.Asked(span, exception);
+            throw;
+        }
     }
+
+    /// <summary>Starts the span of an event that the agent's turn publishes or sends: the runtime's own agents have none.</summary>
+    internal Activity? StartProducer(string operation, AgentEvent outgoing, AgentId? receiver, bool created) =>
+        StreamAgents.IsOwn(Id.Type) ? null : OagentsActivities.StartProducer(operation, outgoing, Id, receiver, created);
 
     /// <summary>
     /// Has the process's interceptors and policies decide on an event that the agent publishes or sends another agent, while it
@@ -540,7 +564,8 @@ public sealed class AgentContext
     private static TimeSpan DeadlineOf(TimeSpan responseTimeout) =>
         responseTimeout > TimeSpan.Zero && responseTimeout < TimeSpan.FromMilliseconds(int.MaxValue) ? responseTimeout * 0.9 : Timeout.InfiniteTimeSpan;
 
-    private async Task<AgentAnswer> AnswerInTurnAsync(object agent, AgentEvent request, RequestType requestType, object payload, CancellationToken cancellationToken)
+    private async Task<AgentAnswer> AnswerInTurnAsync(
+        object agent, AgentEvent request, RequestType requestType, object payload, Activity? span, CancellationToken cancellationToken)
     {
         // The request's own token, which its handler sees: its asker cancelling it, the silo stopping or the agent restarting,
         // or its deadline.
@@ -621,6 +646,7 @@ public sealed class AgentContext
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 DispatchLog.RequestFailed(Logger, exception, Id, request.Id, request.Source, request.Type);
+                OagentsActivities.Failed(span, exception);
                 return AgentAnswer.Not(
                     AgentAnswerKind.Failed,
                     $"Agent '{Id}' failed to answer request '{request.Id}' of type '{request.Type}': {exception.GetType().FullName}: {exception.Message}");
@@ -745,12 +771,29 @@ public sealed class AgentContext
 
         if (!EventEnvelopes.TryDecode(delivery.Envelope, out var @event, out var error))
         {
-            Fail(inbox, order, error);
-            _runtime.Instruments.DeadLettered(Id.Type, eventType: null, "unreadable");
+            Fail(inbox, order, eventType: null, "unreadable", error);
             return;
         }
 
+        // The span of the event's handling at this attempt, which ends with its outcome: the runtime's own agents have none.
         var attempt = EventEnvelopes.AttemptOf(delivery.Envelope);
+        using var span = StreamAgents.IsOwn(Id.Type) ? null : OagentsActivities.StartHandle(Id, @event, attempt);
+        try
+        {
+            await HandleAsync(inbox, order, agent, @event, attempt, fired, span, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            // A turn that ends without its outcome fails the inbox, which restarts the agent and runs the delivery again.
+            OagentsActivities.Restarted(span, exception);
+            throw;
+        }
+    }
+
+    private async ValueTask HandleAsync(
+        IInboxHandlerContext inbox, Order? order, object agent, AgentEvent @event, int attempt, string? fired, Activity? span, CancellationToken cancellationToken)
+    {
+        var delivery = inbox.Message;
 
         // The event's type, if the agent handles it: with its own version's handler, or else with the first later version's
         // that it handles, through upcasters.
@@ -764,7 +807,7 @@ public sealed class AgentContext
         // the failure is contained now, without handling the event again.
         if (_failures.TryGet(_grainId, delivery, out var failure))
         {
-            Contain(inbox, order, @event, upcastTo, attempt, failure, exception: null);
+            Contain(inbox, order, @event, upcastTo, attempt, failure, exception: null, span);
             return;
         }
 
@@ -783,15 +826,14 @@ public sealed class AgentContext
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // An interceptor that throws fails the attempt, as a handler that throws before it changes anything does.
-                Contain(inbox, order, @event, upcastTo, attempt, HandlerFailure.Of(exception), exception);
+                Contain(inbox, order, @event, upcastTo, attempt, HandlerFailure.Of(exception), exception, span);
                 return;
             }
 
             switch (intake.Decision)
             {
                 case InterceptionDecision.Deny:
-                    Fail(inbox, order, $"Agent '{Id}' was denied event '{@event.Id}' from '{@event.Source}' of type '{@event.Type}': {intake.Reason}");
-                    _runtime.Instruments.DeadLettered(Id.Type, @event.Type, "denied");
+                    Fail(inbox, order, @event.Type, "denied", $"Agent '{Id}' was denied event '{@event.Id}' from '{@event.Source}' of type '{@event.Type}': {intake.Reason}", span);
                     return;
                 case InterceptionDecision.Drop:
                     // Done without its handler: an ordered topic's sequence moves on past it, as past a handled event.
@@ -802,6 +844,7 @@ public sealed class AgentContext
 
                     inbox.Complete();
                     _runtime.Instruments.Dropped(Id.Type, @event.Type);
+                    OagentsActivities.Ended(span, "dropped");
                     return;
                 default:
                     @event = intake.Event;
@@ -829,8 +872,7 @@ public sealed class AgentContext
             {
                 // A payload that doesn't read, whether its JSON or its type's own checks reject it, never will: nothing is
                 // staged yet, so the dead letter commits alone.
-                Fail(inbox, order, $"Event '{@event.Id}' from '{@event.Source}' has a payload that isn't a {eventType.PayloadType.Name}: {exception.Message}");
-                _runtime.Instruments.DeadLettered(Id.Type, @event.Type, "unreadable");
+                Fail(inbox, order, @event.Type, "unreadable", $"Event '{@event.Id}' from '{@event.Source}' has a payload that isn't a {eventType.PayloadType.Name}: {exception.Message}", span, exception);
                 return;
             }
 
@@ -843,8 +885,7 @@ public sealed class AgentContext
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     // An upcaster is a pure function, so one that throws always will, as a payload that doesn't read.
-                    Fail(inbox, order, $"Event '{@event.Id}' from '{@event.Source}' couldn't be upcast from {eventType.PayloadType.Name} to {upcastTo.PayloadType.Name}, which agent '{Id}' handles: {exception.Message}");
-                    _runtime.Instruments.DeadLettered(Id.Type, @event.Type, "unreadable");
+                    Fail(inbox, order, @event.Type, "unreadable", $"Event '{@event.Id}' from '{@event.Source}' couldn't be upcast from {eventType.PayloadType.Name} to {upcastTo.PayloadType.Name}, which agent '{Id}' handles: {exception.Message}", span, exception);
                     return;
                 }
             }
@@ -858,8 +899,7 @@ public sealed class AgentContext
         }
         else
         {
-            Fail(inbox, order, $"Agent '{Id}' has no handler for event '{@event.Id}' of type '{@event.Type}'.");
-            _runtime.Instruments.DeadLettered(Id.Type, @event.Type, "no_handler");
+            Fail(inbox, order, @event.Type, "no_handler", $"Agent '{Id}' has no handler for event '{@event.Id}' of type '{@event.Type}'.", span);
             return;
         }
 
@@ -878,7 +918,7 @@ public sealed class AgentContext
             if (State.Changes.Count == changes)
             {
                 // Nothing is staged: the turn holds the handler's events, and it changed no state. So the attempt ends here.
-                Contain(inbox, order, @event, upcastTo, attempt, HandlerFailure.Of(exception), exception);
+                Contain(inbox, order, @event, upcastTo, attempt, HandlerFailure.Of(exception), exception, span);
                 return;
             }
 
@@ -915,6 +955,7 @@ public sealed class AgentContext
 
         inbox.Complete();
         _runtime.Instruments.Completed(Id.Type, @event.Type);
+        OagentsActivities.Ended(span, "completed");
         if (upcastTo is not null)
         {
             _runtime.Instruments.Upcast(Id.Type, @event.Type, upcastTo.Name);
@@ -932,8 +973,16 @@ public sealed class AgentContext
 
     // A dead letter ends the agent's part in its event, so the sender's sequence moves on, and a one-shot schedule whose
     // occurrence it is is done, in the same journal write: before the outcome, since a send that throws after it would commit
-    // what came before it, with the outcome.
-    private void Fail(IInboxHandlerContext inbox, Order? order, string reason)
+    // what came before it, with the outcome. The reason is the metric's and the span's, and the description the dead letter's.
+    private void Fail(
+        IInboxHandlerContext inbox,
+        Order? order,
+        string? eventType,
+        string reason,
+        string description,
+        Activity? span = null,
+        Exception? exception = null,
+        string? errorType = null)
     {
         if (order is { } done)
         {
@@ -942,14 +991,17 @@ public sealed class AgentContext
 
         _schedules.Failed(inbox.Message);
 
-        inbox.Fail(reason);
+        inbox.Fail(description);
+        _runtime.Instruments.DeadLettered(Id.Type, eventType, reason);
+        OagentsActivities.DeadLettered(span, reason, description, errorType, exception);
     }
 
     /// <summary>
     /// Ends a failed attempt, in one journal write: with the delivery's completion and a copy of it that the agent sends
     /// itself to handle the event again later, or, when no attempt is left, with a dead letter.
     /// </summary>
-    private void Contain(IInboxHandlerContext inbox, Order? order, AgentEvent @event, EventType? upcastTo, int attempt, HandlerFailure failure, Exception? exception)
+    private void Contain(
+        IInboxHandlerContext inbox, Order? order, AgentEvent @event, EventType? upcastTo, int attempt, HandlerFailure failure, Exception? exception, Activity? span)
     {
         // The retry policy is the handler's: of the version that the event was upcast to, if it was.
         var policy = _runtime.RetryPolicyFor(Id.Type, upcastTo?.Name ?? @event.Type);
@@ -958,8 +1010,7 @@ public sealed class AgentContext
             var reason = failure.Permanent
                 ? $"Agent '{Id}' can never handle event '{@event.Id}' from '{@event.Source}': {failure.Reason}"
                 : $"Agent '{Id}' failed to handle event '{@event.Id}' from '{@event.Source}' at {attempt} attempt(s), all that its retry policy allows: {failure.Reason}";
-            Fail(inbox, order, reason);
-            _runtime.Instruments.DeadLettered(Id.Type, @event.Type, failure.Permanent ? "permanent" : "attempts_exhausted");
+            Fail(inbox, order, @event.Type, failure.Permanent ? "permanent" : "attempts_exhausted", reason, span, exception, failure.ErrorType);
             DispatchLog.DeadLettered(Logger, exception, Id, @event.Id, @event.Source, @event.Type, attempt, reason);
             return;
         }
@@ -977,6 +1028,7 @@ public sealed class AgentContext
         inbox.Complete();
 
         _runtime.Instruments.Retried(Id.Type, @event.Type);
+        OagentsActivities.Retried(span, failure, exception);
         DispatchLog.Retrying(Logger, exception, Id, @event.Id, @event.Source, @event.Type, attempt, policy.MaxAttempts, at);
     }
 

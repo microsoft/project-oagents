@@ -26,6 +26,7 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     private readonly Dictionary<string, Staged> _byEvent = new(StringComparer.Ordinal);
     private List<EphemeralMessage>? _ephemeral;
     private Dictionary<string, ScheduleEntry?>? _schedules;
+    private HashSet<(string Source, string Id, string Type, string Operation, AgentId? Receiver)>? _published;
 
     public override AgentId Agent => agent.Id;
 
@@ -39,65 +40,30 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
     public IReadOnlyDictionary<string, ScheduleEntry?>? Schedules => _schedules;
 
     public override void Publish<TEvent>(TEvent payload, string? subject = null) =>
-        Publish(CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, subject ?? @event.Subject)));
+        Publish(CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, subject ?? @event.Subject)), created: true);
 
     public override void Publish(AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
-        Check(outgoing);
-        if (agent.Intercept(AgentOperations.Publish, outgoing, receiver: null, @event) is not { } intercepted)
-        {
-            return;
-        }
-
-        outgoing = intercepted;
-        if (agent.Runtime.IsEphemeral(outgoing.Type))
-        {
-            StageEphemeral(outgoing);
-            return;
-        }
-
-        if (agent.Runtime.IsStream(outgoing.Type))
-        {
-            // The stream transport's publisher hands the event to the stream, which delivers it to the topic's subscribers.
-            Stage([agent.Runtime.Stream is null
-                ? throw new StagingException($"Event type '{outgoing.Type}' is a stream topic, but this silo has no stream transport to publish it: add one, such as with AddNatsStreams.")
-                : Message(StreamAgents.PublisherOf(outgoing), outgoing), .. Tapped(outgoing)]);
-            return;
-        }
-
-        Stage([.. agent.Runtime.Routing.Current.Resolve(outgoing.Type, outgoing.Subject, outgoing.TenantId).Select(receiver => Message(receiver, outgoing)), .. Tapped(outgoing)]);
+        Publish(outgoing, created: false);
     }
 
     public override void Send<TEvent>(AgentId target, TEvent payload) =>
-        Send(target, CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, @event.Subject)));
+        Send(target, CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, @event.Subject)), created: true);
 
     public override void Send(AgentId target, AgentEvent outgoing)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
-        Check(outgoing);
-
-        // What the agent sends itself is its own: interceptors and policies see it neither here nor where it's received.
-        if (target != agent.Id)
-        {
-            if (agent.Intercept(AgentOperations.Send, outgoing, target, @event) is not { } intercepted)
-            {
-                return;
-            }
-
-            outgoing = intercepted;
-        }
-
-        Stage([Message(target, outgoing), .. Tapped(outgoing)]);
+        Send(target, outgoing, created: false);
     }
 
     public void Schedule<TEvent>(TEvent payload, DateTimeOffset at)
-        where TEvent : notnull => Schedule(CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, @event.Subject)), at);
+        where TEvent : notnull => Send(agent.Id, CausedByThisEvent(agent.Runtime.CreateEvent(payload, agent.Source, @event.Subject)) with { DeliverAt = at }, created: true);
 
     public void Schedule(AgentEvent outgoing, DateTimeOffset at)
     {
         ArgumentNullException.ThrowIfNull(outgoing);
-        Send(agent.Id, outgoing with { DeliverAt = at });
+        Send(agent.Id, outgoing with { DeliverAt = at }, created: false);
     }
 
     public override ValueTask<TResponse> AskAsync<TRequest, TResponse>(AgentId target, TRequest request, CancellationToken cancellationToken = default) =>
@@ -160,9 +126,106 @@ internal sealed class AgentTurn(AgentContext agent, IInboxHandlerContext deliver
         {
             (ephemeral ?? throw new InvalidOperationException($"Agent '{agent.Id}' has no ephemeral outbox for the events of ephemeral topics it published.")).Stage(released);
         }
+
+        if (_published is { } published)
+        {
+            foreach (var entry in published)
+            {
+                agent.Runtime.Instruments.Published(agent.Id.Type, entry.Type, entry.Operation);
+            }
+        }
     }
 
     private AgentEvent CausedByThisEvent(AgentEvent outgoing) => EventEnvelopes.CausedBy(outgoing, @event);
+
+    // An event that the runtime created from a payload carries the span that publishes it, as its creation context.
+    private void Publish(AgentEvent outgoing, bool created)
+    {
+        using var span = agent.StartProducer(OagentsActivities.Publish, outgoing, receiver: null, created);
+        try
+        {
+            if (created)
+            {
+                outgoing = OagentsActivities.Stamp(outgoing, span);
+            }
+
+            Check(outgoing);
+            if (agent.Intercept(AgentOperations.Publish, outgoing, receiver: null, @event) is not { } intercepted)
+            {
+                OagentsActivities.Ended(span, "dropped");
+                return;
+            }
+
+            outgoing = intercepted;
+            if (agent.Runtime.IsEphemeral(outgoing.Type))
+            {
+                StageEphemeral(outgoing);
+            }
+            else if (agent.Runtime.IsStream(outgoing.Type))
+            {
+                // The stream transport's publisher hands the event to the stream, which delivers it to the topic's subscribers.
+                Stage([agent.Runtime.Stream is null
+                    ? throw new StagingException($"Event type '{outgoing.Type}' is a stream topic, but this silo has no stream transport to publish it: add one, such as with AddNatsStreams.")
+                    : Message(StreamAgents.PublisherOf(outgoing), outgoing), .. Tapped(outgoing)]);
+            }
+            else
+            {
+                Stage([.. agent.Runtime.Routing.Current.Resolve(outgoing.Type, outgoing.Subject, outgoing.TenantId).Select(receiver => Message(receiver, outgoing)), .. Tapped(outgoing)]);
+            }
+        }
+        catch (Exception exception)
+        {
+            OagentsActivities.Failed(span, exception);
+            throw;
+        }
+
+        Published(outgoing, OagentsActivities.Publish, receiver: null);
+    }
+
+    private void Send(AgentId target, AgentEvent outgoing, bool created)
+    {
+        using var span = agent.StartProducer(OagentsActivities.Send, outgoing, target, created);
+        try
+        {
+            if (created)
+            {
+                outgoing = OagentsActivities.Stamp(outgoing, span);
+            }
+
+            Check(outgoing);
+
+            // What the agent sends itself is its own: interceptors and policies see it neither here nor where it's received.
+            if (target != agent.Id)
+            {
+                if (agent.Intercept(AgentOperations.Send, outgoing, target, @event) is not { } intercepted)
+                {
+                    OagentsActivities.Ended(span, "dropped");
+                    return;
+                }
+
+                outgoing = intercepted;
+            }
+
+            Stage([Message(target, outgoing), .. Tapped(outgoing)]);
+        }
+        catch (Exception exception)
+        {
+            OagentsActivities.Failed(span, exception);
+            throw;
+        }
+
+        Published(outgoing, OagentsActivities.Send, target);
+    }
+
+    // Counted as the turn commits: once for each operation and receiver, however often the turn stages the event, as it's
+    // delivered once. The runtime's own agents' events were counted where they were published.
+    private void Published(AgentEvent outgoing, string operation, AgentId? receiver)
+    {
+        if (!StreamAgents.IsOwn(agent.Id.Type))
+        {
+            (_published ??= []).Add((outgoing.Source, outgoing.Id, outgoing.Type, operation, receiver));
+        }
+    }
 
     // A request handler that kept this turn, which interleaved with it, stages nothing; and a request type's events are asked.
     private void Check(AgentEvent outgoing)

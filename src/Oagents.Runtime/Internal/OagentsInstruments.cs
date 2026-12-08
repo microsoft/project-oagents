@@ -9,7 +9,7 @@ namespace Oagents.Runtime;
 /// </summary>
 internal sealed class OagentsInstruments
 {
-    public const string MeterName = "Oagents.Runtime";
+    public const string MeterName = Hosting.OagentsTelemetry.MeterName;
     public const string AgentTypeTag = "oagents.agent.type";
     public const string EventTypeTag = "oagents.event.type";
     public const string OutcomeTag = "oagents.outcome";
@@ -37,6 +37,7 @@ internal sealed class OagentsInstruments
     private static readonly double[] DurationBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300];
     private static readonly double[] AgeBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900, 3600];
 
+    private readonly Counter<long> _published;
     private readonly Counter<long> _handled;
     private readonly Counter<long> _upcast;
     private readonly Counter<long> _migrated;
@@ -63,7 +64,11 @@ internal sealed class OagentsInstruments
     public OagentsInstruments(IMeterFactory meters)
     {
         ArgumentNullException.ThrowIfNull(meters);
-        Meter = meters.Create(MeterName);
+        Meter = meters.Create(MeterName, OagentsActivities.Version);
+        _published = Meter.CreateCounter<long>(
+            "oagents.events.published",
+            "{event}",
+            "Events that agents' turns committed and clients delivered, by operation, publish or send: each once, however many agents get it, and however often a turn stages it. A turn's count as it commits, those that the agent sends itself included, and a client's once every receiving agent's inbox, or the event's stream or ephemeral transport, has the event.");
         _handled = Meter.CreateCounter<long>(
             "oagents.events.handled",
             "{event}",
@@ -149,6 +154,10 @@ internal sealed class OagentsInstruments
     }
 
     public Meter Meter { get; }
+
+    /// <summary>Counts an event that an agent's turn committed or a client delivered: the agent type is none for a client.</summary>
+    public void Published(string? agentType, string eventType, string operation) =>
+        _published.Add(1, new(AgentTypeTag, agentType ?? string.Empty), new(EventTypeTag, eventType), new(OperationTag, operation));
 
     public void Completed(string agentType, string eventType) =>
         _handled.Add(1, new(AgentTypeTag, agentType), new(EventTypeTag, eventType), new(OutcomeTag, "completed"));

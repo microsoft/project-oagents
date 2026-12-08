@@ -142,6 +142,7 @@ Oagents.Hosting.OagentsOptions.Subscribe(string! eventType, string! agentType) -
 Oagents.Hosting.OagentsRegistrationsAttribute
 Oagents.Hosting.OagentsRegistrationsAttribute.OagentsRegistrationsAttribute(System.Type! type) -> void
 Oagents.Hosting.OagentsRegistrationsAttribute.Type.get -> System.Type!
+Oagents.Hosting.OagentsTelemetry
 Oagents.IAgentInterceptor
 Oagents.IAgentInterceptor.Incoming(Oagents.IncomingEvent! incoming) -> Oagents.Interception!
 Oagents.IAgentInterceptor.Outgoing(Oagents.OutgoingEvent! outgoing) -> Oagents.Interception!
@@ -260,6 +261,8 @@ Oagents.SubscriptionKind.Fixed = 2 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Prefix = 1 -> Oagents.SubscriptionKind
 Oagents.SubscriptionKind.Type = 0 -> Oagents.SubscriptionKind
 const Oagents.AgentPolicy.MaxNameLength = 253 -> int
+const Oagents.Hosting.OagentsTelemetry.ActivitySourceName = "Oagents.Runtime" -> string!
+const Oagents.Hosting.OagentsTelemetry.MeterName = "Oagents.Runtime" -> string!
 const Oagents.ScheduleTriggered.TypeName = "io.oagents.schedule.triggered.v1" -> string!
 const Oagents.Subscription.MaxPrefixLength = 255 -> int
 override Oagents.AgentPolicy.ToString() -> string!

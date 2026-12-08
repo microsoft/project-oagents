@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Oagents.Runtime.Tests.Agents;
@@ -367,6 +368,54 @@ public sealed class InterceptionTests(PolicyClusterFixture fixture) : IClassFixt
         Assert.DoesNotContain(Script.SeenOf("occurrences"), entry => entry.Contains(ScheduleTriggered.TypeName, StringComparison.Ordinal));
 
         IPlannerProbe Planner() => Cluster.Client.GetGrain<IPlannerProbe>("occurrences");
+    }
+
+    [Fact]
+    public async Task WhatInterceptorsDropOrDenyEndsTheSpanOfItsOperationSo()
+    {
+        using var spans = new SpanRecorder();
+        using var metrics = new MetricRecorder(Cluster.Test);
+        var clerk = new AgentId("clerk", "spans");
+        Script.Outgoing["spans-deny"] = _ => Interception.Deny("Blocked card.");
+        Script.Outgoing["spans-drop"] = _ => Interception.Drop("Not worth it.");
+        Script.Incoming["spans-in-deny"] = _ => Interception.Deny("Stolen card.");
+        Script.Incoming["spans-in-drop"] = _ => Interception.Drop("Seen it.");
+        Script.Incoming["spans-ask"] = incoming => incoming.IsRequest ? Interception.Deny("not today") : Interception.Proceed;
+        ActivityContext root;
+        using (var test = spans.StartTrace())
+        {
+            root = test.Context;
+            await Assert.ThrowsAsync<OperationDeniedException>(() => Cluster.Agents.SendAsync(clerk, new Charged("spans-deny", 10m), CancellationToken).AsTask());
+            await Cluster.Agents.SendAsync(clerk, new Charged("spans-drop", 10m), CancellationToken);
+            await Cluster.Agents.SendAsync(clerk, new Charged("spans-in-deny", 10m), CancellationToken);
+            await Cluster.Agents.SendAsync(clerk, new Charged("spans-in-drop", 10m), CancellationToken);
+            await Assert.ThrowsAsync<AgentRequestException>(() => Cluster.Agents.AskAsync<GetLog, string[]>(new AgentId("clerk", "spans-ask"), new GetLog(), CancellationToken).AsTask());
+        }
+
+        // The client's four sends, one denied and one dropped; the clerk's handling of the two that it got, one denied, and
+        // dead-lettered, and one dropped; and an ask that the clerk denies, which is the asker's error and not the clerk's:
+        // each span's kind, outcome, dead letter's reason, status and error.
+        string[] expected =
+        [
+            "Producer|||Error|Oagents.OperationDeniedException",
+            "Producer|dropped||Unset|",
+            "Producer|||Unset|",
+            "Producer|||Unset|",
+            "Consumer|dead_lettered|denied|Error|denied",
+            "Consumer|dropped||Unset|",
+            "Client|denied||Error|Oagents.AgentRequestException",
+            "Server|denied||Unset|",
+        ];
+        Assert.Equal(
+            expected.Order(StringComparer.Ordinal),
+            (await spans.WaitAsync(root.TraceId, 8))
+                .Select(span => string.Join('|', span.Kind, Tag(span, "oagents.outcome"), Tag(span, "oagents.dead_letter.reason"), span.Status, Tag(span, "error.type")))
+                .Order(StringComparer.Ordinal));
+
+        // What was denied or dropped as it went out wasn't published.
+        Assert.Equal(2, metrics.Of("oagents.events.published", ("oagents.agent.type", string.Empty), ("oagents.event.type", PolicyTypes.Charged)).Length);
+
+        static string? Tag(Activity span, string name) => span.GetTagItem(name)?.ToString();
     }
 
     private static AgentEvent Charge(string card, string? tenant, string? then = null) =>
